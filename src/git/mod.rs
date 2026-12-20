@@ -1,12 +1,19 @@
 //! 原生 Git 管理专题后端引擎：统一 UTF-8 防锁命令执行、porcelain=v2 状态解析与后续操作模块。
 
+pub mod branches;
 pub mod diff;
 pub mod graph;
 pub mod history;
+pub mod merge_chain;
 pub mod ops;
 pub mod runner;
 pub mod status;
 
+pub use branches::{
+    BranchInfo, FetchRepoResult, StashEntry, WorktreeInfo, checkout_branch, create_branch,
+    delete_branch_safe, fetch_all_repos_concurrent, fetch_repo, list_branches, list_remotes,
+    list_stashes, list_worktrees, push_branch_safe, stash_apply, stash_drop, stash_pop, stash_save,
+};
 pub use diff::{
     DiffHunk, DiffLine, DiffLineKind, DiffViewMode, MAX_DIFF_LINES, ParsedFileDiff, SplitDiffRow,
     get_commit_file_diff, get_working_file_diff, parse_unified_diff,
@@ -15,6 +22,10 @@ pub use graph::{GraphEdge, GraphRowLayout, LANE_COLORS_WARM, build_commit_graph}
 pub use history::{
     CommitDetail, CommitFileStat, CommitSummary, GitRefBadge, HistoryFilter, RefKind,
     get_commit_detail, get_commit_history, parse_commit_log_records, parse_ref_decorations,
+};
+pub use merge_chain::{
+    MergeChainExecuteRequest, MergeChainOutcome, MergeChainPreview, MergeMode, execute_merge_chain,
+    preview_merge_chain,
 };
 pub use ops::{
     create_commit, discard_tracked_files, discard_untracked_files, stage_all, stage_files,

@@ -173,6 +173,28 @@ pub fn render_topbar(
         )
         .child(
             div()
+                .id("topbar-fetch-all")
+                .cursor_pointer()
+                .px(px(9.0))
+                .py(px(4.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(rgb(t.bg_card))
+                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                .border_1()
+                .border_color(rgb(t.border_subtle))
+                .text_size(px(metrics::FONT_SM))
+                .text_color(rgb(t.text_secondary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.fetch_all_projects(cx);
+                }))
+                .child(if app.is_fetching_all {
+                    "拉取中..."
+                } else {
+                    "全部 Fetch"
+                }),
+        )
+        .child(
+            div()
                 .id("topbar-import-legacy")
                 .cursor_pointer()
                 .px(px(9.0))

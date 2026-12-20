@@ -1,16 +1,20 @@
 //! Git 管理专题主工作台视图：顶栏子视图切换、非 Git 目录优雅降级与各子面板路由。
 
+pub mod branches_stash_view;
 pub mod changes_view;
 pub mod diff_view;
 pub mod graph_row;
 pub mod history_view;
+pub mod merge_chain_modal;
 pub mod state;
 
+pub use branches_stash_view::render_branches_stash_view;
 pub use changes_view::render_changes_view;
 pub use diff_view::render_diff_viewer;
 pub use graph_row::render_commit_graph_row;
 pub use history_view::render_history_view;
-pub use state::{GitSubTab, GitWorkspaceState, SelectedGitChange};
+pub use merge_chain_modal::render_merge_chain_modal;
+pub use state::{GitSubTab, GitWorkspaceState, MergeChainDialogState, SelectedGitChange};
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
@@ -34,11 +38,7 @@ pub fn render_git_pane(
     let body: AnyElement = match gs.sub_tab {
         GitSubTab::Changes => render_changes_view(app, cx),
         GitSubTab::History => render_history_view(app, cx),
-        GitSubTab::BranchesStash => render_subtab_placeholder(
-            "分支、Worktree、Stash 与远端同步",
-            "分支切换、安全删分支、Stash 暂存栈、单仓/全局 Fetch & Push 及交互式 Merge Chain 将在 3.3 接入。",
-            t,
-        ),
+        GitSubTab::BranchesStash => render_branches_stash_view(app, cx),
     };
 
     div()
@@ -153,6 +153,61 @@ fn render_git_toolbar(
                 })
                 .child(
                     div()
+                        .id("git-toolbar-merge-chain")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card_active))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_strong))
+                        .text_size(px(metrics::FONT_XS))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.accent_violet))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git_open_merge_chain_modal(None, cx);
+                        }))
+                        .child("Merge Chain"),
+                )
+                .child(
+                    div()
+                        .id("git-toolbar-fetch")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_panel))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(metrics::FONT_XS))
+                        .text_color(rgb(t.text_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git_fetch_current_repo(cx);
+                        }))
+                        .child(if gs.fetching_repo { "Fetch中..." } else { "Fetch" }),
+                )
+                .child(
+                    div()
+                        .id("git-toolbar-push")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_panel))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(metrics::FONT_XS))
+                        .text_color(rgb(t.accent_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git_push_current_repo(cx);
+                        }))
+                        .child(if gs.pushing_repo { "Push中..." } else { "Push" }),
+                )
+                .child(
+                    div()
                         .id("git-toolbar-refresh")
                         .cursor_pointer()
                         .px(px(8.0))
@@ -228,44 +283,6 @@ fn render_non_git_empty_state(
                                 }))
                                 .child("前往文件与预览专题"),
                         ),
-                ),
-        )
-        .into_any_element()
-}
-
-fn render_subtab_placeholder(
-    title: &'static str,
-    desc: &'static str,
-    t: ThemePalette,
-) -> AnyElement {
-    div()
-        .flex_1()
-        .size_full()
-        .p(px(24.0))
-        .bg(rgb(t.bg_canvas))
-        .child(
-            div()
-                .max_w(px(620.0))
-                .p(px(18.0))
-                .rounded(px(metrics::RADIUS_LG))
-                .bg(rgb(t.bg_panel))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .text_size(px(metrics::FONT_MD))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(t.text_primary))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .text_size(px(metrics::FONT_SM))
-                        .text_color(rgb(t.text_secondary))
-                        .child(desc),
                 ),
         )
         .into_any_element()

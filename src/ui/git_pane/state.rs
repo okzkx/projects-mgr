@@ -3,9 +3,45 @@
 use std::collections::HashSet;
 
 use crate::git::{
-    CommitDetail, DiffViewMode, GitChangeGroup, GitWorkingStatus, GraphRowLayout, HistoryFilter,
-    ParsedFileDiff,
+    BranchInfo, CommitDetail, DiffViewMode, GitChangeGroup, GitWorkingStatus, GraphRowLayout,
+    HistoryFilter, MergeChainPreview, MergeMode, ParsedFileDiff, StashEntry, WorktreeInfo,
 };
+
+/// Merge Chain 弹窗状态
+#[derive(Debug, Clone)]
+pub struct MergeChainDialogState {
+    pub open: bool,
+    pub loading_preview: bool,
+    pub executing: bool,
+    pub cutoff_commit: Option<String>,
+    pub target_base_override: Option<String>,
+    pub preview: Option<MergeChainPreview>,
+    pub error: Option<String>,
+    pub merge_mode: MergeMode,
+    pub merge_title: String,
+    pub delete_source_branch: bool,
+    pub push_target: bool,
+    pub auto_stash_dirty: bool,
+}
+
+impl Default for MergeChainDialogState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            loading_preview: false,
+            executing: false,
+            cutoff_commit: None,
+            target_base_override: None,
+            preview: None,
+            error: None,
+            merge_mode: MergeMode::NoFfLantern,
+            merge_title: String::new(),
+            delete_source_branch: true,
+            push_target: false,
+            auto_stash_dirty: true,
+        }
+    }
+}
 use crate::model::{normalize_project_path, path_compare_key};
 
 /// Git 工作台二级子视图
@@ -77,6 +113,17 @@ pub struct GitWorkspaceState {
     pub commit_file_diff: Option<ParsedFileDiff>,
     pub loading_commit_diff: bool,
     pub commit_detail_generation: u64,
+
+    // 3.3 分支、Worktree、Stash 与远端同步
+    pub branches: Vec<BranchInfo>,
+    pub worktrees: Vec<WorktreeInfo>,
+    pub stashes: Vec<StashEntry>,
+    pub branch_filter_query: String,
+    pub new_branch_draft: String,
+    pub stash_message_draft: String,
+    pub fetching_repo: bool,
+    pub pushing_repo: bool,
+    pub merge_chain: MergeChainDialogState,
 }
 
 impl Default for GitWorkspaceState {
@@ -111,6 +158,15 @@ impl Default for GitWorkspaceState {
             commit_file_diff: None,
             loading_commit_diff: false,
             commit_detail_generation: 0,
+            branches: Vec::new(),
+            worktrees: Vec::new(),
+            stashes: Vec::new(),
+            branch_filter_query: String::new(),
+            new_branch_draft: String::new(),
+            stash_message_draft: String::new(),
+            fetching_repo: false,
+            pushing_repo: false,
+            merge_chain: MergeChainDialogState::default(),
         }
     }
 }
@@ -154,6 +210,15 @@ impl GitWorkspaceState {
         self.commit_file_diff = None;
         self.loading_commit_diff = false;
         self.commit_detail_generation = self.commit_detail_generation.wrapping_add(1);
+        self.branches.clear();
+        self.worktrees.clear();
+        self.stashes.clear();
+        self.branch_filter_query.clear();
+        self.new_branch_draft.clear();
+        self.stash_message_draft.clear();
+        self.fetching_repo = false;
+        self.pushing_repo = false;
+        self.merge_chain = MergeChainDialogState::default();
         true
     }
 
