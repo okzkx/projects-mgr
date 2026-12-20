@@ -6,6 +6,7 @@ use crate::model::{
     ProjectEntry, ProjectSummary, SidebarFilter, SidebarSort, count_by_filter,
     filter_and_sort_projects, path_compare_key,
 };
+use crate::navigation::NavigationTarget;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::components::virtual_list;
 use crate::ui::theme::{badge_pill, color_alpha, metrics, micro_bar};
@@ -213,6 +214,45 @@ pub fn render_sidebar(app: &ProjectsMgrApp, cx: &mut Context<ProjectsMgrApp>) ->
                 .flex()
                 .flex_col()
                 .gap(px(6.0))
+                .child(
+                    div()
+                        .id("sidebar-open-overview")
+                        .cursor_pointer()
+                        .w_full()
+                        .px(px(9.0))
+                        .py(px(6.0))
+                        .rounded(px(metrics::RADIUS_MD))
+                        .bg(if app.overview_mode {
+                            rgb(t.bg_card_active)
+                        } else {
+                            rgb(t.bg_panel)
+                        })
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(if app.overview_mode {
+                            rgb(t.accent_primary)
+                        } else {
+                            rgb(t.border_subtle)
+                        })
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.navigate_to(NavigationTarget::Overview, cx);
+                        }))
+                        .child(
+                            div()
+                                .text_size(px(metrics::FONT_SM))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(if app.overview_mode {
+                                    rgb(t.accent_primary)
+                                } else {
+                                    rgb(t.text_primary)
+                                })
+                                .child("全部项目总览"),
+                        )
+                        .child(badge_pill(format!("{} 项", projects.len()), t.accent_primary)),
+                )
                 .child(
                     div()
                         .flex()
