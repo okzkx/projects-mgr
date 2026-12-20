@@ -1,0 +1,973 @@
+//! 开发步骤「路线图」主体分栏：左侧大步骤列表（含已收官折叠收纳）+ 右侧「计划 vs 结果」与分段小步任务表。
+
+use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
+
+use crate::steps::{SegmentNode, StepDocKind, StepNode, StepStatus};
+use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::steps_pane::state::StepsFilterMode;
+use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics, micro_bar};
+
+fn status_accent(status: StepStatus, t: ThemePalette) -> u32 {
+    match status {
+        StepStatus::Completed => t.accent_emerald,
+        StepStatus::InProgress => t.accent_amber,
+        StepStatus::Planned => t.accent_primary,
+        StepStatus::Skipped => t.text_muted,
+    }
+}
+
+pub fn render_roadmap_split_body(
+    app: &ProjectsMgrApp,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    let t = app.theme;
+    let ss = &app.steps_state;
+    let steps = &ss.data.steps;
+
+    let matching: Vec<&StepNode> = steps
+        .iter()
+        .filter(|s| ss.filter_mode.matches(s.status))
+        .collect();
+
+    let selected_step = ss
+        .selected_step_id
+        .and_then(|id| steps.iter().find(|s| s.id == id))
+        .or_else(|| matching.first().copied())
+        .or_else(|| steps.first());
+
+    let left_col = render_step_list_column(app, &matching, selected_step.map(|s| s.id), cx);
+    let right_col = match selected_step {
+        Some(step) => render_step_detail_column(app, step, cx),
+        None => div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .p(px(20.0))
+            .bg(rgb(t.bg_canvas))
+            .child(
+                div()
+                    .p(px(16.0))
+                    .rounded(px(metrics::RADIUS_MD))
+                    .bg(rgb(t.bg_panel))
+                    .border_1()
+                    .border_color(rgb(t.border_subtle))
+                    .text_size(px(metrics::FONT_SM))
+                    .text_color(rgb(t.text_secondary))
+                    .child("当前筛选条件下暂无开发步骤，请切换上方状态筛选胶囊。"),
+            )
+            .into_any_element(),
+    };
+
+    div()
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .size_full()
+        .flex()
+        .flex_row()
+        .child(left_col)
+        .child(right_col)
+        .into_any_element()
+}
+
+fn render_step_list_column(
+    app: &ProjectsMgrApp,
+    matching: &[&StepNode],
+    selected_id: Option<u32>,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    let t = app.theme;
+    let ss = &app.steps_state;
+
+    let mut list = div()
+        .id("steps-left-list-scroll")
+        .w(px(276.0))
+        .flex_none()
+        .h_full()
+        .min_h_0()
+        .overflow_y_scroll()
+        .p(px(10.0))
+        .bg(rgb(t.bg_sidebar))
+        .border_r_1()
+        .border_color(rgb(t.border_subtle))
+        .flex()
+        .flex_col()
+        .gap(px(6.0));
+
+    if matching.is_empty() {
+        list = list.child(
+            div()
+                .p(px(12.0))
+                .rounded(px(metrics::RADIUS_MD))
+                .bg(rgb(t.bg_panel))
+                .border_1()
+                .border_color(rgb(t.border_subtle))
+                .text_size(px(metrics::FONT_XS))
+                .text_color(rgb(t.text_muted))
+                .child("无匹配步骤"),
+        );
+        return list.into_any_element();
+    }
+
+    if ss.filter_mode == StepsFilterMode::All {
+        let mut active_steps: Vec<&StepNode> = Vec::new();
+        let mut completed_steps: Vec<&StepNode> = Vec::new();
+        for step in matching {
+            if step.status == StepStatus::Completed {
+                completed_steps.push(*step);
+            } else {
+                active_steps.push(*step);
+            }
+        }
+
+        if !completed_steps.is_empty() {
+            let expanded = ss.show_completed_steps;
+            let count = completed_steps.len();
+            list = list.child(
+                div()
+                    .id("steps-completed-group-toggle")
+                    .cursor_pointer()
+                    .w_full()
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .bg(rgb(t.bg_panel))
+                    .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                    .border_1()
+                    .border_color(rgb(t.border_subtle))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.steps_toggle_completed_group(cx);
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .text_size(px(metrics::FONT_XS))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.text_secondary))
+                            .child(if expanded { "▾" } else { "▸" })
+                            .child(SharedString::from(format!("已收官步骤 ({count})"))),
+                    )
+                    .child(badge_pill("全部完成", t.accent_emerald)),
+            );
+            if expanded {
+                for step in completed_steps {
+                    list = list.child(render_step_list_card(
+                        step,
+                        selected_id == Some(step.id),
+                        t,
+                        cx,
+                    ));
+                }
+            }
+        }
+
+        for step in active_steps {
+            list = list.child(render_step_list_card(
+                step,
+                selected_id == Some(step.id),
+                t,
+                cx,
+            ));
+        }
+    } else {
+        for step in matching {
+            list = list.child(render_step_list_card(
+                step,
+                selected_id == Some(step.id),
+                t,
+                cx,
+            ));
+        }
+    }
+
+    list.into_any_element()
+}
+
+fn render_step_list_card(
+    step: &StepNode,
+    selected: bool,
+    t: ThemePalette,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    let step_id = step.id;
+    let accent = status_accent(step.status, t);
+    let total_segs = step.segments.len();
+    let done_segs = step.completed_segments();
+    let ratio = if total_segs == 0 {
+        if step.status == StepStatus::Completed {
+            1.0
+        } else {
+            0.0
+        }
+    } else {
+        done_segs as f32 / total_segs as f32
+    };
+
+    div()
+        .id(("step-list-card", step_id as usize))
+        .cursor_pointer()
+        .w_full()
+        .p(px(10.0))
+        .rounded(px(metrics::RADIUS_MD))
+        .bg(if selected {
+            rgb(t.bg_card_active)
+        } else {
+            rgb(t.bg_card)
+        })
+        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+        .border_1()
+        .border_color(if selected {
+            rgb(t.accent_primary)
+        } else {
+            rgb(t.border_subtle)
+        })
+        .flex()
+        .flex_col()
+        .gap(px(5.0))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.steps_select_step(step_id, cx);
+        }))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(t.text_muted))
+                                .child(SharedString::from(format!("步骤 {}", step.id))),
+                        )
+                        .when_some(step.milestone.as_ref(), |el, ms| {
+                            el.child(badge_pill(ms.clone(), t.accent_violet))
+                        }),
+                )
+                .child(badge_pill(step.status.label_cn(), accent)),
+        )
+        .child(
+            div()
+                .text_size(px(metrics::FONT_SM))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(t.text_primary))
+                .child(SharedString::from(step.title.clone())),
+        )
+        .when(!step.summary.is_empty(), |el| {
+            el.child(
+                div()
+                    .text_size(px(11.0))
+                    .text_color(rgb(t.text_secondary))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(SharedString::from(step.summary.clone())),
+            )
+        })
+        .child(
+            div()
+                .pt(px(2.0))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(micro_bar(ratio, accent, t.bg_track, 160.0))
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(rgb(t.text_muted))
+                        .child(SharedString::from(format!("{done_segs}/{total_segs} 段"))),
+                ),
+        )
+        .into_any_element()
+}
+
+fn render_step_detail_column(
+    app: &ProjectsMgrApp,
+    step: &StepNode,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    let t = app.theme;
+    let accent = status_accent(step.status, t);
+    let plan_doc_rel = step.plan_doc().map(|d| d.rel_path.clone());
+    let readme_rel = step.readme_rel_path.clone();
+
+    let mut body = div()
+        .id("steps-detail-right-scroll")
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .h_full()
+        .overflow_y_scroll()
+        .p(px(16.0))
+        .bg(rgb(t.bg_canvas))
+        .flex()
+        .flex_col()
+        .gap(px(14.0));
+
+    // 1. 步骤抬头卡片
+    body = body.child(
+        div()
+            .w_full()
+            .p(px(14.0))
+            .rounded(px(metrics::RADIUS_LG))
+            .bg(rgb(t.bg_panel))
+            .border_1()
+            .border_color(rgb(t.border_subtle))
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_size(px(metrics::FONT_LG))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t.text_primary))
+                                    .child(SharedString::from(format!(
+                                        "步骤 {}：{}",
+                                        step.id, step.title
+                                    ))),
+                            )
+                            .when_some(step.milestone.as_ref(), |el, ms| {
+                                el.child(badge_pill(ms.clone(), t.accent_violet))
+                            })
+                            .child(badge_pill(
+                                if step.status_label.is_empty() {
+                                    step.status.label_cn().to_string()
+                                } else {
+                                    step.status_label.clone()
+                                },
+                                accent,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .when_some(readme_rel, |el, rel| {
+                                el.child(render_doc_action_btn(
+                                    "step-open-readme",
+                                    "看步骤 README",
+                                    rel,
+                                    false,
+                                    t,
+                                    cx,
+                                ))
+                            })
+                            .when_some(plan_doc_rel, |el, rel| {
+                                el.child(render_doc_action_btn(
+                                    "step-open-plan",
+                                    "看步骤施工计划",
+                                    rel,
+                                    true,
+                                    t,
+                                    cx,
+                                ))
+                            }),
+                    ),
+            )
+            .when(!step.summary.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(metrics::FONT_SM))
+                        .text_color(rgb(t.text_secondary))
+                        .child(SharedString::from(step.summary.clone())),
+                )
+            }),
+    );
+
+    // 2. 计划 vs 结果对照区
+    body = body.child(
+        div()
+            .w_full()
+            .flex()
+            .flex_row()
+            .gap(px(12.0))
+            .child(render_plan_result_card(
+                "计划（打算怎么干）",
+                &step.plan_md,
+                t.accent_primary,
+                t,
+            ))
+            .child(render_plan_result_card(
+                "结果（实际交付与验证）",
+                &step.result_md,
+                t.accent_emerald,
+                t,
+            )),
+    );
+
+    // 3. 分段面板列表
+    let seg_count = step.segments.len();
+    let done_count = step.completed_segments();
+    let mut seg_section = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(metrics::FONT_MD))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_primary))
+                        .child(SharedString::from(format!(
+                            "分段执行清单（{done_count}/{seg_count} 段已完成）"
+                        ))),
+                )
+                .child(
+                    div()
+                        .text_size(px(metrics::FONT_XS))
+                        .text_color(rgb(t.text_muted))
+                        .child("点击分段标题展开 / 收起小步任务表与施工计划"),
+                ),
+        );
+
+    for (idx, seg) in step.segments.iter().enumerate() {
+        let expanded = app.steps_state.expanded_segments.contains(&seg.id);
+        seg_section = seg_section.child(render_segment_card(seg, idx, expanded, t, cx));
+    }
+
+    body = body.child(seg_section);
+
+    // 4. 步骤级附属非计划文档（如调研/设计笔记）
+    let extra_docs: Vec<_> = step
+        .docs
+        .iter()
+        .filter(|d| d.kind != StepDocKind::Plan)
+        .collect();
+    if !extra_docs.is_empty() {
+        let mut docs_row = div().flex().flex_wrap().items_center().gap(px(6.0));
+        for (i, doc) in extra_docs.into_iter().enumerate() {
+            let rel = doc.rel_path.clone();
+            docs_row = docs_row.child(
+                div()
+                    .id(("step-extra-doc", i))
+                    .cursor_pointer()
+                    .px(px(8.0))
+                    .py(px(4.0))
+                    .rounded(px(metrics::RADIUS_SM))
+                    .bg(rgb(t.bg_panel))
+                    .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                    .border_1()
+                    .border_color(rgb(t.border_subtle))
+                    .text_size(px(metrics::FONT_XS))
+                    .text_color(rgb(t.text_primary))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.steps_open_doc(rel.clone(), cx);
+                    }))
+                    .child(SharedString::from(format!(
+                        "[{}] {}",
+                        doc.kind.label_cn(),
+                        doc.title
+                    ))),
+            );
+        }
+        body = body.child(
+            div()
+                .w_full()
+                .p(px(12.0))
+                .rounded(px(metrics::RADIUS_MD))
+                .bg(rgb(t.bg_panel))
+                .border_1()
+                .border_color(rgb(t.border_subtle))
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(metrics::FONT_XS))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_secondary))
+                        .child("步骤附属材料"),
+                )
+                .child(docs_row),
+        );
+    }
+
+    body.into_any_element()
+}
+
+fn render_plan_result_card(
+    heading: &'static str,
+    markdown_body: &str,
+    accent: u32,
+    t: ThemePalette,
+) -> AnyElement {
+    let trimmed = markdown_body.trim();
+    let display = if trimmed.is_empty() {
+        "暂未填写".to_string()
+    } else {
+        compact_markdown_preview(trimmed, 14)
+    };
+
+    div()
+        .flex_1()
+        .min_w_0()
+        .p(px(12.0))
+        .rounded(px(metrics::RADIUS_MD))
+        .bg(rgb(t.bg_panel))
+        .border_1()
+        .border_color(rgb(t.border_subtle))
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .w(px(3.0))
+                        .h(px(13.0))
+                        .rounded(px(2.0))
+                        .bg(rgb(accent)),
+                )
+                .child(
+                    div()
+                        .text_size(px(metrics::FONT_SM))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_primary))
+                        .child(heading),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(metrics::FONT_XS))
+                .text_color(if trimmed.is_empty() {
+                    rgb(t.text_muted)
+                } else {
+                    rgb(t.text_secondary)
+                })
+                .child(SharedString::from(display)),
+        )
+        .into_any_element()
+}
+
+fn render_segment_card(
+    seg: &SegmentNode,
+    idx: usize,
+    expanded: bool,
+    t: ThemePalette,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    let seg_id_click = seg.id.clone();
+    let accent = status_accent(seg.status, t);
+    let plan_doc_rel = seg.plan_doc().map(|d| d.rel_path.clone());
+    let readme_rel = seg.readme_rel_path.clone();
+
+    let mut card = div()
+        .w_full()
+        .rounded(px(metrics::RADIUS_MD))
+        .bg(rgb(t.bg_panel))
+        .border_1()
+        .border_color(if expanded {
+            rgb(t.border_strong)
+        } else {
+            rgb(t.border_subtle)
+        })
+        .flex()
+        .flex_col();
+
+    // 分段折叠抬头
+    card = card.child(
+        div()
+            .w_full()
+            .px(px(12.0))
+            .py(px(9.0))
+            .bg(if expanded {
+                color_alpha(accent, 0x10)
+            } else {
+                color_alpha(t.bg_panel, 0xFF)
+            })
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .id(("seg-header-toggle", idx))
+                    .cursor_pointer()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.steps_toggle_segment(seg_id_click.clone(), cx);
+                    }))
+                    .child(
+                        div()
+                            .text_size(px(metrics::FONT_SM))
+                            .text_color(rgb(t.text_muted))
+                            .child(if expanded { "▾" } else { "▸" }),
+                    )
+                    .child(badge_pill(seg.id.clone(), accent))
+                    .child(
+                        div()
+                            .text_size(px(metrics::FONT_SM))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.text_primary))
+                            .child(SharedString::from(seg.title.clone())),
+                    )
+                    .child(badge_pill(seg.status.label_cn(), accent))
+                    .when(!seg.tasks.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.0))
+                                .text_color(rgb(t.text_muted))
+                                .child(SharedString::from(format!("{} 小步", seg.tasks.len()))),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .when_some(readme_rel, |el, rel| {
+                        el.child(render_doc_action_btn(
+                            ("seg-open-readme", idx),
+                            "README",
+                            rel,
+                            false,
+                            t,
+                            cx,
+                        ))
+                    })
+                    .when_some(plan_doc_rel, |el, rel| {
+                        el.child(render_doc_action_btn(
+                            ("seg-open-plan", idx),
+                            "看施工计划",
+                            rel,
+                            true,
+                            t,
+                            cx,
+                        ))
+                    }),
+            ),
+    );
+
+    if expanded {
+        let mut detail = div()
+            .w_full()
+            .p(px(12.0))
+            .border_t_1()
+            .border_color(rgb(t.border_subtle))
+            .flex()
+            .flex_col()
+            .gap(px(10.0));
+
+        // 分段摘要 + 计划/结果小框
+        if !seg.summary.is_empty() {
+            detail = detail.child(
+                div()
+                    .text_size(px(metrics::FONT_XS))
+                    .text_color(rgb(t.text_secondary))
+                    .child(SharedString::from(seg.summary.clone())),
+            );
+        }
+
+        if !seg.plan_md.trim().is_empty() || !seg.result_md.trim().is_empty() {
+            detail = detail.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .gap(px(10.0))
+                    .child(render_compact_box(
+                        "分段计划",
+                        &seg.plan_md,
+                        t.accent_primary,
+                        t,
+                    ))
+                    .child(render_compact_box(
+                        "实际结果",
+                        &seg.result_md,
+                        t.accent_emerald,
+                        t,
+                    )),
+            );
+        }
+
+        // N.M.K 小步任务表
+        if !seg.tasks.is_empty() {
+            let mut table = div()
+                .w_full()
+                .rounded(px(metrics::RADIUS_SM))
+                .border_1()
+                .border_color(rgb(t.border_subtle))
+                .flex()
+                .flex_col()
+                // 表头
+                .child(
+                    div()
+                        .w_full()
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .bg(rgb(t.bg_sidebar))
+                        .border_b_1()
+                        .border_color(rgb(t.border_subtle))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_secondary))
+                        .child(div().w(px(64.0)).flex_none().child("小步"))
+                        .child(div().flex_1().min_w_0().child("计划做什么"))
+                        .child(div().flex_1().min_w_0().child("结果"))
+                        .child(div().w(px(120.0)).flex_none().child("记录")),
+                );
+
+            for (row_idx, task) in seg.tasks.iter().enumerate() {
+                let is_even = row_idx % 2 == 1;
+                table = table.child(
+                    div()
+                        .w_full()
+                        .px(px(10.0))
+                        .py(px(6.0))
+                        .bg(if is_even {
+                            rgb(t.bg_canvas)
+                        } else {
+                            rgb(t.bg_panel)
+                        })
+                        .when(row_idx > 0, |el| {
+                            el.border_t_1().border_color(rgb(t.border_subtle))
+                        })
+                        .flex()
+                        .items_start()
+                        .gap(px(8.0))
+                        .text_size(px(metrics::FONT_XS))
+                        .child(
+                            div()
+                                .w(px(64.0))
+                                .flex_none()
+                                .font_family(t.font_mono)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(t.accent_primary))
+                                .child(SharedString::from(task.id.clone())),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_color(rgb(t.text_primary))
+                                .child(SharedString::from(task.plan.clone())),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_color(rgb(t.text_secondary))
+                                .child(SharedString::from(if task.result.trim().is_empty() {
+                                    "—".to_string()
+                                } else {
+                                    task.result.clone()
+                                })),
+                        )
+                        .child(
+                            div()
+                                .w(px(120.0))
+                                .flex_none()
+                                .font_family(t.font_mono)
+                                .text_size(px(11.0))
+                                .text_color(rgb(t.text_muted))
+                                .child(SharedString::from(if task.record.trim().is_empty() {
+                                    "—".to_string()
+                                } else {
+                                    task.record.clone()
+                                })),
+                        ),
+                );
+            }
+            detail = detail.child(table);
+        }
+
+        // 分段额外非计划文档
+        let extra_docs: Vec<_> = seg
+            .docs
+            .iter()
+            .filter(|d| d.kind != StepDocKind::Plan)
+            .collect();
+        if !extra_docs.is_empty() {
+            let mut row = div().flex().flex_wrap().items_center().gap(px(6.0));
+            for (d_idx, doc) in extra_docs.into_iter().enumerate() {
+                let rel = doc.rel_path.clone();
+                row = row.child(
+                    div()
+                        .id(("seg-extra-doc", idx * 100 + d_idx))
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(11.0))
+                        .text_color(rgb(t.text_primary))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.steps_open_doc(rel.clone(), cx);
+                        }))
+                        .child(SharedString::from(format!(
+                            "[{}] {}",
+                            doc.kind.label_cn(),
+                            doc.title
+                        ))),
+                );
+            }
+            detail = detail.child(row);
+        }
+
+        card = card.child(detail);
+    }
+
+    card.into_any_element()
+}
+
+fn render_compact_box(
+    label: &'static str,
+    body: &str,
+    accent: u32,
+    t: ThemePalette,
+) -> AnyElement {
+    let trimmed = body.trim();
+    div()
+        .flex_1()
+        .min_w_0()
+        .p(px(9.0))
+        .rounded(px(metrics::RADIUS_SM))
+        .bg(rgb(t.bg_canvas))
+        .border_1()
+        .border_color(rgb(t.border_subtle))
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(
+            div()
+                .text_size(px(11.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(accent))
+                .child(label),
+        )
+        .child(
+            div()
+                .text_size(px(metrics::FONT_XS))
+                .text_color(if trimmed.is_empty() {
+                    rgb(t.text_muted)
+                } else {
+                    rgb(t.text_secondary)
+                })
+                .child(SharedString::from(if trimmed.is_empty() {
+                    "暂未填写".to_string()
+                } else {
+                    compact_markdown_preview(trimmed, 8)
+                })),
+        )
+        .into_any_element()
+}
+
+fn render_doc_action_btn(
+    id: impl Into<gpui::ElementId>,
+    label: &'static str,
+    rel_path: String,
+    primary: bool,
+    t: ThemePalette,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .px(px(9.0))
+        .py(px(3.5))
+        .rounded(px(metrics::RADIUS_SM))
+        .bg(if primary {
+            rgb(t.accent_primary)
+        } else {
+            rgb(t.bg_card)
+        })
+        .hover(|s| {
+            s.bg(if primary {
+                rgb(t.accent_primary)
+            } else {
+                rgb(t.bg_card_hover)
+            })
+        })
+        .border_1()
+        .border_color(if primary {
+            rgb(t.accent_primary)
+        } else {
+            rgb(t.border_subtle)
+        })
+        .text_size(px(11.0))
+        .font_weight(if primary {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::NORMAL
+        })
+        .text_color(if primary {
+            rgb(t.text_on_accent)
+        } else {
+            rgb(t.text_primary)
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.steps_open_doc(rel_path.clone(), cx);
+        }))
+        .child(label)
+        .into_any_element()
+}
+
+/// 将步骤/分段小节 Markdown 清理为清晰可读的大白话多行文本，避免过长撑爆卡片
+fn compact_markdown_preview(raw: &str, max_lines: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let cleaned = trimmed
+            .trim_start_matches('#')
+            .trim()
+            .replace("**", "");
+        if !cleaned.is_empty() {
+            lines.push(cleaned);
+        }
+        if lines.len() >= max_lines {
+            break;
+        }
+    }
+    let total_non_empty = raw.lines().filter(|l| !l.trim().is_empty()).count();
+    if total_non_empty > max_lines {
+        lines.push("……（点右上角按钮阅读完整文档）".to_string());
+    }
+    lines.join("\n")
+}

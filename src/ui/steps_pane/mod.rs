@@ -2,9 +2,11 @@
 
 pub mod roadmap_view;
 pub mod state;
+pub mod step_detail_view;
 
-pub use roadmap_view::{render_roadmap_body_placeholder, render_roadmap_header};
+pub use roadmap_view::render_roadmap_header;
 pub use state::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
+pub use step_detail_view::render_roadmap_split_body;
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
@@ -33,7 +35,7 @@ pub fn render_steps_pane(
             .flex()
             .flex_col()
             .child(render_roadmap_header(app, cx))
-            .child(render_roadmap_body_placeholder(app, t))
+            .child(render_roadmap_split_body(app, cx))
             .into_any_element(),
         StepsSubTab::Fixes => render_subtab_stub(
             "待修复清单",

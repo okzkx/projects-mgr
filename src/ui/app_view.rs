@@ -1775,6 +1775,64 @@ impl ProjectsMgrApp {
         cx.notify();
     }
 
+    pub fn steps_select_step(&mut self, step_id: u32, cx: &mut Context<Self>) {
+        self.steps_state.selected_step_id = Some(step_id);
+        self.steps_state.active_doc_rel = None;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_completed_group(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_completed_steps = !self.steps_state.show_completed_steps;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_segment(&mut self, seg_id: String, cx: &mut Context<Self>) {
+        self.steps_state.toggle_segment_expanded(&seg_id);
+        cx.notify();
+    }
+
+    pub fn steps_open_doc(&mut self, rel_path: String, cx: &mut Context<Self>) {
+        let Some(root_str) = self.steps_state.project_root.clone() else {
+            return;
+        };
+        let root = std::path::Path::new(&root_str);
+        let abs = match crate::files::assert_inside_root(root, &rel_path) {
+            Ok(p) => p,
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("无法打开文档：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+                return;
+            }
+        };
+        match std::fs::read_to_string(&abs) {
+            Ok(content) => {
+                if let Some(prev) = self.steps_state.active_doc_rel.clone()
+                    && prev != rel_path
+                    && self.steps_state.doc_history.last() != Some(&prev)
+                {
+                    self.steps_state.doc_history.push(prev);
+                }
+                self.steps_state.active_doc_rel = Some(rel_path);
+                self.steps_state.active_doc_content = Some(content);
+                cx.notify();
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("读取文档失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
     // ==================== 步骤 3 Git 管理专题方法 ====================
 
     pub fn sync_git_workspace_for_active_project(&mut self, cx: &mut Context<Self>) {

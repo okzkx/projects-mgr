@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, r
 use crate::steps::StepStatus;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::steps_pane::state::StepsFilterMode;
-use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics, micro_bar};
+use crate::ui::theme::{badge_pill, color_alpha, metrics, micro_bar};
 
 pub fn render_roadmap_header(
     app: &ProjectsMgrApp,
@@ -208,30 +208,5 @@ pub fn render_roadmap_header(
                     ),
             )
         })
-        .into_any_element()
-}
-
-pub fn render_roadmap_body_placeholder(app: &ProjectsMgrApp, t: ThemePalette) -> AnyElement {
-    let steps = &app.steps_state.data.steps;
-    div()
-        .flex_1()
-        .min_h_0()
-        .p(px(16.0))
-        .bg(rgb(t.bg_canvas))
-        .child(
-            div()
-                .p(px(16.0))
-                .rounded(px(metrics::RADIUS_MD))
-                .bg(rgb(t.bg_panel))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .text_size(px(metrics::FONT_SM))
-                .text_color(rgb(t.text_secondary))
-                .child(SharedString::from(format!(
-                    "已解析 {} 个大步骤、{} 个分段（完整折叠步骤列表与「计划 vs 结果」详情视图将在 4.2.2 接入）。",
-                    steps.len(),
-                    app.steps_state.data.total_segments()
-                ))),
-        )
         .into_any_element()
 }
