@@ -35,6 +35,7 @@ use crate::model::{
     SidebarFilter, SidebarSort, compute_parent_hints, path_compare_key,
 };
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
+use crate::steps::{FixStatus, NoteGroupMode, StepsWorkspaceData, parse_steps_workspace};
 use crate::storage::{
     LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
     preview_legacy_plugins, scan_parent_directory,
@@ -54,6 +55,7 @@ use crate::ui::git_pane::{
 };
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
+use crate::ui::steps_pane::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 use crate::ui::theme::ThemePalette;
 use crate::ui::topbar::render_topbar;
 use crate::ui::workspace_placeholder::render_workspace_area;
@@ -132,11 +134,14 @@ pub struct ProjectsMgrApp {
     pub git_new_branch_input: Entity<TextInput>,
     pub git_stash_message_input: Entity<TextInput>,
     pub git_merge_title_input: Entity<TextInput>,
+    pub steps_fixes_search_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
     // Git 管理专题状态（3.1 本地变更与 Diff + 3.2 提交历史 + 3.3 分支与 Merge Chain）
     pub git_state: GitWorkspaceState,
+    // 开发步骤专题状态（4.1 严格单路径解析 + 4.2 路线图与阅读器 + 4.3 登记处与笔记库）
+    pub steps_state: StepsWorkspaceState,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -168,6 +173,7 @@ impl ProjectsMgrApp {
             open_file: initial_open_file,
             search_query: initial_search_query,
             git_tab: initial_git_tab,
+            steps_tab: initial_steps_tab,
             ..
         } = opts;
         let mut store = match state_dir {
@@ -280,6 +286,24 @@ impl ProjectsMgrApp {
             TextInput::new("灯笼合并提交标题（支持中文）...", theme, cx)
                 .with_height(28.0)
         });
+        let steps_fixes_search_input = cx.new(|cx| {
+            TextInput::new("按编号/分类/现象/落点筛选...", theme, cx)
+                .with_height(26.0)
+        });
+
+        cx.subscribe(&steps_fixes_search_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) | TextInputEvent::Submitted(text) => {
+                    this.steps_state.fixes_keyword = text.clone();
+                    cx.notify();
+                }
+                TextInputEvent::Cancelled => {
+                    this.steps_state.fixes_keyword.clear();
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
             match event {
@@ -584,8 +608,10 @@ impl ProjectsMgrApp {
             git_new_branch_input,
             git_stash_message_input,
             git_merge_title_input,
+            steps_fixes_search_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
+            steps_state: StepsWorkspaceState::default(),
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -624,6 +650,10 @@ impl ProjectsMgrApp {
             app.git_state.sub_tab = gt;
         }
         app.sync_git_workspace_for_active_project(cx);
+        if let Some(st) = initial_steps_tab.as_deref().and_then(StepsSubTab::from_cli_arg) {
+            app.steps_state.sub_tab = st;
+        }
+        app.sync_steps_workspace_for_active_project(cx);
         if let Some(watcher) = app.watcher.as_mut() {
             watcher.set_active_project(app.selected_project.as_deref());
         }
@@ -1618,6 +1648,7 @@ impl ProjectsMgrApp {
                         if active_key.as_deref() == Some(path_compare_key(&path).as_str()) {
                             this.refresh_files_workspace(cx);
                             this.refresh_git_workspace(cx);
+                            this.refresh_steps_workspace(false, cx);
                         }
                     }
                 });
@@ -1653,6 +1684,7 @@ impl ProjectsMgrApp {
             self.persist_layout_now();
             self.sync_files_workspace_for_active_project(cx);
             self.sync_git_workspace_for_active_project(cx);
+            self.sync_steps_workspace_for_active_project(cx);
             if let Some(watcher) = self.watcher.as_mut() {
                 watcher.set_active_project(self.selected_project.as_deref());
             }
@@ -1666,9 +1698,259 @@ impl ProjectsMgrApp {
             self.persist_layout_now();
             if topic == ActiveTopic::Git {
                 self.refresh_git_workspace(cx);
+            } else if topic == ActiveTopic::Steps {
+                self.refresh_steps_workspace(false, cx);
             }
             cx.notify();
         }
+    }
+
+    // ==================== 步骤 4 开发步骤专题方法 ====================
+
+    pub fn sync_steps_workspace_for_active_project(&mut self, cx: &mut Context<Self>) {
+        let active = self.selected_project.clone();
+        self.steps_state.sync_project(active.as_deref());
+        if active.is_some() {
+            self.refresh_steps_workspace(true, cx);
+        }
+    }
+
+    pub fn refresh_steps_workspace(&mut self, force: bool, cx: &mut Context<Self>) {
+        let Some(root_str) = self.steps_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        let prev_sig = self.steps_state.data.signature;
+        let had_steps = self.steps_state.data.has_steps_dir;
+        self.steps_state.loading = true;
+        cx.notify();
+
+        let slot: Arc<Mutex<Option<StepsWorkspaceData>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-steps-parse".to_string())
+            .spawn(move || {
+                let parsed = parse_steps_workspace(std::path::Path::new(&root_str));
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(parsed);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let parsed = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(d) = guard.take()
+                {
+                    break d;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if !this
+                    .steps_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.steps_state.loading = false;
+                if force || parsed.has_steps_dir != had_steps || parsed.signature != prev_sig {
+                    this.steps_state.data = parsed;
+                    this.steps_state.reconcile_selection();
+                    if let (Some(root_p), Some(rel)) = (
+                        this.steps_state.project_root.as_deref(),
+                        this.steps_state.active_doc_rel.as_deref(),
+                    ) && let Ok(abs) = crate::files::assert_inside_root(std::path::Path::new(root_p), rel)
+                        && let Ok(fresh_text) = std::fs::read_to_string(&abs)
+                    {
+                        this.steps_state.active_doc_content = Some(fresh_text);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn select_steps_sub_tab(&mut self, tab: StepsSubTab, cx: &mut Context<Self>) {
+        self.steps_state.sub_tab = tab;
+        self.steps_state.active_doc_rel = None;
+        cx.notify();
+    }
+
+    pub fn steps_set_filter_mode(&mut self, mode: StepsFilterMode, cx: &mut Context<Self>) {
+        self.steps_state.filter_mode = mode;
+        if mode == StepsFilterMode::Completed {
+            self.steps_state.show_completed_steps = true;
+        }
+        cx.notify();
+    }
+
+    pub fn steps_jump_to_segment(
+        &mut self,
+        step_id: u32,
+        seg_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.steps_state.sub_tab = StepsSubTab::Roadmap;
+        self.steps_state.active_doc_rel = None;
+        self.steps_state.selected_step_id = Some(step_id);
+        self.steps_state.expanded_segments.insert(seg_id);
+        cx.notify();
+    }
+
+    pub fn steps_select_step(&mut self, step_id: u32, cx: &mut Context<Self>) {
+        self.steps_state.selected_step_id = Some(step_id);
+        self.steps_state.active_doc_rel = None;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_completed_group(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_completed_steps = !self.steps_state.show_completed_steps;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_segment(&mut self, seg_id: String, cx: &mut Context<Self>) {
+        self.steps_state.toggle_segment_expanded(&seg_id);
+        cx.notify();
+    }
+
+    pub fn steps_open_doc(&mut self, rel_path: String, cx: &mut Context<Self>) {
+        let Some(root_str) = self.steps_state.project_root.clone() else {
+            return;
+        };
+        let root = std::path::Path::new(&root_str);
+        let abs = match crate::files::assert_inside_root(root, &rel_path) {
+            Ok(p) => p,
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("无法打开文档：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+                return;
+            }
+        };
+        match std::fs::read_to_string(&abs) {
+            Ok(content) => {
+                if let Some(prev) = self.steps_state.active_doc_rel.clone()
+                    && prev != rel_path
+                    && self.steps_state.doc_history.last() != Some(&prev)
+                {
+                    self.steps_state.doc_history.push(prev);
+                }
+                self.steps_state.active_doc_rel = Some(rel_path);
+                self.steps_state.active_doc_content = Some(content);
+                cx.notify();
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("读取文档失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn steps_handle_doc_link(&mut self, rel_path: String, cx: &mut Context<Self>) {
+        if rel_path.to_ascii_lowercase().ends_with(".md") {
+            self.steps_open_doc(rel_path, cx);
+        } else {
+            self.select_topic(ActiveTopic::Files, cx);
+            self.open_file_in_tab(&rel_path, cx);
+        }
+    }
+
+    pub fn steps_doc_back(&mut self, cx: &mut Context<Self>) {
+        let Some(prev) = self.steps_state.doc_history.pop() else {
+            return;
+        };
+        let Some(root_str) = self.steps_state.project_root.clone() else {
+            return;
+        };
+        if let Ok(abs) = crate::files::assert_inside_root(std::path::Path::new(&root_str), &prev)
+            && let Ok(content) = std::fs::read_to_string(&abs)
+        {
+            self.steps_state.active_doc_rel = Some(prev);
+            self.steps_state.active_doc_content = Some(content);
+            cx.notify();
+        }
+    }
+
+    pub fn steps_close_doc(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.active_doc_rel = None;
+        self.steps_state.active_doc_content = None;
+        self.steps_state.doc_history.clear();
+        cx.notify();
+    }
+
+    pub fn steps_toggle_doc_toc(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.doc_show_toc = !self.steps_state.doc_show_toc;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_doc_source(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.doc_show_source = !self.steps_state.doc_show_source;
+        cx.notify();
+    }
+
+    pub fn steps_set_fixes_status_filter(
+        &mut self,
+        status: Option<FixStatus>,
+        cx: &mut Context<Self>,
+    ) {
+        self.steps_state.fixes_status_filter = status;
+        cx.notify();
+    }
+
+    pub fn steps_set_fixes_priority_filter(
+        &mut self,
+        priority: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.steps_state.fixes_priority_filter = priority;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_fix_expanded(&mut self, fix_id: String, cx: &mut Context<Self>) {
+        self.steps_state.toggle_fix_expanded(&fix_id);
+        cx.notify();
+    }
+
+    pub fn steps_highlight_extension(&mut self, ext_id: u32, cx: &mut Context<Self>) {
+        self.steps_state.highlighted_extension_id = Some(ext_id);
+        self.push_toast(
+            ToastKind::Info,
+            format!("已定位并高亮外置拓展 #{ext_id}"),
+            None,
+            None,
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub fn steps_toggle_promoted_extensions(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_promoted_extensions = !self.steps_state.show_promoted_extensions;
+        cx.notify();
+    }
+
+    pub fn steps_set_notes_group_mode(&mut self, mode: NoteGroupMode, cx: &mut Context<Self>) {
+        self.steps_state.notes_group_mode = mode;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_completed_step_notes(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_completed_step_notes = !self.steps_state.show_completed_step_notes;
+        cx.notify();
     }
 
     // ==================== 步骤 3 Git 管理专题方法 ====================
