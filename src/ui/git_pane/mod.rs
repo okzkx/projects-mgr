@@ -2,10 +2,14 @@
 
 pub mod changes_view;
 pub mod diff_view;
+pub mod graph_row;
+pub mod history_view;
 pub mod state;
 
 pub use changes_view::render_changes_view;
 pub use diff_view::render_diff_viewer;
+pub use graph_row::render_commit_graph_row;
+pub use history_view::render_history_view;
 pub use state::{GitSubTab, GitWorkspaceState, SelectedGitChange};
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
@@ -29,11 +33,7 @@ pub fn render_git_pane(
     let toolbar = render_git_toolbar(app, cx);
     let body: AnyElement = match gs.sub_tab {
         GitSubTab::Changes => render_changes_view(app, cx),
-        GitSubTab::History => render_subtab_placeholder(
-            "提交历史与 8 色多车道分支图",
-            "完整分页历史、GPUI 原生分支曲线绘制、多维筛选与右侧详情 Diff 将在 3.2 接入。",
-            t,
-        ),
+        GitSubTab::History => render_history_view(app, cx),
         GitSubTab::BranchesStash => render_subtab_placeholder(
             "分支、Worktree、Stash 与远端同步",
             "分支切换、安全删分支、Stash 暂存栈、单仓/全局 Fetch & Push 及交互式 Merge Chain 将在 3.3 接入。",

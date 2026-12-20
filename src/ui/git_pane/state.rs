@@ -2,7 +2,10 @@
 
 use std::collections::HashSet;
 
-use crate::git::{DiffViewMode, GitChangeGroup, GitWorkingStatus, ParsedFileDiff};
+use crate::git::{
+    CommitDetail, DiffViewMode, GitChangeGroup, GitWorkingStatus, GraphRowLayout, HistoryFilter,
+    ParsedFileDiff,
+};
 use crate::model::{normalize_project_path, path_compare_key};
 
 /// Git 工作台二级子视图
@@ -59,6 +62,21 @@ pub struct GitWorkspaceState {
     pub commit_subject: String,
     pub commit_body: String,
     pub amend_mode: bool,
+
+    // 3.2 提交历史多车道分支图与详情检视
+    pub history_filter: HistoryFilter,
+    pub history_rows: Vec<GraphRowLayout>,
+    pub history_max_lanes: usize,
+    pub history_has_more: bool,
+    pub history_loading: bool,
+    pub history_generation: u64,
+    pub selected_commit_hash: Option<String>,
+    pub selected_commit_detail: Option<CommitDetail>,
+    pub loading_commit_detail: bool,
+    pub selected_commit_file: Option<String>,
+    pub commit_file_diff: Option<ParsedFileDiff>,
+    pub loading_commit_diff: bool,
+    pub commit_detail_generation: u64,
 }
 
 impl Default for GitWorkspaceState {
@@ -80,6 +98,19 @@ impl Default for GitWorkspaceState {
             commit_subject: String::new(),
             commit_body: String::new(),
             amend_mode: false,
+            history_filter: HistoryFilter::default(),
+            history_rows: Vec::new(),
+            history_max_lanes: 2,
+            history_has_more: false,
+            history_loading: false,
+            history_generation: 0,
+            selected_commit_hash: None,
+            selected_commit_detail: None,
+            loading_commit_detail: false,
+            selected_commit_file: None,
+            commit_file_diff: None,
+            loading_commit_diff: false,
+            commit_detail_generation: 0,
         }
     }
 }
@@ -110,6 +141,19 @@ impl GitWorkspaceState {
         self.commit_subject.clear();
         self.commit_body.clear();
         self.amend_mode = false;
+        self.history_filter = HistoryFilter::default();
+        self.history_rows.clear();
+        self.history_max_lanes = 2;
+        self.history_has_more = false;
+        self.history_loading = false;
+        self.history_generation = self.history_generation.wrapping_add(1);
+        self.selected_commit_hash = None;
+        self.selected_commit_detail = None;
+        self.loading_commit_detail = false;
+        self.selected_commit_file = None;
+        self.commit_file_diff = None;
+        self.loading_commit_diff = false;
+        self.commit_detail_generation = self.commit_detail_generation.wrapping_add(1);
         true
     }
 
