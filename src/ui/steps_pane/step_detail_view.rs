@@ -383,6 +383,7 @@ fn render_step_detail_column(
                         let not_done = step.status != StepStatus::Completed;
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(6.0))
                             .when(not_done, |el| {
@@ -739,11 +740,44 @@ fn render_segment_card(
                 let seg_title_w = seg.title.clone();
                 let seg_id_f = seg.id.clone();
                 let seg_title_f = seg.title.clone();
+                let seg_id_ai = seg.id.clone();
+                let seg_title_ai = seg.title.clone();
+                let seg_body_ai = if seg.plan_md.is_empty() {
+                    seg.summary.clone()
+                } else {
+                    seg.plan_md.clone()
+                };
                 div()
                     .flex_none()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
+                    .child(
+                        div()
+                            .id(("seg-attach-ai", idx))
+                            .cursor_pointer()
+                            .px(px(6.0))
+                            .py(px(2.5))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .bg(rgb(t.bg_card))
+                            .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                            .border_1()
+                            .border_color(rgb(t.accent_violet))
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.accent_violet))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.chat_attach_step_segment(
+                                    seg_id_ai.clone(),
+                                    seg_title_ai.clone(),
+                                    seg_body_ai.clone(),
+                                    cx,
+                                );
+                            }))
+                            .child("+ AI"),
+                    )
                     .when(seg_not_done, |el| {
                         el.child(
                             div()

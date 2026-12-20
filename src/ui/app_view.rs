@@ -13,12 +13,14 @@ use gpui::{
 
 use crate::ai::{
     AiCancelToken, AiConfigStore, AiProfile, AiProviderKind, AiRunRequest, AiStreamEvent,
-    AiTaskKind, AiTaskRecord, AiTaskStatus, ConnectivityResult, DetectedCli, SecretRef,
-    SecretStore, build_auto_commit_prompt, build_commit_message_prompt, build_diff_explain_prompt,
-    build_step_design_prompt, build_step_finish_prompt, build_step_init_prompt,
-    build_step_work_prompt, collect_step_init_clues, detect_local_clis, load_task_history,
-    new_cancel_token, parse_generated_commit_message, run_ai_request_streaming, save_task_history,
-    test_profile_connectivity,
+    AiTaskKind, AiTaskRecord, AiTaskStatus, ChatContextChip, ChatContextKind, ChatMessage,
+    ChatRole, ConnectivityResult, DetectedCli, ProjectChatStore, SecretRef, SecretStore,
+    attach_context_chip_dedup, build_auto_commit_prompt, build_commit_message_prompt,
+    build_diff_explain_prompt, build_step_design_prompt, build_step_finish_prompt,
+    build_step_init_prompt, build_step_work_prompt, collect_step_init_clues, compose_chat_prompt,
+    detect_local_clis, load_project_chat_store, load_task_history, new_cancel_token,
+    parse_generated_commit_message, run_ai_request_streaming, save_project_chat_store,
+    save_task_history, test_profile_connectivity,
 };
 use crate::cli::CliOptions;
 use crate::files::{
@@ -58,6 +60,7 @@ use crate::storage::{
     preview_legacy_plugins, scan_parent_directory,
 };
 use crate::ui::add_project_modal::{AddModalTab, render_add_project_modal};
+use crate::ui::ai_chat_drawer::{clamp_chat_drawer_width, render_ai_chat_drawer};
 use crate::ui::command_palette::{
     PaletteAction, PaletteEntry, PaletteMode, build_command_palette_entries,
     build_cross_topic_entries, render_command_palette_overlay,
@@ -178,6 +181,7 @@ pub struct ProjectsMgrApp {
     pub skill_create_trigger_input: Entity<TextInput>,
     pub skill_import_path_input: Entity<TextInput>,
     pub skill_import_name_input: Entity<TextInput>,
+    pub chat_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -221,6 +225,15 @@ pub struct ProjectsMgrApp {
     pub git_ai_generating_msg: bool,
     pub git_ai_explain_text: Option<String>,
     pub git_ai_explain_running: bool,
+    pub chat_drawer_open: bool,
+    pub chat_drawer_width: f32,
+    pub is_resizing_chat: bool,
+    pub chat_profile_id: Option<String>,
+    pub chat_store: ProjectChatStore,
+    pub chat_context_chips: Vec<ChatContextChip>,
+    pub chat_streaming: bool,
+    pub chat_stream_buffer: String,
+    pub chat_cancel: Option<AiCancelToken>,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -254,6 +267,8 @@ impl ProjectsMgrApp {
             git_tab: initial_git_tab,
             steps_tab: initial_steps_tab,
             overview: initial_overview,
+            open_chat: initial_open_chat,
+            open_settings: initial_open_settings,
             ..
         } = opts;
         let state_dir_for_ai = state_dir.clone();
@@ -292,6 +307,8 @@ impl ProjectsMgrApp {
         layout_state.last_selected_project = selected_project.clone();
         let sidebar_collapsed = layout_state.sidebar_collapsed;
         let sidebar_width = clamp_sidebar_width(layout_state.sidebar_width);
+        let chat_drawer_open = initial_open_chat || layout_state.chat_drawer_open;
+        let chat_drawer_width = clamp_chat_drawer_width(layout_state.chat_drawer_width);
         let _ = ui_state_store.save(&layout_state);
 
         let theme = ThemePalette::default();
@@ -422,6 +439,21 @@ impl ProjectsMgrApp {
                 .with_height(26.0)
                 .with_monospace(true)
         });
+        let chat_input = cx.new(|cx| {
+            TextInput::new("围绕当前项目与上下文胶囊提问（Enter 发送）...", theme, cx)
+                .with_height(30.0)
+        });
+        let chat_store = selected_project
+            .as_deref()
+            .map(|p| load_project_chat_store(store.data_dir(), p))
+            .unwrap_or_default();
+
+        cx.subscribe(&chat_input, |this, _, event: &TextInputEvent, cx| {
+            if let TextInputEvent::Submitted(_) = event {
+                this.chat_send_message(cx);
+            }
+        })
+        .detach();
 
         cx.subscribe(&palette_input, |this, _, event: &TextInputEvent, cx| {
             match event {
@@ -768,6 +800,7 @@ impl ProjectsMgrApp {
             skill_create_trigger_input,
             skill_import_path_input,
             skill_import_name_input,
+            chat_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             steps_state: StepsWorkspaceState::default(),
@@ -804,6 +837,15 @@ impl ProjectsMgrApp {
             git_ai_generating_msg: false,
             git_ai_explain_text: None,
             git_ai_explain_running: false,
+            chat_drawer_open,
+            chat_drawer_width,
+            is_resizing_chat: false,
+            chat_profile_id: None,
+            chat_store,
+            chat_context_chips: Vec::new(),
+            chat_streaming: false,
+            chat_stream_buffer: String::new(),
+            chat_cancel: None,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -817,6 +859,15 @@ impl ProjectsMgrApp {
             legacy_preview: LegacyImportPreview::default(),
             modal_feedback: None,
         };
+
+        if let Some(tab_arg) = initial_open_settings {
+            let tab = if tab_arg.eq_ignore_ascii_case("skills") {
+                SettingsTab::SkillsCenter
+            } else {
+                SettingsTab::AiProviders
+            };
+            app.open_settings_modal(tab, cx);
+        }
 
         if let Some(rx) = watch_rx {
             app.spawn_watch_listener(rx, cx);
@@ -1720,6 +1771,8 @@ impl ProjectsMgrApp {
         self.layout_state.sidebar_width = self.sidebar_width;
         self.layout_state.last_selected_project = self.selected_project.clone();
         self.layout_state.active_topic = self.active_topic;
+        self.layout_state.chat_drawer_open = self.chat_drawer_open;
+        self.layout_state.chat_drawer_width = self.chat_drawer_width;
         if let Err(err) = self.ui_state_store.save(&self.layout_state) {
             logging::warn("ui_state", format!("保存窗口布局状态失败: {err}"));
         }
@@ -1889,6 +1942,7 @@ impl ProjectsMgrApp {
             self.sync_files_workspace_for_active_project(cx);
             self.sync_git_workspace_for_active_project(cx);
             self.sync_steps_workspace_for_active_project(cx);
+            self.sync_chat_store_for_active_project();
             if let Some(watcher) = self.watcher.as_mut() {
                 watcher.set_active_project(self.selected_project.as_deref());
             }
@@ -3468,6 +3522,426 @@ impl ProjectsMgrApp {
         self.git_ai_explain_text = None;
         self.git_ai_explain_running = false;
         cx.notify();
+    }
+
+    // ==================== 步骤 6.4 右侧上下文 AI 对话抽屉方法 ====================
+
+    pub fn sync_chat_store_for_active_project(&mut self) {
+        self.chat_context_chips.clear();
+        if let Some(proj) = self.selected_project.as_deref() {
+            self.chat_store = load_project_chat_store(self.store.data_dir(), proj);
+        } else {
+            self.chat_store = ProjectChatStore::default();
+        }
+    }
+
+    pub fn toggle_chat_drawer(&mut self, cx: &mut Context<Self>) {
+        self.chat_drawer_open = !self.chat_drawer_open;
+        self.persist_layout_now();
+        cx.notify();
+    }
+
+    pub fn start_chat_resize(&mut self, cx: &mut Context<Self>) {
+        self.is_resizing_chat = true;
+        cx.notify();
+    }
+
+    pub fn active_chat_profile(&self) -> Option<&AiProfile> {
+        let cfg = self.ai_config.config();
+        if let Some(id) = self.chat_profile_id.as_deref()
+            && let Some(p) = cfg.profiles.iter().find(|p| p.id == id)
+        {
+            return Some(p);
+        }
+        cfg.default_api_profile()
+            .or_else(|| cfg.default_cli_profile())
+            .or_else(|| cfg.profiles.first())
+    }
+
+    pub fn chat_cycle_profile(&mut self, cx: &mut Context<Self>) {
+        let profiles = &self.ai_config.config().profiles;
+        if profiles.is_empty() {
+            return;
+        }
+        let cur_idx = self
+            .active_chat_profile()
+            .and_then(|p| profiles.iter().position(|x| x.id == p.id))
+            .unwrap_or(0);
+        let next = &profiles[(cur_idx + 1) % profiles.len()];
+        self.chat_profile_id = Some(next.id.clone());
+        cx.notify();
+    }
+
+    pub fn chat_new_session(&mut self, cx: &mut Context<Self>) {
+        self.chat_store.create_new_session();
+        if !self.chat_store.project_path.is_empty() {
+            let _ = save_project_chat_store(self.store.data_dir(), &self.chat_store);
+        }
+        cx.notify();
+    }
+
+    pub fn chat_select_session(&mut self, session_id: String, cx: &mut Context<Self>) {
+        self.chat_store.active_session_id = Some(session_id);
+        if !self.chat_store.project_path.is_empty() {
+            let _ = save_project_chat_store(self.store.data_dir(), &self.chat_store);
+        }
+        cx.notify();
+    }
+
+    pub fn chat_clear_active_session(&mut self, cx: &mut Context<Self>) {
+        self.chat_store.clear_active_session();
+        if !self.chat_store.project_path.is_empty() {
+            let _ = save_project_chat_store(self.store.data_dir(), &self.chat_store);
+        }
+        cx.notify();
+    }
+
+    pub fn attach_chat_context_chip(&mut self, chip: ChatContextChip, cx: &mut Context<Self>) {
+        let label = chip.label.clone();
+        let was_truncated = chip.truncated;
+        let added = attach_context_chip_dedup(&mut self.chat_context_chips, chip);
+        if !self.chat_drawer_open {
+            self.chat_drawer_open = true;
+            self.persist_layout_now();
+        }
+        let msg = if was_truncated {
+            format!("已加入 AI 上下文「{label}」（内容较长已自动温和截断）")
+        } else if added {
+            format!("已加入 AI 上下文「{label}」")
+        } else {
+            format!("已更新 AI 上下文「{label}」（自动去重）")
+        };
+        self.push_toast(ToastKind::Info, msg, None, None, cx);
+        cx.notify();
+    }
+
+    pub fn chat_remove_context_chip(&mut self, chip_id: &str, cx: &mut Context<Self>) {
+        self.chat_context_chips.retain(|c| c.id != chip_id);
+        cx.notify();
+    }
+
+    pub fn chat_attach_active_file(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.files_state.active_tab() else {
+            self.push_toast(ToastKind::Warning, "当前没有打开的文件标签", None, None, cx);
+            return;
+        };
+        let rel = tab.rel_path.clone();
+        let raw_text = tab.text_content.as_deref().unwrap_or("");
+        let (kind, detail, content) = if let Some(line) = tab.highlight_line {
+            let lines: Vec<&str> = raw_text.lines().collect();
+            let start = line.saturating_sub(25).max(1);
+            let end = (line + 25).min(lines.len().max(1));
+            let slice = lines
+                .get(start.saturating_sub(1)..end.min(lines.len()))
+                .unwrap_or(&[])
+                .iter()
+                .enumerate()
+                .map(|(i, l)| format!("{}: {l}", start + i))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (
+                ChatContextKind::CodeSelection,
+                format!("（第 {start}～{end} 行）"),
+                slice,
+            )
+        } else {
+            (ChatContextKind::File, String::new(), raw_text.to_string())
+        };
+        let chip = ChatContextChip::new(format!("file:{rel}"), kind, rel, detail, &content);
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_current_git_diff(&mut self, cx: &mut Context<Self>) {
+        let Some(diff) = self.git_state.working_diff.as_ref() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在 Git 变更区选择一个文件查看 Diff",
+                None,
+                None,
+                cx,
+            );
+            return;
+        };
+        let file_path = diff.file_path.clone();
+        let mut text = String::new();
+        for hunk in &diff.hunks {
+            text.push_str(&hunk.header);
+            text.push('\n');
+            for line in &hunk.lines {
+                let prefix = match line.kind {
+                    crate::git::DiffLineKind::Added => '+',
+                    crate::git::DiffLineKind::Removed => '-',
+                    crate::git::DiffLineKind::Context => ' ',
+                    crate::git::DiffLineKind::Meta => '@',
+                };
+                text.push(prefix);
+                text.push_str(&line.text);
+                text.push('\n');
+            }
+        }
+        let chip = ChatContextChip::new(
+            format!("diff:{file_path}"),
+            ChatContextKind::GitDiff,
+            format!("{file_path} Diff"),
+            format!("(+{} / -{})", diff.additions, diff.deletions),
+            &text,
+        );
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_selected_commit(&mut self, cx: &mut Context<Self>) {
+        let Some(detail) = self.git_state.selected_commit_detail.as_ref() else {
+            return;
+        };
+        let short: String = detail.hash.chars().take(7).collect();
+        let files_list = detail
+            .files
+            .iter()
+            .map(|f| format!("- {} ({})", f.path, f.status))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let body = format!(
+            "提交：{} ({})\n作者：{}\n标题：{}\n\n{}\n\n涉及文件：\n{}",
+            detail.hash, short, detail.author_name, detail.subject, detail.body, files_list
+        );
+        let chip = ChatContextChip::new(
+            format!("commit:{short}"),
+            ChatContextKind::GitCommit,
+            format!("提交 {short}"),
+            detail.subject.clone(),
+            &body,
+        );
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_step_segment(
+        &mut self,
+        seg_id: String,
+        title: String,
+        summary: String,
+        cx: &mut Context<Self>,
+    ) {
+        let chip = ChatContextChip::new(
+            format!("step:{seg_id}"),
+            ChatContextKind::StepSegment,
+            format!("分段 {seg_id}"),
+            title.clone(),
+            &format!("分段 {seg_id}：{title}\n\n{summary}"),
+        );
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_fix_item(
+        &mut self,
+        id: String,
+        title: String,
+        content: String,
+        cx: &mut Context<Self>,
+    ) {
+        let chip = ChatContextChip::new(
+            format!("fix:{id}"),
+            ChatContextKind::FixItem,
+            format!("待修复 {id}"),
+            title,
+            &content,
+        );
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_stop_streaming(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = self.chat_cancel.as_ref() {
+            cancel.store(true, Ordering::SeqCst);
+        }
+        cx.notify();
+    }
+
+    pub fn chat_send_message(&mut self, cx: &mut Context<Self>) {
+        if self.chat_streaming {
+            return;
+        }
+        let question = self.chat_input.read(cx).text().trim().to_string();
+        if question.is_empty() {
+            return;
+        }
+        let Some(project_path) = self.selected_project.clone() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在左侧选中一个项目再向 AI 助手提问",
+                None,
+                None,
+                cx,
+            );
+            return;
+        };
+        let Some(profile) = self.active_chat_profile().cloned() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "尚未配置可用的大模型 Profile，已为你打开设置中心",
+                None,
+                None,
+                cx,
+            );
+            self.open_settings_modal(SettingsTab::AiProviders, cx);
+            return;
+        };
+
+        let project_name = self
+            .active_project_entry()
+            .map(|e| e.name.clone())
+            .unwrap_or_else(|| "当前项目".to_string());
+
+        let chips = std::mem::take(&mut self.chat_context_chips);
+        let chip_labels: Vec<String> = chips
+            .iter()
+            .map(|c| format!("[{}] {}", c.kind.short_tag(), c.label))
+            .collect();
+
+        let history_snapshot = self
+            .chat_store
+            .active_session()
+            .map(|s| s.messages.clone())
+            .unwrap_or_default();
+
+        let (sys_prompt, user_prompt, any_truncated) =
+            compose_chat_prompt(&project_name, &history_snapshot, &chips, &question);
+
+        if any_truncated {
+            self.push_toast(
+                ToastKind::Info,
+                "附带上下文总长度超过 12,000 字符，已自动温和截断",
+                None,
+                None,
+                cx,
+            );
+        }
+
+        // 记录用户消息并清空输入框
+        self.chat_store.project_path = project_path.clone();
+        let session = self.chat_store.ensure_active_session_mut();
+        if session.messages.is_empty() {
+            let short_title: String = question.chars().take(18).collect();
+            session.title = short_title;
+        }
+        session.updated_at = chrono::Local::now().format("%m-%d %H:%M").to_string();
+        session
+            .messages
+            .push(ChatMessage::new(ChatRole::User, question, chip_labels));
+        let _ = save_project_chat_store(self.store.data_dir(), &self.chat_store);
+
+        self.chat_input.update(cx, |i, cx| i.clear(cx));
+        self.chat_streaming = true;
+        self.chat_stream_buffer.clear();
+        let cancel = new_cancel_token();
+        self.chat_cancel = Some(Arc::clone(&cancel));
+        cx.notify();
+
+        let api_key = if profile.kind.is_http() {
+            self.secret_store.resolve_secret_ref(&profile.secret_ref).ok().flatten()
+        } else {
+            None
+        };
+        let log_dir = self.store.data_dir().join("ai_logs");
+        let (tx, rx) = std::sync::mpsc::channel::<AiStreamEvent>();
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-ai-chat".to_string())
+            .spawn(move || {
+                let req = AiRunRequest {
+                    timeout_secs: profile.timeout_secs.max(90),
+                    profile,
+                    api_key,
+                    working_dir: PathBuf::from(&project_path),
+                    system_prompt: Some(sys_prompt),
+                    user_prompt,
+                };
+                let _ = run_ai_request_streaming(req, cancel, Some(&log_dir), |ev| {
+                    let _ = tx.send(ev);
+                });
+            });
+
+        cx.spawn(async move |this, cx| {
+            let mut done = false;
+            while !done {
+                let mut batch = Vec::new();
+                while let Ok(ev) = rx.try_recv() {
+                    batch.push(ev);
+                }
+                if !batch.is_empty() {
+                    let _ = this.update(cx, |this, cx| {
+                        for ev in batch {
+                            match ev {
+                                AiStreamEvent::Chunk(chunk) => {
+                                    this.chat_stream_buffer.push_str(&chunk);
+                                }
+                                AiStreamEvent::Finished { full_text, .. } => {
+                                    let reply = if full_text.trim().is_empty() {
+                                        this.chat_stream_buffer.clone()
+                                    } else {
+                                        full_text
+                                    };
+                                    this.chat_streaming = false;
+                                    this.chat_cancel = None;
+                                    this.chat_stream_buffer.clear();
+                                    let sess = this.chat_store.ensure_active_session_mut();
+                                    sess.updated_at =
+                                        chrono::Local::now().format("%m-%d %H:%M").to_string();
+                                    sess.messages.push(ChatMessage::new(
+                                        ChatRole::Assistant,
+                                        reply,
+                                        Vec::new(),
+                                    ));
+                                    let _ = save_project_chat_store(
+                                        this.store.data_dir(),
+                                        &this.chat_store,
+                                    );
+                                    done = true;
+                                }
+                                AiStreamEvent::Cancelled => {
+                                    let partial = this.chat_stream_buffer.trim().to_string();
+                                    this.chat_streaming = false;
+                                    this.chat_cancel = None;
+                                    this.chat_stream_buffer.clear();
+                                    if !partial.is_empty() {
+                                        let sess = this.chat_store.ensure_active_session_mut();
+                                        sess.messages.push(ChatMessage::new(
+                                            ChatRole::Assistant,
+                                            format!("{partial}\n\n（已停止生成）"),
+                                            Vec::new(),
+                                        ));
+                                        let _ = save_project_chat_store(
+                                            this.store.data_dir(),
+                                            &this.chat_store,
+                                        );
+                                    }
+                                    done = true;
+                                }
+                                AiStreamEvent::Failed(err) => {
+                                    this.chat_streaming = false;
+                                    this.chat_cancel = None;
+                                    this.chat_stream_buffer.clear();
+                                    this.push_toast(
+                                        ToastKind::Warning,
+                                        format!("AI 对话调用失败：{err}"),
+                                        None,
+                                        None,
+                                        cx,
+                                    );
+                                    done = true;
+                                }
+                                AiStreamEvent::Started | AiStreamEvent::Stage(_) => {}
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+                if !done {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(35))
+                        .await;
+                }
+            }
+        })
+        .detach();
     }
 
     // ==================== 步骤 4 开发步骤专题方法 ====================
@@ -5057,6 +5531,14 @@ impl ProjectsMgrApp {
                 self.split_right_width = desired;
                 cx.notify();
             }
+        } else if self.is_resizing_chat {
+            let x_px: f32 = event.position.x.into();
+            let win_w: f32 = window.bounds().size.width.into();
+            let desired = clamp_chat_drawer_width(win_w - x_px);
+            if (desired - self.chat_drawer_width).abs() >= 1.0 {
+                self.chat_drawer_width = desired;
+                cx.notify();
+            }
         }
     }
 
@@ -5073,6 +5555,11 @@ impl ProjectsMgrApp {
         }
         if self.is_resizing_split {
             self.is_resizing_split = false;
+            cx.notify();
+        }
+        if self.is_resizing_chat {
+            self.is_resizing_chat = false;
+            self.persist_layout_now();
             cx.notify();
         }
     }
@@ -5665,6 +6152,19 @@ impl Render for ProjectsMgrApp {
             active_summary.as_ref(),
             cx,
         );
+        let chat_drawer_and_splitter = if self.chat_drawer_open {
+            let splitter = render_vertical_splitter(
+                "chat-resize-splitter",
+                t,
+                self.is_resizing_chat,
+                cx,
+                |this, cx| this.start_chat_resize(cx),
+            );
+            let drawer = render_ai_chat_drawer(self, cx);
+            Some((splitter, drawer))
+        } else {
+            None
+        };
         let statusbar = render_statusbar(self, active_entry.as_ref(), active_summary.as_ref());
         let modal = if self.add_modal_open {
             Some(render_add_project_modal(self, cx))
@@ -5769,7 +6269,10 @@ impl Render for ProjectsMgrApp {
                     .when_some(sidebar_and_splitter, |el, (s, split)| {
                         el.child(s).child(split)
                     })
-                    .child(workspace),
+                    .child(workspace)
+                    .when_some(chat_drawer_and_splitter, |el, (split, drawer)| {
+                        el.child(split).child(drawer)
+                    }),
             )
             .child(statusbar)
             .when_some(modal, |el, m| el.child(m))

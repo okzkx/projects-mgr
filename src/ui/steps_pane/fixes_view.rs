@@ -395,14 +395,57 @@ fn render_fix_card(
                             .child(SharedString::from(entry.title_and_symptom.clone())),
                     ),
             )
-            .child(badge_pill(
-                if entry.status_label.is_empty() {
-                    entry.status.label_cn().to_string()
-                } else {
-                    entry.status_label.clone()
-                },
-                status_color,
-            )),
+            .child({
+                let fix_id_ai = entry.id.clone();
+                let fix_title_ai = entry.title_and_symptom.clone();
+                let fix_content_ai = format!(
+                    "编号：{}\n优先级：{}\n分类：{}\n现象：{}\n落点：{}\n结论：{}",
+                    entry.id,
+                    entry.priority,
+                    entry.category,
+                    entry.title_and_symptom,
+                    entry.locations.join("、"),
+                    entry.conclusion
+                );
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .id(("fix-attach-ai", idx))
+                            .cursor_pointer()
+                            .px(px(6.0))
+                            .py(px(1.5))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .bg(rgb(t.bg_card))
+                            .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                            .border_1()
+                            .border_color(rgb(t.accent_violet))
+                            .text_size(px(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.accent_violet))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.chat_attach_fix_item(
+                                    fix_id_ai.clone(),
+                                    fix_title_ai.clone(),
+                                    fix_content_ai.clone(),
+                                    cx,
+                                );
+                            }))
+                            .child("+ AI"),
+                    )
+                    .child(badge_pill(
+                        if entry.status_label.is_empty() {
+                            entry.status.label_cn().to_string()
+                        } else {
+                            entry.status_label.clone()
+                        },
+                        status_color,
+                    ))
+            }),
     );
 
     if expanded {

@@ -257,6 +257,25 @@ pub fn render_tab_breadcrumb_bar(
                 .items_center()
                 .gap(px(6.0))
                 .flex_none()
+                .child(
+                    div()
+                        .id("file-breadcrumb-add-to-ai")
+                        .cursor_pointer()
+                        .px(px(6.0))
+                        .py(px(1.5))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.accent_violet))
+                        .text_size(px(10.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.accent_violet))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.chat_attach_active_file(cx);
+                        }))
+                        .child("+ AI"),
+                )
                 .when_some(steps_back_target, |el, nav_target| {
                     el.child(
                         div()

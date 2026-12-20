@@ -414,25 +414,50 @@ pub fn render_changes_view(
         )
         .child(
             div()
-                .id("git-ai-explain-diff-btn")
-                .cursor_pointer()
-                .px(px(7.0))
-                .py(px(3.0))
-                .rounded(px(metrics::RADIUS_SM))
-                .bg(rgb(t.bg_panel))
-                .hover(|s| s.bg(rgb(t.bg_card_hover)))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .text_size(px(10.5))
-                .text_color(rgb(t.text_primary))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.git_ai_explain_current_diff(cx);
-                }))
-                .child(if !st.conflicted.is_empty() {
-                    "AI 排查冲突"
-                } else {
-                    "AI 解读变更"
-                }),
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .id("git-ai-attach-diff-btn")
+                        .cursor_pointer()
+                        .px(px(6.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_panel))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.accent_violet))
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.accent_violet))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.chat_attach_current_git_diff(cx);
+                        }))
+                        .child("+ AI"),
+                )
+                .child(
+                    div()
+                        .id("git-ai-explain-diff-btn")
+                        .cursor_pointer()
+                        .px(px(7.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_panel))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(10.5))
+                        .text_color(rgb(t.text_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git_ai_explain_current_diff(cx);
+                        }))
+                        .child(if !st.conflicted.is_empty() {
+                            "AI 排查冲突"
+                        } else {
+                            "AI 解读变更"
+                        }),
+                ),
         );
 
     let left_col = div()

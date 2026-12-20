@@ -453,6 +453,25 @@ fn render_commit_detail_pane(
                         .gap(px(5.0))
                         .child(
                             div()
+                                .id("commit-attach-to-ai")
+                                .cursor_pointer()
+                                .px(px(6.0))
+                                .py(px(2.0))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(rgb(t.bg_card))
+                                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                .border_1()
+                                .border_color(rgb(t.accent_violet))
+                                .text_size(px(10.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(t.accent_violet))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.chat_attach_selected_commit(cx);
+                                }))
+                                .child("+ AI"),
+                        )
+                        .child(
+                            div()
                                 .id("commit-cutoff-merge-chain")
                                 .cursor_pointer()
                                 .px(px(7.0))
