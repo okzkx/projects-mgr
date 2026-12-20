@@ -20,9 +20,10 @@ use crate::files::{
     search_workspace_content,
 };
 use crate::git::{
-    DiffViewMode, GitChangeGroup, GitWorkingStatus, ParsedFileDiff, create_commit,
-    discard_tracked_files, discard_untracked_files, get_working_file_diff, get_working_status,
-    stage_all, stage_files, unstage_all, unstage_files,
+    CommitDetail, CommitSummary, DiffViewMode, GitChangeGroup, GitWorkingStatus, ParsedFileDiff,
+    build_commit_graph, create_commit, discard_tracked_files, discard_untracked_files,
+    get_commit_detail, get_commit_file_diff, get_commit_history, get_working_file_diff,
+    get_working_status, stage_all, stage_files, unstage_all, unstage_files,
 };
 use crate::logging;
 use crate::model::{
@@ -1557,6 +1558,9 @@ impl ProjectsMgrApp {
 
     pub fn select_git_sub_tab(&mut self, tab: GitSubTab, cx: &mut Context<Self>) {
         self.git_state.sub_tab = tab;
+        if tab == GitSubTab::History && self.git_state.history_rows.is_empty() {
+            self.load_git_history(false, cx);
+        }
         cx.notify();
     }
 
@@ -1612,6 +1616,242 @@ impl ProjectsMgrApp {
                         this.git_state.last_error = Some(err.to_string());
                     }
                 }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn git_select_commit(&mut self, hash: String, cx: &mut Context<Self>) {
+        self.git_state.selected_commit_hash = Some(hash.clone());
+        self.git_state.selected_commit_file = None;
+        self.git_state.commit_file_diff = None;
+        self.load_selected_commit_detail(hash, cx);
+        cx.notify();
+    }
+
+    pub fn load_git_history(&mut self, append: bool, cx: &mut Context<Self>) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        self.git_state.history_generation = self.git_state.history_generation.wrapping_add(1);
+        let gen_id = self.git_state.history_generation;
+
+        if !append {
+            self.git_state.history_filter.skip = 0;
+        } else {
+            self.git_state.history_filter.skip = self.git_state.history_rows.len();
+        }
+        let filter = self.git_state.history_filter.clone();
+        self.git_state.history_loading = true;
+        cx.notify();
+
+        type HistoryPageResult = anyhow::Result<(Vec<CommitSummary>, bool)>;
+        let slot: Arc<Mutex<Option<HistoryPageResult>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-history".to_string())
+            .spawn(move || {
+                let res = get_commit_history(std::path::Path::new(&root_str), &filter);
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.git_state.history_generation != gen_id {
+                    return;
+                }
+                if !this
+                    .git_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.git_state.history_loading = false;
+                match outcome {
+                    Ok((new_commits, has_more)) => {
+                        let mut all_commits: Vec<CommitSummary> = if append {
+                            this.git_state
+                                .history_rows
+                                .iter()
+                                .map(|r| r.commit.clone())
+                                .collect()
+                        } else {
+                            Vec::new()
+                        };
+                        all_commits.extend(new_commits);
+                        let head_oid = this.git_state.status.head_oid.clone();
+                        let rows = build_commit_graph(all_commits, head_oid.as_deref());
+                        let max_lanes = rows
+                            .iter()
+                            .map(|r| r.lanes_count)
+                            .max()
+                            .unwrap_or(2)
+                            .clamp(2, 9);
+                        this.git_state.history_rows = rows;
+                        this.git_state.history_max_lanes = max_lanes;
+                        this.git_state.history_has_more = has_more;
+                        this.git_state.last_error = None;
+                        if this.git_state.selected_commit_hash.is_none()
+                            && let Some(first) = this.git_state.history_rows.first()
+                        {
+                            let h = first.commit.hash.clone();
+                            this.git_select_commit(h, cx);
+                        }
+                    }
+                    Err(err) => {
+                        this.git_state.last_error = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn load_selected_commit_detail(&mut self, hash: String, cx: &mut Context<Self>) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        self.git_state.commit_detail_generation =
+            self.git_state.commit_detail_generation.wrapping_add(1);
+        let gen_id = self.git_state.commit_detail_generation;
+        self.git_state.loading_commit_detail = true;
+
+        let slot: Arc<Mutex<Option<anyhow::Result<CommitDetail>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-commit-detail".to_string())
+            .spawn(move || {
+                let res = get_commit_detail(std::path::Path::new(&root_str), &hash);
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.git_state.commit_detail_generation != gen_id {
+                    return;
+                }
+                if !this
+                    .git_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.git_state.loading_commit_detail = false;
+                match outcome {
+                    Ok(detail) => {
+                        let first_file = detail.files.first().map(|f| f.path.clone());
+                        let commit_hash = detail.hash.clone();
+                        this.git_state.selected_commit_detail = Some(detail);
+                        if let Some(fp) = first_file {
+                            this.git_select_commit_file(commit_hash, fp, cx);
+                        }
+                    }
+                    Err(err) => {
+                        this.git_state.selected_commit_detail = None;
+                        this.git_state.last_error = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn git_select_commit_file(
+        &mut self,
+        commit_hash: String,
+        rel_path: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        self.git_state.selected_commit_file = Some(rel_path.clone());
+        self.git_state.loading_commit_diff = true;
+        let ignore_ws = self.git_state.diff_ignore_whitespace;
+        let expected_hash = commit_hash.clone();
+        let expected_path = rel_path.clone();
+
+        let slot: Arc<Mutex<Option<anyhow::Result<ParsedFileDiff>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-commit-diff".to_string())
+            .spawn(move || {
+                let res = get_commit_file_diff(
+                    std::path::Path::new(&root_str),
+                    &commit_hash,
+                    &rel_path,
+                    ignore_ws,
+                );
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if !this
+                    .git_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                if this.git_state.selected_commit_hash.as_deref() != Some(expected_hash.as_str())
+                    || this.git_state.selected_commit_file.as_deref()
+                        != Some(expected_path.as_str())
+                {
+                    return;
+                }
+                this.git_state.loading_commit_diff = false;
+                this.git_state.commit_file_diff = outcome.ok();
                 cx.notify();
             });
         })

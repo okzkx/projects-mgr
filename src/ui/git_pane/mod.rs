@@ -2,10 +2,12 @@
 
 pub mod changes_view;
 pub mod diff_view;
+pub mod graph_row;
 pub mod state;
 
 pub use changes_view::render_changes_view;
 pub use diff_view::render_diff_viewer;
+pub use graph_row::render_commit_graph_row;
 pub use state::{GitSubTab, GitWorkspaceState, SelectedGitChange};
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
