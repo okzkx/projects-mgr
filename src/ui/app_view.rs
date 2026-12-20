@@ -12,7 +12,7 @@ use gpui::{
 
 use crate::files::{
     GitFileBadgeMap, assert_inside_root, collect_git_badge_map, create_workspace_entry,
-    rename_workspace_entry, reveal_in_explorer,
+    load_file_for_preview, open_with_system_default, rename_workspace_entry, reveal_in_explorer,
 };
 use crate::logging;
 use crate::model::{
@@ -119,6 +119,7 @@ impl ProjectsMgrApp {
         state_dir: Option<PathBuf>,
         initial_target_dir: Option<PathBuf>,
         initial_topic: Option<ActiveTopic>,
+        initial_open_file: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -322,6 +323,9 @@ impl ProjectsMgrApp {
             app.refresh_all_projects(true, cx);
         }
         app.sync_files_workspace_for_active_project(cx);
+        if let Some(rel_file) = initial_open_file {
+            app.open_file_in_tab(&rel_file, cx);
+        }
         app
     }
 
@@ -388,8 +392,87 @@ impl ProjectsMgrApp {
         self.files_state.selected_rel_path = Some(rel_path.to_string());
         if is_dir {
             self.files_state.toggle_expand(rel_path);
+            cx.notify();
+        } else {
+            self.open_file_in_tab(rel_path, cx);
         }
+    }
+
+    /// 打开或激活指定相对路径的文件标签（含大文件与二进制安全分流）
+    pub fn open_file_in_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        if self.files_state.find_tab(rel_path).is_some() {
+            self.files_state.active_tab_rel = Some(rel_path.to_string());
+            self.files_state.selected_rel_path = Some(rel_path.to_string());
+            cx.notify();
+            return;
+        }
+        match load_file_for_preview(std::path::Path::new(&root_str), rel_path) {
+            Ok(loaded) => {
+                let clean_rel = loaded.rel_path.clone();
+                self.files_state.open_or_activate_tab(loaded);
+                self.files_state.selected_rel_path = Some(clean_rel);
+                cx.notify();
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("打开文件失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn activate_file_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        if self.files_state.find_tab(rel_path).is_some() {
+            self.files_state.active_tab_rel = Some(rel_path.to_string());
+            self.files_state.selected_rel_path = Some(rel_path.to_string());
+            cx.notify();
+        }
+    }
+
+    pub fn request_close_file_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.find_tab(rel_path).cloned()
+            && tab.dirty
+        {
+            self.confirm_dialog = Some(ConfirmDialogState {
+                title: "放弃未保存修改并关闭标签？".to_string(),
+                message: format!(
+                    "文件「{}」有尚未保存的改动，直接关闭将丢失本次编辑内容，确定关闭吗？",
+                    tab.name
+                ),
+                confirm_label: "放弃并关闭".to_string(),
+                dangerous: true,
+                action: ConfirmAction::CloseDirtyTab(tab.rel_path),
+            });
+            cx.notify();
+            return;
+        }
+        self.files_state.close_tab(rel_path);
         cx.notify();
+    }
+
+    pub fn close_other_file_tabs(&mut self, keep_rel: &str, cx: &mut Context<Self>) {
+        self.files_state.close_other_tabs(keep_rel);
+        cx.notify();
+    }
+
+    pub fn open_path_in_system_default(&mut self, abs_path: &std::path::Path, cx: &mut Context<Self>) {
+        match open_with_system_default(abs_path) {
+            Ok(()) => self.push_toast(ToastKind::Info, "已调用系统默认程序打开", None, None, cx),
+            Err(err) => self.push_toast(
+                ToastKind::Warning,
+                format!("打开失败：{err}"),
+                None,
+                None,
+                cx,
+            ),
+        }
     }
 
     pub fn files_collapse_all(&mut self, cx: &mut Context<Self>) {
@@ -674,6 +757,10 @@ impl ProjectsMgrApp {
         self.confirm_dialog = None;
         match action {
             ConfirmAction::RemovePinnedProject(path) => self.execute_remove_project(&path, cx),
+            ConfirmAction::CloseDirtyTab(rel_path) => {
+                self.files_state.close_tab(&rel_path);
+                cx.notify();
+            }
         }
     }
 

@@ -7,6 +7,7 @@ use crate::ui::theme::{ThemePalette, color_alpha, metrics};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfirmAction {
     RemovePinnedProject(String),
+    CloseDirtyTab(String),
 }
 
 #[derive(Debug, Clone)]

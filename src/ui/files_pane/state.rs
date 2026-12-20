@@ -4,9 +4,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::files::{
-    DirEntryNode, GitFileBadgeMap, list_directory,
+    DirEntryNode, GitFileBadgeMap, LoadedFile, list_directory,
 };
 use crate::model::{normalize_project_path, path_compare_key};
+use crate::ui::files_pane::tabs::OpenFileTab;
 
 /// 展平后的单个可见目录树行（供虚拟滚动列表等高渲染）
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +66,8 @@ pub struct FilesWorkspaceState {
     pub entry_dialog: Option<FileDialogMode>,
     pub entry_dialog_error: Option<String>,
     pub tree_width: f32,
+    pub open_tabs: Vec<OpenFileTab>,
+    pub active_tab_rel: Option<String>,
 }
 
 impl Default for FilesWorkspaceState {
@@ -81,6 +84,8 @@ impl Default for FilesWorkspaceState {
             entry_dialog: None,
             entry_dialog_error: None,
             tree_width: 268.0,
+            open_tabs: Vec::new(),
+            active_tab_rel: None,
         }
     }
 }
@@ -109,12 +114,63 @@ impl FilesWorkspaceState {
         self.context_menu = None;
         self.entry_dialog = None;
         self.entry_dialog_error = None;
+        self.open_tabs.clear();
+        self.active_tab_rel = None;
 
         if self.project_root.is_some() {
             self.load_dir_into_cache("");
             self.rebuild_flat_rows();
         }
         true
+    }
+
+    /// 打开或激活已有文件标签（按相对路径去重）
+    pub fn open_or_activate_tab(&mut self, loaded: LoadedFile) {
+        let rel = loaded.rel_path.clone();
+        if self.open_tabs.iter().any(|t| t.rel_path == rel) {
+            self.active_tab_rel = Some(rel);
+            return;
+        }
+        self.open_tabs.push(OpenFileTab::from_loaded(loaded));
+        self.active_tab_rel = Some(rel);
+    }
+
+    pub fn active_tab(&self) -> Option<&OpenFileTab> {
+        let rel = self.active_tab_rel.as_deref()?;
+        self.open_tabs.iter().find(|t| t.rel_path == rel)
+    }
+
+    pub fn active_tab_mut(&mut self) -> Option<&mut OpenFileTab> {
+        let rel = self.active_tab_rel.clone()?;
+        self.open_tabs.iter_mut().find(|t| t.rel_path == rel)
+    }
+
+    pub fn find_tab(&self, rel_path: &str) -> Option<&OpenFileTab> {
+        self.open_tabs.iter().find(|t| t.rel_path == rel_path)
+    }
+
+    pub fn close_tab(&mut self, rel_path: &str) {
+        let Some(idx) = self.open_tabs.iter().position(|t| t.rel_path == rel_path) else {
+            return;
+        };
+        self.open_tabs.remove(idx);
+        if self.active_tab_rel.as_deref() == Some(rel_path) {
+            self.active_tab_rel = self
+                .open_tabs
+                .get(idx.min(self.open_tabs.len().saturating_sub(1)))
+                .map(|t| t.rel_path.clone());
+        }
+    }
+
+    pub fn close_other_tabs(&mut self, keep_rel: &str) {
+        self.open_tabs.retain(|t| t.rel_path == keep_rel || t.dirty);
+        if self
+            .open_tabs
+            .iter()
+            .any(|t| t.rel_path == keep_rel)
+        {
+            self.active_tab_rel = Some(keep_rel.to_string());
+        }
     }
 
     /// 懒加载展开或收起指定目录
@@ -287,5 +343,39 @@ mod tests {
         // 全部折叠
         state.collapse_all();
         assert_eq!(state.flat_rows.len(), 2);
+    }
+
+    #[test]
+    fn deduplicates_and_closes_open_file_tabs_cleanly() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("a.rs"), "fn a() {}\n").unwrap();
+        fs::write(tmp.path().join("b.rs"), "fn b() {}\n").unwrap();
+        fs::write(tmp.path().join("c.rs"), "fn c() {}\n").unwrap();
+
+        let mut state = FilesWorkspaceState::default();
+        let a = crate::files::load_file_for_preview(tmp.path(), "a.rs").unwrap();
+        let b = crate::files::load_file_for_preview(tmp.path(), "b.rs").unwrap();
+        let c = crate::files::load_file_for_preview(tmp.path(), "c.rs").unwrap();
+
+        state.open_or_activate_tab(a.clone());
+        state.open_or_activate_tab(b);
+        state.open_or_activate_tab(c);
+        assert_eq!(state.open_tabs.len(), 3);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("c.rs"));
+
+        // 重复打开 a.rs 应仅激活而不重复新增标签
+        state.open_or_activate_tab(a);
+        assert_eq!(state.open_tabs.len(), 3);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("a.rs"));
+
+        // 关闭当前激活标签后应平滑切到相邻标签
+        state.close_tab("a.rs");
+        assert_eq!(state.open_tabs.len(), 2);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("b.rs"));
+
+        // 关闭其他未修改标签
+        state.close_other_tabs("b.rs");
+        assert_eq!(state.open_tabs.len(), 1);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("b.rs"));
     }
 }
