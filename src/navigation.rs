@@ -1,6 +1,7 @@
 //! 应用级统一导航路由与前进/后退历史栈（支持跨项目、三专题精准定位与 `Alt+←`/`Alt+→` 丝滑回跳）。
 
 use crate::model::{ActiveTopic, path_compare_key};
+use crate::steps::StepsWorkspaceData;
 use crate::ui::steps_pane::StepsSubTab;
 
 /// 最大导航历史容量（超限时淘汰最旧记录）
@@ -195,6 +196,57 @@ impl NavigationHistory {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+}
+
+/// 根据位于 `.agents/steps/` 下的相对路径，反推它在开发步骤看板中对应的步骤、分段或登记处定位目标
+pub fn resolve_steps_target_from_rel_path(
+    project_path: &str,
+    rel_path: &str,
+    steps_data: &StepsWorkspaceData,
+) -> Option<NavigationTarget> {
+    let norm = rel_path.replace('\\', "/");
+    let sub = norm.strip_prefix(".agents/steps/")?;
+
+    if sub.starts_with("待修复清单/") || sub.contains("待修复清单") {
+        return Some(NavigationTarget::StepRegistry {
+            project_path: project_path.to_string(),
+            sub_tab: StepsSubTab::Fixes,
+        });
+    }
+    if sub.starts_with("外置拓展需求/") || sub.contains("外置拓展需求") {
+        return Some(NavigationTarget::StepRegistry {
+            project_path: project_path.to_string(),
+            sub_tab: StepsSubTab::Extensions,
+        });
+    }
+
+    // 匹配 `N-步骤名/N.M-分段名/...` 或 `N-步骤名/...`
+    let mut comps = sub.split('/');
+    if let Some(first) = comps.next()
+        && let Some(step) = steps_data.steps.iter().find(|s| s.dir_name == first)
+    {
+        if let Some(second) = comps.next()
+            && let Some(seg) = step.segments.iter().find(|sg| sg.dir_name == second)
+        {
+            return Some(NavigationTarget::StepSegment {
+                project_path: project_path.to_string(),
+                step_id: step.id,
+                segment_id: Some(seg.id.clone()),
+                highlight_task: None,
+            });
+        }
+        return Some(NavigationTarget::StepSegment {
+            project_path: project_path.to_string(),
+            step_id: step.id,
+            segment_id: None,
+            highlight_task: None,
+        });
+    }
+
+    Some(NavigationTarget::ProjectTopic {
+        project_path: project_path.to_string(),
+        topic: ActiveTopic::Steps,
+    })
 }
 
 #[cfg(test)]

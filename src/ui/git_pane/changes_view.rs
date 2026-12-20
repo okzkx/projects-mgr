@@ -338,6 +338,7 @@ pub fn render_changes_view(
         cx,
         |this, mode, cx| this.git_set_diff_mode(mode, cx),
         |this, cx| this.git_toggle_diff_ignore_whitespace(cx),
+        |this, path, line, cx| this.git_open_diff_source_file(path, line, cx),
     );
 
     div()

@@ -4,6 +4,7 @@ use std::path::Path;
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
+use crate::navigation::NavigationTarget;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::preview::render_markdown_document;
 use crate::ui::theme::{ThemePalette, badge_pill, metrics};
@@ -26,6 +27,9 @@ pub fn render_steps_doc_reader(
     let has_back = !ss.doc_history.is_empty();
     let show_toc = ss.doc_show_toc;
     let show_source = ss.doc_show_source;
+
+    let proj_for_edit = project_root_str.to_string();
+    let rel_for_edit = doc_rel.to_string();
 
     let top_bar = div()
         .w_full()
@@ -130,6 +134,30 @@ pub fn render_steps_doc_reader(
                             .child(if show_toc { "隐藏大纲" } else { "显示大纲" }),
                     )
                 })
+                .child(
+                    div()
+                        .id("steps-doc-open-in-files")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.accent_primary))
+                        .text_size(px(metrics::FONT_XS))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_on_accent))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.navigate_to(
+                                NavigationTarget::FileLocation {
+                                    project_path: proj_for_edit.clone(),
+                                    rel_path: rel_for_edit.clone(),
+                                    line: None,
+                                    open_in_split: false,
+                                },
+                                cx,
+                            );
+                        }))
+                        .child("在文件专题编辑"),
+                )
                 .child(
                     div()
                         .id("steps-doc-toggle-source")

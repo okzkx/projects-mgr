@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, rgb};
 
 use crate::files::{EditableLinesBuffer, FilePreviewKind, LoadedFile, format_file_size};
+use crate::navigation::{NavigationTarget, resolve_steps_target_from_rel_path};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::theme::{badge_pill, color_alpha, color_dot, metrics};
 
@@ -208,6 +209,18 @@ pub fn render_tab_breadcrumb_bar(
     let t = app.theme;
     let rel_copy = tab.rel_path.clone();
     let rel_reveal = tab.rel_path.clone();
+    let steps_back_target = app.files_state.project_root.as_deref().and_then(|root| {
+        if app.steps_state.data.has_steps_dir {
+            resolve_steps_target_from_rel_path(root, &tab.rel_path, &app.steps_state.data)
+        } else {
+            None
+        }
+    });
+    let git_jump_ctx = app.files_state.project_root.clone().filter(|_| {
+        app.active_project_summary().is_some_and(|s| s.git.is_repo)
+    });
+    let rel_for_git_diff = tab.rel_path.clone();
+    let rel_for_git_hist = tab.rel_path.clone();
 
     div()
         .w_full()
@@ -242,8 +255,83 @@ pub fn render_tab_breadcrumb_bar(
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(6.0))
                 .flex_none()
+                .when_some(steps_back_target, |el, nav_target| {
+                    el.child(
+                        div()
+                            .id("tab-jump-steps-board")
+                            .cursor_pointer()
+                            .px(px(7.0))
+                            .py(px(1.5))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .bg(color_alpha(t.accent_violet, 0x1A))
+                            .hover(|s| s.bg(color_alpha(t.accent_violet, 0x30)))
+                            .border_1()
+                            .border_color(color_alpha(t.accent_violet, 0x66))
+                            .text_size(px(10.5))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.accent_violet))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.navigate_to(nav_target.clone(), cx);
+                            }))
+                            .child("在步骤看板定位 →"),
+                    )
+                })
+                .when_some(git_jump_ctx, |el, proj_path| {
+                    let p_diff = proj_path.clone();
+                    let p_hist = proj_path;
+                    el.child(
+                        div()
+                            .id("tab-jump-git-diff")
+                            .cursor_pointer()
+                            .px(px(6.0))
+                            .py(px(1.5))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .bg(rgb(t.bg_card))
+                            .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                            .border_1()
+                            .border_color(rgb(t.border_subtle))
+                            .text_size(px(10.5))
+                            .text_color(rgb(t.accent_amber))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.navigate_to(
+                                    NavigationTarget::GitChangeFile {
+                                        project_path: p_diff.clone(),
+                                        rel_path: rel_for_git_diff.clone(),
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .child("未提交 Diff"),
+                    )
+                    .child(
+                        div()
+                            .id("tab-jump-git-history")
+                            .cursor_pointer()
+                            .px(px(6.0))
+                            .py(px(1.5))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .bg(rgb(t.bg_card))
+                            .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                            .border_1()
+                            .border_color(rgb(t.border_subtle))
+                            .text_size(px(10.5))
+                            .text_color(rgb(t.accent_primary))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.navigate_to(
+                                    NavigationTarget::GitCommit {
+                                        project_path: p_hist.clone(),
+                                        oid: None,
+                                        branch_filter: None,
+                                        file_filter: Some(rel_for_git_hist.clone()),
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .child("文件历史"),
+                    )
+                })
                 .child(
                     div()
                         .font_family(t.font_mono)
