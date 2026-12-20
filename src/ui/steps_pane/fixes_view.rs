@@ -1,9 +1,14 @@
 //! 开发步骤「待修复清单」视图：统计胶囊、状态/优先级/关键词多维筛选、未修复置顶排序、展开详情与空态原台账直达。
 
+use std::path::Path;
+
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
+use crate::files::parse_code_location_ref;
+use crate::navigation::NavigationTarget;
 use crate::steps::{FixEntry, FixStatus};
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::components::ToastKind;
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
 
 fn fix_status_accent(status: FixStatus, t: ThemePalette) -> u32 {
@@ -292,7 +297,8 @@ pub fn render_fixes_view(
 
         for (idx, entry) in filtered.into_iter().enumerate() {
             let expanded = ss.expanded_fix_ids.contains(&entry.id);
-            list = list.child(render_fix_card(entry, idx, expanded, t, cx));
+            let proj_root = ss.project_root.as_deref().unwrap_or("");
+            list = list.child(render_fix_card(entry, idx, expanded, proj_root, t, cx));
         }
         list.into_any_element()
     };
@@ -314,6 +320,7 @@ fn render_fix_card(
     entry: &FixEntry,
     idx: usize,
     expanded: bool,
+    project_root: &str,
     t: ThemePalette,
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
@@ -430,19 +437,70 @@ fn render_fix_card(
 
         if !entry.locations.is_empty() {
             let mut loc_row = div().flex().flex_wrap().items_center().gap(px(6.0));
-            for loc in &entry.locations {
+            let root_path = Path::new(project_root);
+            for (l_idx, loc) in entry.locations.iter().enumerate() {
+                let parsed = parse_code_location_ref(loc, root_path);
+                let exists = parsed.is_some();
+                let proj_nav = project_root.to_string();
+                let raw_loc = loc.clone();
                 loc_row = loc_row.child(
                     div()
+                        .id(("fix-loc-chip", idx * 100 + l_idx))
+                        .cursor_pointer()
                         .px(px(7.0))
                         .py(px(2.5))
                         .rounded(px(metrics::RADIUS_SM))
-                        .bg(rgb(t.bg_panel))
+                        .bg(if exists {
+                            color_alpha(t.accent_primary, 0x16)
+                        } else {
+                            color_alpha(t.bg_panel, 0xFF)
+                        })
+                        .hover(|s| {
+                            if exists {
+                                s.bg(color_alpha(t.accent_primary, 0x2A))
+                            } else {
+                                s.bg(rgb(t.bg_card_hover))
+                            }
+                        })
                         .border_1()
-                        .border_color(rgb(t.border_subtle))
+                        .border_color(if exists {
+                            color_alpha(t.accent_primary, 0x55)
+                        } else {
+                            color_alpha(t.border_subtle, 0xFF)
+                        })
                         .font_family(t.font_mono)
                         .text_size(px(11.0))
-                        .text_color(rgb(t.accent_primary))
-                        .child(SharedString::from(loc.clone())),
+                        .text_color(if exists {
+                            rgb(t.accent_primary)
+                        } else {
+                            rgb(t.text_muted)
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some((rel, line)) = parsed.clone() {
+                                this.navigate_to(
+                                    NavigationTarget::FileLocation {
+                                        project_path: proj_nav.clone(),
+                                        rel_path: rel,
+                                        line,
+                                        open_in_split: this.split_files_open,
+                                    },
+                                    cx,
+                                );
+                            } else {
+                                this.push_toast(
+                                    ToastKind::Warning,
+                                    format!("源码落点不存在或尚未创建：{raw_loc}"),
+                                    None,
+                                    None,
+                                    cx,
+                                );
+                            }
+                        }))
+                        .child(SharedString::from(if exists {
+                            format!("{loc} →")
+                        } else {
+                            format!("{loc}（未找到）")
+                        })),
                 );
             }
             detail = detail.child(

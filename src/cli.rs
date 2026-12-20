@@ -15,6 +15,7 @@ pub struct CliOptions {
     pub search_query: Option<String>,
     pub git_tab: Option<String>,
     pub steps_tab: Option<String>,
+    pub overview: bool,
 }
 
 impl CliOptions {
@@ -32,6 +33,8 @@ impl CliOptions {
                 opts.show_version = true;
             } else if arg == "--self-check" {
                 opts.self_check = true;
+            } else if arg == "--overview" {
+                opts.overview = true;
             } else if arg == "--topic" {
                 if let Some(val) = items.get(idx + 1) {
                     opts.initial_topic = ActiveTopic::from_cli_arg(val);

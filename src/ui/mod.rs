@@ -2,9 +2,11 @@
 
 pub mod add_project_modal;
 pub mod app_view;
+pub mod command_palette;
 pub mod components;
 pub mod files_pane;
 pub mod git_pane;
+pub mod overview_pane;
 pub mod preview;
 pub mod sidebar;
 pub mod statusbar;

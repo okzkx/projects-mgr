@@ -4,8 +4,10 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, rgb};
 
 use crate::model::{ActiveTopic, ProjectEntry, ProjectSummary};
 use crate::ui::app_view::ProjectsMgrApp;
-use crate::ui::files_pane::render_files_pane;
+use crate::ui::components::render_vertical_splitter;
+use crate::ui::files_pane::{render_files_pane, render_split_files_preview_pane};
 use crate::ui::git_pane::render_git_pane;
+use crate::ui::overview_pane::render_overview_pane;
 use crate::ui::steps_pane::render_steps_pane;
 use crate::ui::theme::{color_alpha, metrics};
 
@@ -16,12 +18,72 @@ pub fn render_workspace_area(
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
     let t = app.theme;
-    let topic_bar = render_topic_tab_bar(app, cx);
+    if app.overview_mode {
+        return div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(t.bg_canvas))
+            .child(render_overview_pane(app, cx))
+            .into_any_element();
+    }
+    let topic_bar = render_topic_tab_bar(app, active_project.is_some(), cx);
 
     let content_area: AnyElement = match (active_project, app.active_topic) {
-        (Some(proj), ActiveTopic::Steps) => render_steps_pane(app, proj, cx),
+        (Some(proj), ActiveTopic::Steps) => {
+            let primary = render_steps_pane(app, proj, cx);
+            if app.split_files_open {
+                let splitter = render_vertical_splitter(
+                    "workspace-split-resizer",
+                    t,
+                    app.is_resizing_split,
+                    cx,
+                    |this, cx| this.start_split_resize(cx),
+                );
+                let secondary = render_split_files_preview_pane(app, proj, cx);
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .size_full()
+                    .flex()
+                    .child(primary)
+                    .child(splitter)
+                    .child(secondary)
+                    .into_any_element()
+            } else {
+                primary
+            }
+        }
         (Some(proj), ActiveTopic::Files) => render_files_pane(app, proj, cx),
-        (Some(proj), ActiveTopic::Git) => render_git_pane(app, proj, cx),
+        (Some(proj), ActiveTopic::Git) => {
+            let primary = render_git_pane(app, proj, cx);
+            if app.split_files_open {
+                let splitter = render_vertical_splitter(
+                    "workspace-split-resizer",
+                    t,
+                    app.is_resizing_split,
+                    cx,
+                    |this, cx| this.start_split_resize(cx),
+                );
+                let secondary = render_split_files_preview_pane(app, proj, cx);
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .size_full()
+                    .flex()
+                    .child(primary)
+                    .child(splitter)
+                    .child(secondary)
+                    .into_any_element()
+            } else {
+                primary
+            }
+        }
         (None, _) => div()
             .id("workspace-placeholder-scroll")
             .flex_1()
@@ -47,6 +109,7 @@ pub fn render_workspace_area(
 
 fn render_topic_tab_bar(
     app: &ProjectsMgrApp,
+    has_project: bool,
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
     let t = app.theme;
@@ -126,11 +189,54 @@ fn render_topic_tab_bar(
         );
     }
 
+    let can_split = has_project && app.active_topic != ActiveTopic::Files;
     row = row.child(tabs).child(
         div()
-            .text_size(px(metrics::FONT_XS))
-            .text_color(rgb(t.text_muted))
-            .child(SharedString::from(format!("主题：{}", t.name))),
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .when(can_split, |el| {
+                el.child(
+                    div()
+                        .id("topic-toggle-split-files")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(2.5))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(if app.split_files_open {
+                            rgb(t.bg_card_active)
+                        } else {
+                            rgb(t.bg_card)
+                        })
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(if app.split_files_open {
+                            rgb(t.accent_primary)
+                        } else {
+                            rgb(t.border_subtle)
+                        })
+                        .text_size(px(11.0))
+                        .text_color(if app.split_files_open {
+                            rgb(t.accent_primary)
+                        } else {
+                            rgb(t.text_secondary)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_split_files(cx);
+                        }))
+                        .child(if app.split_files_open {
+                            "关闭分屏对照"
+                        } else {
+                            "左右分屏对照"
+                        }),
+                )
+            })
+            .child(
+                div()
+                    .text_size(px(metrics::FONT_XS))
+                    .text_color(rgb(t.text_muted))
+                    .child(SharedString::from(format!("主题：{}", t.name))),
+            ),
     );
 
     row.into_any_element()

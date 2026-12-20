@@ -107,6 +107,139 @@ pub fn render_files_pane(
         .into_any_element()
 }
 
+/// 5.2.3 轻量主副分屏对照右侧副栏：直接复用多标签与预览/编辑区，不含左侧目录树，提供切全屏与关闭分屏
+pub fn render_split_files_preview_pane(
+    app: &ProjectsMgrApp,
+    active_project: &ProjectEntry,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    let t = app.theme;
+
+    let split_header = div()
+        .w_full()
+        .h(px(30.0))
+        .flex_none()
+        .px(px(10.0))
+        .bg(rgb(t.bg_panel))
+        .border_b_1()
+        .border_color(rgb(t.border_subtle))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(6.0))
+        .child(
+            div()
+                .text_size(px(metrics::FONT_XS))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(t.text_primary))
+                .child("副栏对照 · 文件与编辑"),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .child(
+                    div()
+                        .id("split-files-expand-full")
+                        .cursor_pointer()
+                        .px(px(7.0))
+                        .py(px(1.5))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(10.5))
+                        .text_color(rgb(t.accent_primary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_split_files(cx);
+                            this.select_topic(crate::model::ActiveTopic::Files, cx);
+                        }))
+                        .child("切全屏文件"),
+                )
+                .child(
+                    div()
+                        .id("split-files-close")
+                        .cursor_pointer()
+                        .px(px(7.0))
+                        .py(px(1.5))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(10.5))
+                        .text_color(rgb(t.text_secondary))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.close_split_files(cx);
+                        }))
+                        .child("关闭分屏"),
+                ),
+        );
+
+    let body: AnyElement = if let Some(tab) = app.files_state.active_tab().cloned() {
+        let tab_bar = render_tab_bar(app, cx);
+        let breadcrumb = render_tab_breadcrumb_bar(&tab, app, cx);
+        let content = render_tab_body(&tab, Path::new(&active_project.path), app, cx);
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(tab_bar)
+            .child(breadcrumb)
+            .child(content)
+            .into_any_element()
+    } else {
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .p(px(18.0))
+            .bg(rgb(t.bg_canvas))
+            .child(
+                div()
+                    .p(px(14.0))
+                    .rounded(px(metrics::RADIUS_MD))
+                    .bg(rgb(t.bg_panel))
+                    .border_1()
+                    .border_color(rgb(t.border_subtle))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .text_size(px(metrics::FONT_SM))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.text_primary))
+                            .child("左右分屏对照已开启"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(metrics::FONT_XS))
+                            .text_color(rgb(t.text_secondary))
+                            .child("在左栏点击待修复源码落点、Git Diff 的「打开原文件」或按 Ctrl+P 选文件，即可直接在这里加载源码并支持 Ctrl+S 实时保存。"),
+                    ),
+            )
+            .into_any_element()
+    };
+
+    div()
+        .w(px(app.split_right_width))
+        .flex_none()
+        .h_full()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .bg(rgb(t.bg_canvas))
+        .child(split_header)
+        .child(body)
+        .into_any_element()
+}
+
 fn render_tab_body(
     tab: &OpenFileTab,
     project_root: &Path,

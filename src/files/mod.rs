@@ -12,8 +12,8 @@ pub use editor::{
 };
 pub use fs_engine::{
     DirEntryNode, assert_inside_root, create_workspace_entry, list_directory,
-    open_with_system_default, rename_workspace_entry, reveal_in_explorer, to_rel_posix_path,
-    validate_entry_name,
+    open_with_system_default, parse_code_location_ref, rename_workspace_entry, reveal_in_explorer,
+    to_rel_posix_path, validate_entry_name,
 };
 pub use git_badges::{
     GitFileBadgeMap, GitFileStatus, collect_git_badge_map, parse_porcelain_v1_badges,

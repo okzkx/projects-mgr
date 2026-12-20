@@ -263,6 +263,71 @@ pub fn rename_workspace_entry(root: &Path, old_rel: &str, raw_new_name: &str) ->
     Ok(new_abs)
 }
 
+/// 解析源码落点引用（支持 `src/lib.rs`、`src/lib.rs:42`、`src/lib.rs:42:5`、`src/lib.rs#L10`、`src/lib.rs#L10-L20`），
+/// 严格校验目标位于 `project_root` 内部且真实存在文件；越界或外部链接直接返回 `None`。
+pub fn parse_code_location_ref(raw: &str, project_root: &Path) -> Option<(String, Option<usize>)> {
+    let mut text = raw.trim().trim_matches('`').trim();
+    if text.is_empty()
+        || text.starts_with("http://")
+        || text.starts_with("https://")
+        || text.starts_with("mailto:")
+    {
+        return None;
+    }
+
+    let mut line: Option<usize> = None;
+
+    // 1. 解析 `#L10` / `#L10-L20`
+    if let Some((path_part, frag)) = text.split_once('#') {
+        text = path_part.trim();
+        let frag_clean = frag.trim().trim_start_matches(['L', 'l']);
+        let num_str: String = frag_clean
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if let Ok(n) = num_str.parse::<usize>()
+            && n > 0
+        {
+            line = Some(n);
+        }
+    }
+
+    // 2. 解析末尾 `:42` 或 `:42:5`（避免误剥离 Windows 盘符 `C:\`）
+    if line.is_none()
+        && let Some((head, tail)) = text.rsplit_once(':')
+        && !tail.is_empty()
+        && tail.chars().all(|c| c.is_ascii_digit())
+    {
+        let mut candidate_path = head;
+        let mut parsed_line = tail.parse::<usize>().ok();
+        if let Some((head2, line_str)) = head.rsplit_once(':')
+            && !line_str.is_empty()
+            && line_str.chars().all(|c| c.is_ascii_digit())
+            && !head2.is_empty()
+        {
+            candidate_path = head2;
+            parsed_line = line_str.parse::<usize>().ok();
+        }
+        if !candidate_path.is_empty() && candidate_path.len() > 1 {
+            text = candidate_path.trim();
+            line = parsed_line.filter(|&n| n > 0);
+        }
+    }
+
+    let rel_clean = text.replace('\\', "/");
+    let rel_clean = rel_clean.trim_start_matches("./");
+    if rel_clean.is_empty() {
+        return None;
+    }
+
+    let abs = assert_inside_root(project_root, rel_clean).ok()?;
+    if !abs.is_file() {
+        return None;
+    }
+    let posix = to_rel_posix_path(project_root, &abs).ok()?;
+    Some((posix, line))
+}
+
 /// 在 Windows 资源管理器中打开并高亮定位目标文件或文件夹
 pub fn reveal_in_explorer(path: &Path) -> Result<()> {
     if !path.exists() {
@@ -422,5 +487,33 @@ mod tests {
         // 重命名为已存在同名文件必须拒绝
         create_workspace_entry(tmp.path(), "docs", "other.md", false).unwrap();
         assert!(rename_workspace_entry(tmp.path(), "docs/plan.md", "other.md").is_err());
+    }
+
+    #[test]
+    fn parses_code_location_refs_with_line_numbers_and_blocks_escape() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("src/ui")).unwrap();
+        fs::write(root.join("src/ui/mod.rs"), "pub mod app;\n").unwrap();
+
+        assert_eq!(
+            parse_code_location_ref("src/ui/mod.rs", root),
+            Some(("src/ui/mod.rs".to_string(), None))
+        );
+        assert_eq!(
+            parse_code_location_ref("`src/ui/mod.rs:42`", root),
+            Some(("src/ui/mod.rs".to_string(), Some(42)))
+        );
+        assert_eq!(
+            parse_code_location_ref("src/ui/mod.rs:42:9", root),
+            Some(("src/ui/mod.rs".to_string(), Some(42)))
+        );
+        assert_eq!(
+            parse_code_location_ref("src/ui/mod.rs#L10-L25", root),
+            Some(("src/ui/mod.rs".to_string(), Some(10)))
+        );
+        assert_eq!(parse_code_location_ref("../Cargo.toml:1", root), None);
+        assert_eq!(parse_code_location_ref("https://example.com/a.rs", root), None);
+        assert_eq!(parse_code_location_ref("src/ui/missing.rs:5", root), None);
     }
 }
