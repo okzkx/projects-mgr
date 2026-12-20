@@ -5,6 +5,7 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, rgb};
 use crate::model::{ActiveTopic, ProjectEntry, ProjectSummary};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::files_pane::render_files_pane;
+use crate::ui::git_pane::render_git_pane;
 use crate::ui::theme::{badge_pill, color_alpha, metrics, micro_bar};
 
 pub fn render_workspace_area(
@@ -18,6 +19,7 @@ pub fn render_workspace_area(
 
     let content_area: AnyElement = match (active_project, app.active_topic) {
         (Some(proj), ActiveTopic::Files) => render_files_pane(app, proj, cx),
+        (Some(proj), ActiveTopic::Git) => render_git_pane(app, proj, cx),
         (Some(proj), _) => div()
             .id("workspace-placeholder-scroll")
             .flex_1()

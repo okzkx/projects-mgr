@@ -4,8 +4,8 @@ kind: step
 id: 3
 title: Git管理专题与可视化工作台
 milestone: M3
-status: planned
-status_label: 已立案待开工
+status: completed
+status_label: 全段收官
 summary: 在米黄色工作台中落地原生 Git 命令引擎、本地变更与逐行/词级 Diff、提交历史多车道分支图、分支与 Stash 管理、远端同步及交互式 Merge Chain
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 3：Git 管理专题与可视化工作台
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**✅ 全段收官（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 参考现有 `agy-projects` 与 `agy-steps` 内嵌 Git 工作台的全部实用功能，在 Rust 原生层搭建响应飞快的 Git 可视化工作台，完整覆盖本地变更与双模式 Diff、多车道提交分支图、分支与 Stash 管理、远端拉取推送以及交互式 Merge Chain（灯笼合并），为步骤 5 的步骤↔Git 深度双向联动备齐底层能力；本步骤不做开发步骤任务标签关联，也不接 AI 自动提交。
 
@@ -40,15 +40,20 @@ docs:
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+步骤 3（里程碑 M3）全部 3 个分段（`3.1`～`3.3`）已按两级分支规范逐段验收、合入 `step/3` 并完成全套集成回归与 Windows 175% DPI 双视角真机截图核验：
+
+- **原生 UTF-8 防锁 Git 引擎与本地变更词级 Diff（`3.1`）**：实现隐藏黑框、强制 UTF-8、`GIT_TERMINAL_PROMPT=0` 与 `--no-optional-locks` 的统一 Git 命令执行层，完整解析 `porcelain=v2 -z` 与活跃仓库相对路径过滤防抖监听；落地「合并冲突 / 已暂存 / 未暂存 / 未跟踪」分组树、安全放弃二次确认、UTF-8 无 BOM 临时文件中文提交与 Amend，以及可复用的 Unified / Split 中英文词级 Diff 视图。
+- **提交历史 8 色多车道分支图与详情检视（`3.2`）**：实现分页历史读取、适配米黄色背景的 8 色多分支地铁车道排布算法和基于 GPUI 原生 `canvas` + `PathBuilder` 的贝塞尔分支弧线绘制，配合分支/关键词/文件路径多维筛选与右侧完整详情及单文件 Diff。
+- **分支/Worktree/Stash 管理、安全 Fetch/Push 与交互式 Merge Chain（`3.3`）**：落地本地与远端分支切换、新建与严格 `-d` 安全删除、Worktree 展示、Stash 存/应用/弹出/确认删除、单仓与全局顶栏并发 Fetch、自动检测上游的安全 Push，以及支持基分支探测、非破坏性冲突预警、全量灯笼合入与截止提交部分合入变基的 Merge Chain 向导。
+- **验收证据**：全仓 61 项自动化测试与 `cargo clippy --all-targets -- -D warnings` 全绿，10000 笔合成历史图谱布局远低于 400ms，Windows 175% DPI 实拍本地变更词级 Diff 与 8 色分支图谱截图均清晰无裁切。
 
 ## 施工顺序
 
 | 段 | 文件夹 | 计划做什么 | 实际结果 | 状态 |
 |---|---|---|---|---|
-| 3.1 | [3.1-本地变更状态监听与逐行Diff工作台](3.1-本地变更状态监听与逐行Diff工作台/README.md) | 实现原生 Git 执行封装、防抖状态监听、本地变更分组树操作以及 Unified/Split 词级 Diff 视图 | 尚未开工 | ⬜ 待开工 |
-| 3.2 | [3.2-提交历史多车道分支图与详情检视](3.2-提交历史多车道分支图与详情检视/README.md) | 实现分页提交历史、8 色多车道分支图绘制、多维过滤以及右侧提交详情与单文件 Diff | 尚未开工 | ⬜ 待开工 |
-| 3.3 | [3.3-分支Stash远端同步与MergeChain](3.3-分支Stash远端同步与MergeChain/README.md) | 实现分支与 Worktree 切换、Stash 栈、单仓与全局 Fetch/Push，以及交互式 Merge Chain 灯笼合并 | 尚未开工 | ⬜ 待开工 |
+| 3.1 | [3.1-本地变更状态监听与逐行Diff工作台](3.1-本地变更状态监听与逐行Diff工作台/README.md) | 实现原生 Git 执行封装、防抖状态监听、本地变更分组树操作以及 Unified/Split 词级 Diff 视图 | 已落地 UTF-8 防锁 Git 引擎、四态变更分组树、安全中文提交/Amend 与可复用 Unified/Split 词级 Diff 视图，56 项测试与 Clippy 零警告通过 | ✅ 收官 |
+| 3.2 | [3.2-提交历史多车道分支图与详情检视](3.2-提交历史多车道分支图与详情检视/README.md) | 实现分页提交历史、8 色多车道分支图绘制、多维过滤以及右侧提交详情与单文件 Diff | 已落地分页提交历史、GPUI 原生 8 色分支曲线图、多维筛选与右侧详情单文件 Diff，60 项测试（含万级拓扑测速）与 Clippy 零警告通过 | ✅ 收官 |
+| 3.3 | [3.3-分支Stash远端同步与MergeChain](3.3-分支Stash远端同步与MergeChain/README.md) | 实现分支与 Worktree 切换、Stash 栈、单仓与全局 Fetch/Push，以及交互式 Merge Chain 灯笼合并 | 已落地分支/Worktree/Stash 管理、单仓与全项目并发 Fetch/Push 及支持截止提交部分合入的 Merge Chain，61 项测试与真机截图全绿 | ✅ 收官 |
 
 ## 详细材料
 

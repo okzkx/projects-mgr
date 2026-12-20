@@ -8,6 +8,10 @@ use crate::ui::theme::{ThemePalette, color_alpha, metrics};
 pub enum ConfirmAction {
     RemovePinnedProject(String),
     CloseDirtyTab(String),
+    DiscardGitFile { path: String, untracked: bool },
+    DiscardAllGitChanges,
+    DropGitStash { index: usize },
+    DeleteGitBranch { name: String },
 }
 
 #[derive(Debug, Clone)]
