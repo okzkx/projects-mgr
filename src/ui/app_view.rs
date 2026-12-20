@@ -13,8 +13,8 @@ use gpui::{
 
 use crate::ai::{
     AiCancelToken, AiConfigStore, AiProfile, AiProviderKind, AiRunRequest, AiStreamEvent,
-    AiTaskKind, AiTaskRecord, AiTaskStatus, ChatContextChip, ChatMessage, ChatRole,
-    ConnectivityResult, DetectedCli, ProjectChatStore, SecretRef, SecretStore,
+    AiTaskKind, AiTaskRecord, AiTaskStatus, ChatContextChip, ChatContextKind, ChatMessage,
+    ChatRole, ConnectivityResult, DetectedCli, ProjectChatStore, SecretRef, SecretStore,
     attach_context_chip_dedup, build_auto_commit_prompt, build_commit_message_prompt,
     build_diff_explain_prompt, build_step_design_prompt, build_step_finish_prompt,
     build_step_init_prompt, build_step_work_prompt, collect_step_init_clues, compose_chat_prompt,
@@ -3618,6 +3618,134 @@ impl ProjectsMgrApp {
     pub fn chat_remove_context_chip(&mut self, chip_id: &str, cx: &mut Context<Self>) {
         self.chat_context_chips.retain(|c| c.id != chip_id);
         cx.notify();
+    }
+
+    pub fn chat_attach_active_file(&mut self, cx: &mut Context<Self>) {
+        let Some(tab) = self.files_state.active_tab() else {
+            self.push_toast(ToastKind::Warning, "当前没有打开的文件标签", None, None, cx);
+            return;
+        };
+        let rel = tab.rel_path.clone();
+        let raw_text = tab.text_content.as_deref().unwrap_or("");
+        let (kind, detail, content) = if let Some(line) = tab.highlight_line {
+            let lines: Vec<&str> = raw_text.lines().collect();
+            let start = line.saturating_sub(25).max(1);
+            let end = (line + 25).min(lines.len().max(1));
+            let slice = lines
+                .get(start.saturating_sub(1)..end.min(lines.len()))
+                .unwrap_or(&[])
+                .iter()
+                .enumerate()
+                .map(|(i, l)| format!("{}: {l}", start + i))
+                .collect::<Vec<_>>()
+                .join("\n");
+            (
+                ChatContextKind::CodeSelection,
+                format!("（第 {start}～{end} 行）"),
+                slice,
+            )
+        } else {
+            (ChatContextKind::File, String::new(), raw_text.to_string())
+        };
+        let chip = ChatContextChip::new(format!("file:{rel}"), kind, rel, detail, &content);
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_current_git_diff(&mut self, cx: &mut Context<Self>) {
+        let Some(diff) = self.git_state.working_diff.as_ref() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在 Git 变更区选择一个文件查看 Diff",
+                None,
+                None,
+                cx,
+            );
+            return;
+        };
+        let file_path = diff.file_path.clone();
+        let mut text = String::new();
+        for hunk in &diff.hunks {
+            text.push_str(&hunk.header);
+            text.push('\n');
+            for line in &hunk.lines {
+                let prefix = match line.kind {
+                    crate::git::DiffLineKind::Added => '+',
+                    crate::git::DiffLineKind::Removed => '-',
+                    crate::git::DiffLineKind::Context => ' ',
+                    crate::git::DiffLineKind::Meta => '@',
+                };
+                text.push(prefix);
+                text.push_str(&line.text);
+                text.push('\n');
+            }
+        }
+        let chip = ChatContextChip::new(
+            format!("diff:{file_path}"),
+            ChatContextKind::GitDiff,
+            format!("{file_path} Diff"),
+            format!("(+{} / -{})", diff.additions, diff.deletions),
+            &text,
+        );
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_selected_commit(&mut self, cx: &mut Context<Self>) {
+        let Some(detail) = self.git_state.selected_commit_detail.as_ref() else {
+            return;
+        };
+        let short: String = detail.hash.chars().take(7).collect();
+        let files_list = detail
+            .files
+            .iter()
+            .map(|f| format!("- {} ({})", f.path, f.status))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let body = format!(
+            "提交：{} ({})\n作者：{}\n标题：{}\n\n{}\n\n涉及文件：\n{}",
+            detail.hash, short, detail.author_name, detail.subject, detail.body, files_list
+        );
+        let chip = ChatContextChip::new(
+            format!("commit:{short}"),
+            ChatContextKind::GitCommit,
+            format!("提交 {short}"),
+            detail.subject.clone(),
+            &body,
+        );
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_step_segment(
+        &mut self,
+        seg_id: String,
+        title: String,
+        summary: String,
+        cx: &mut Context<Self>,
+    ) {
+        let chip = ChatContextChip::new(
+            format!("step:{seg_id}"),
+            ChatContextKind::StepSegment,
+            format!("分段 {seg_id}"),
+            title.clone(),
+            &format!("分段 {seg_id}：{title}\n\n{summary}"),
+        );
+        self.attach_chat_context_chip(chip, cx);
+    }
+
+    pub fn chat_attach_fix_item(
+        &mut self,
+        id: String,
+        title: String,
+        content: String,
+        cx: &mut Context<Self>,
+    ) {
+        let chip = ChatContextChip::new(
+            format!("fix:{id}"),
+            ChatContextKind::FixItem,
+            format!("待修复 {id}"),
+            title,
+            &content,
+        );
+        self.attach_chat_context_chip(chip, cx);
     }
 
     pub fn chat_stop_streaming(&mut self, cx: &mut Context<Self>) {
