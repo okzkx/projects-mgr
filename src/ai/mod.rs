@@ -1,0 +1,10 @@
+//! 大模型 CLI 与 HTTP API 调度中心：多 Profile 配置持久化、本机 CLI 探测、安全凭据管理与流式异步执行器。
+
+pub mod cli_probe;
+pub mod config;
+
+pub use cli_probe::{DetectedCli, detect_local_clis};
+pub use config::{
+    AiConfigStore, AiProfile, AiProfilesFile, AiProviderKind, CliStreamFormat, SecretRef,
+    default_profiles_for_detected_clis,
+};

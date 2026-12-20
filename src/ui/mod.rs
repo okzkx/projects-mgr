@@ -8,6 +8,7 @@ pub mod files_pane;
 pub mod git_pane;
 pub mod overview_pane;
 pub mod preview;
+pub mod settings_modal;
 pub mod sidebar;
 pub mod statusbar;
 pub mod steps_pane;
