@@ -78,6 +78,7 @@ use crate::ui::git_pane::{
     GitSubTab, GitWorkspaceState, SelectedGitChange, render_merge_chain_modal,
 };
 use crate::ui::settings_modal::{SettingsTab, render_settings_modal};
+use crate::ui::shortcuts::render_shortcuts_modal;
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::skills_center::{
     PendingAiWorkflowAction, PendingSkillPreflight, render_skill_preflight_modal,
@@ -91,10 +92,14 @@ use crate::ui::workspace_placeholder::render_workspace_area;
 actions!(
     projects_mgr_nav,
     [
+        TopicOverview,
         TopicSteps,
         TopicGit,
         TopicFiles,
         ToggleSidebar,
+        ToggleChatDrawer,
+        ToggleShortcutsModal,
+        DismissTopOverlay,
         RefreshAll,
         FindInFile,
         SaveActiveFile,
@@ -108,13 +113,17 @@ actions!(
     ]
 );
 
-/// 绑定应用级全局快捷键
+/// 绑定应用级全局快捷键（全部与 `shortcuts::SHORTCUT_REGISTRY` 唯一真源保持一致）
 pub fn bind_app_keys(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("ctrl-0", TopicOverview, None),
         KeyBinding::new("ctrl-1", TopicSteps, None),
         KeyBinding::new("ctrl-2", TopicGit, None),
         KeyBinding::new("ctrl-3", TopicFiles, None),
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
+        KeyBinding::new("ctrl-j", ToggleChatDrawer, None),
+        KeyBinding::new("ctrl-/", ToggleShortcutsModal, None),
+        KeyBinding::new("escape", DismissTopOverlay, None),
         KeyBinding::new("ctrl-r", RefreshAll, None),
         KeyBinding::new("ctrl-f", FindInFile, None),
         KeyBinding::new("ctrl-s", SaveActiveFile, None),
@@ -199,6 +208,7 @@ pub struct ProjectsMgrApp {
     pub palette_mode: PaletteMode,
     pub palette_query: String,
     pub palette_selected: usize,
+    pub shortcuts_modal_open: bool,
 
     // 步骤 6 大模型 CLI / API 与设置中心状态
     pub ai_config: AiConfigStore,
@@ -813,6 +823,7 @@ impl ProjectsMgrApp {
             palette_mode: PaletteMode::Commands,
             palette_query: String::new(),
             palette_selected: 0,
+            shortcuts_modal_open: false,
             ai_config,
             secret_store,
             detected_clis: Vec::new(),
@@ -2069,11 +2080,13 @@ impl ProjectsMgrApp {
         match action {
             PaletteAction::Navigate(target) => self.navigate_to(target, cx),
             PaletteAction::ToggleSidebar => self.toggle_sidebar(cx),
+            PaletteAction::ToggleChatDrawer => self.toggle_chat_drawer(cx),
             PaletteAction::ToggleSplitFiles => self.toggle_split_files(cx),
             PaletteAction::RefreshAll => self.refresh_all_projects(true, cx),
             PaletteAction::FetchAll => self.fetch_all_projects(cx),
             PaletteAction::OpenAddProject => self.open_add_project_action(cx),
             PaletteAction::OpenSettings => self.open_settings_modal(SettingsTab::AiProviders, cx),
+            PaletteAction::OpenShortcuts => self.toggle_shortcuts_modal(cx),
             PaletteAction::OpenQuickOpen => self.open_quick_open(window, cx),
             PaletteAction::OpenContentSearch => self.open_content_search_panel(window, cx),
         }
@@ -2090,11 +2103,13 @@ impl ProjectsMgrApp {
         match action {
             PaletteAction::Navigate(target) => self.navigate_to(target, cx),
             PaletteAction::ToggleSidebar => self.toggle_sidebar(cx),
+            PaletteAction::ToggleChatDrawer => self.toggle_chat_drawer(cx),
             PaletteAction::ToggleSplitFiles => self.toggle_split_files(cx),
             PaletteAction::RefreshAll => self.refresh_all_projects(true, cx),
             PaletteAction::FetchAll => self.fetch_all_projects(cx),
             PaletteAction::OpenAddProject => self.open_add_project_action(cx),
             PaletteAction::OpenSettings => self.open_settings_modal(SettingsTab::AiProviders, cx),
+            PaletteAction::OpenShortcuts => self.toggle_shortcuts_modal(cx),
             PaletteAction::OpenQuickOpen => {
                 self.select_topic(ActiveTopic::Files, cx);
                 self.files_state.quick_open_visible = true;
@@ -6019,6 +6034,22 @@ impl ProjectsMgrApp {
         .detach();
     }
 
+    pub fn toggle_shortcuts_modal(&mut self, cx: &mut Context<Self>) {
+        self.shortcuts_modal_open = !self.shortcuts_modal_open;
+        cx.notify();
+    }
+
+    pub fn close_shortcuts_modal(&mut self, cx: &mut Context<Self>) {
+        if self.shortcuts_modal_open {
+            self.shortcuts_modal_open = false;
+            cx.notify();
+        }
+    }
+
+    fn on_topic_overview(&mut self, _: &TopicOverview, _: &mut Window, cx: &mut Context<Self>) {
+        self.navigate_to(NavigationTarget::Overview, cx);
+    }
+
     fn on_topic_steps(&mut self, _: &TopicSteps, _: &mut Window, cx: &mut Context<Self>) {
         self.select_topic(ActiveTopic::Steps, cx);
     }
@@ -6033,6 +6064,49 @@ impl ProjectsMgrApp {
 
     fn on_toggle_sidebar(&mut self, _: &ToggleSidebar, _: &mut Window, cx: &mut Context<Self>) {
         self.toggle_sidebar(cx);
+    }
+
+    fn on_toggle_chat_drawer(
+        &mut self,
+        _: &ToggleChatDrawer,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_chat_drawer(cx);
+    }
+
+    fn on_toggle_shortcuts_modal(
+        &mut self,
+        _: &ToggleShortcutsModal,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.toggle_shortcuts_modal(cx);
+    }
+
+    fn on_dismiss_top_overlay(
+        &mut self,
+        _: &DismissTopOverlay,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.confirm_dialog.is_some() {
+            self.cancel_confirm_dialog(cx);
+        } else if self.pending_skill_preflight.is_some() {
+            self.cancel_skill_preflight(cx);
+        } else if self.shortcuts_modal_open {
+            self.close_shortcuts_modal(cx);
+        } else if self.palette_open {
+            self.close_command_palette(cx);
+        } else if self.settings_open {
+            self.close_settings_modal(cx);
+        } else if self.git_state.merge_chain.open {
+            self.git_close_merge_chain_modal(cx);
+        } else if self.add_modal_open {
+            self.close_add_modal(cx);
+        } else if self.files_state.quick_open_visible {
+            self.close_quick_open(cx);
+        }
     }
 
     fn on_refresh_all(&mut self, _: &RefreshAll, _: &mut Window, cx: &mut Context<Self>) {
@@ -6225,6 +6299,11 @@ impl Render for ProjectsMgrApp {
         } else {
             None
         };
+        let shortcuts_overlay = if self.shortcuts_modal_open {
+            Some(render_shortcuts_modal(self, cx))
+        } else {
+            None
+        };
         let toast_layer = render_toast_stack(
             &self.toasts,
             t,
@@ -6245,10 +6324,14 @@ impl Render for ProjectsMgrApp {
             .on_mouse_move(cx.listener(Self::on_root_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_root_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_root_mouse_up))
+            .on_action(cx.listener(Self::on_topic_overview))
             .on_action(cx.listener(Self::on_topic_steps))
             .on_action(cx.listener(Self::on_topic_git))
             .on_action(cx.listener(Self::on_topic_files))
             .on_action(cx.listener(Self::on_toggle_sidebar))
+            .on_action(cx.listener(Self::on_toggle_chat_drawer))
+            .on_action(cx.listener(Self::on_toggle_shortcuts_modal))
+            .on_action(cx.listener(Self::on_dismiss_top_overlay))
             .on_action(cx.listener(Self::on_refresh_all))
             .on_action(cx.listener(Self::on_find_in_file))
             .on_action(cx.listener(Self::on_save_active_file))
@@ -6281,6 +6364,7 @@ impl Render for ProjectsMgrApp {
             .when_some(quick_open_overlay, |el, qo| el.child(qo))
             .when_some(command_palette_overlay, |el, cp| el.child(cp))
             .when_some(settings_overlay, |el, s| el.child(s))
+            .when_some(shortcuts_overlay, |el, sc| el.child(sc))
             .when_some(preflight_overlay, |el, pf| el.child(pf))
             .when_some(merge_chain_overlay, |el, mc| el.child(mc))
             .when_some(confirm, |el, c| el.child(c))
