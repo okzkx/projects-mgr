@@ -24,7 +24,7 @@ fn main() {
     if opts.self_check {
         let engine = MonitorEngine::new();
         let cwd = std::env::current_dir().unwrap_or_default();
-        let probe = engine.probe_placeholder(&cwd);
+        let probe = engine.probe_one(&cwd.to_string_lossy(), true);
         println!("projects-mgr self-check OK");
         println!("version: {}", env!("CARGO_PKG_VERSION"));
         println!(
@@ -35,8 +35,17 @@ fn main() {
                 .unwrap_or_else(|| "<unavailable>".to_string())
         );
         println!(
-            "cwd: {} (exists={}, has_steps_dir={})",
-            probe.path, probe.exists, probe.steps.has_steps_dir
+            "cwd: {} (exists={}, git={}, branch={}, dirty={}, has_steps_dir={}, steps={}/{}, segments={}/{})",
+            probe.path,
+            probe.exists,
+            probe.git.is_repo,
+            probe.git.display_branch(),
+            probe.git.total_dirty(),
+            probe.steps.has_steps_dir,
+            probe.steps.completed_steps,
+            probe.steps.total_steps,
+            probe.steps.completed_segments,
+            probe.steps.total_segments,
         );
         return;
     }
