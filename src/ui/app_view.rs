@@ -14,9 +14,10 @@ use gpui::{
 use crate::ai::{
     AiCancelToken, AiConfigStore, AiProfile, AiProviderKind, AiRunRequest, AiStreamEvent,
     AiTaskKind, AiTaskRecord, AiTaskStatus, ConnectivityResult, DetectedCli, SecretRef,
-    SecretStore, build_auto_commit_prompt, build_step_design_prompt, build_step_finish_prompt,
-    build_step_init_prompt, build_step_work_prompt, collect_step_init_clues, detect_local_clis,
-    load_task_history, new_cancel_token, run_ai_request_streaming, save_task_history,
+    SecretStore, build_auto_commit_prompt, build_commit_message_prompt, build_diff_explain_prompt,
+    build_step_design_prompt, build_step_finish_prompt, build_step_init_prompt,
+    build_step_work_prompt, collect_step_init_clues, detect_local_clis, load_task_history,
+    new_cancel_token, parse_generated_commit_message, run_ai_request_streaming, save_task_history,
     test_profile_connectivity,
 };
 use crate::cli::CliOptions;
@@ -216,6 +217,10 @@ pub struct ProjectsMgrApp {
     pub ai_active_cancel: Option<(String, AiCancelToken)>,
     pub ai_log_drawer_open: bool,
     pub ai_selected_task_id: Option<String>,
+    pub git_auto_commit_push: bool,
+    pub git_ai_generating_msg: bool,
+    pub git_ai_explain_text: Option<String>,
+    pub git_ai_explain_running: bool,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -795,6 +800,10 @@ impl ProjectsMgrApp {
             ai_active_cancel: None,
             ai_log_drawer_open: false,
             ai_selected_task_id: None,
+            git_auto_commit_push: false,
+            git_ai_generating_msg: false,
+            git_ai_explain_text: None,
+            git_ai_explain_running: false,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -3135,6 +3144,330 @@ impl ProjectsMgrApp {
             .iter()
             .rev()
             .find(|r| r.status == AiTaskStatus::Running && path_compare_key(&r.project_path) == key)
+    }
+
+    // ==================== 步骤 6.3.2 Git AI 助手方法 ====================
+
+    pub fn git_toggle_auto_commit_push(&mut self, cx: &mut Context<Self>) {
+        self.git_auto_commit_push = !self.git_auto_commit_push;
+        cx.notify();
+    }
+
+    pub fn git_trigger_ai_auto_commit(&mut self, cx: &mut Context<Self>) {
+        let push_after = self.git_auto_commit_push;
+        self.ensure_skill_or_prompt(
+            "auto-commit",
+            PendingAiWorkflowAction::GitAutoCommit { push_after },
+            cx,
+        );
+    }
+
+    /// 仅读取当前已暂存 Diff 并流式回填中文提交标题与正文（绝不自动执行 git commit 或 push）。
+    pub fn git_ai_generate_commit_message(&mut self, cx: &mut Context<Self>) {
+        if self.git_ai_generating_msg {
+            return;
+        }
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        if self.git_state.status.staged.is_empty() {
+            self.push_toast(
+                ToastKind::Warning,
+                "当前没有已暂存（Staged）的改动，请先暂存文件后再生成提交语",
+                None,
+                None,
+                cx,
+            );
+            return;
+        }
+        let Some(profile) = self
+            .ai_config
+            .config()
+            .default_api_profile()
+            .or_else(|| self.ai_config.config().default_cli_profile())
+            .cloned()
+        else {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在设置中心配置 HTTP API 或本机 CLI 模型后再生成提交语",
+                None,
+                None,
+                cx,
+            );
+            self.open_settings_modal(SettingsTab::AiProviders, cx);
+            return;
+        };
+        let api_key = if profile.kind.is_http() {
+            self.secret_store.resolve_secret_ref(&profile.secret_ref).ok().flatten()
+        } else {
+            None
+        };
+        let step_ctx = self
+            .steps_state
+            .git_tracker
+            .current_segment_id
+            .clone()
+            .map(|seg| format!("分支 {}（分段 {seg}）", self.git_state.status.display_branch()));
+
+        self.git_ai_generating_msg = true;
+        self.status_notice = "正在根据已暂存 Diff 生成规范中文提交语...".to_string();
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel::<AiStreamEvent>();
+        let data_dir = self.store.data_dir().to_path_buf();
+        let cancel = new_cancel_token();
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-ai-commit-msg".to_string())
+            .spawn(move || {
+                let root = PathBuf::from(&root_str);
+                let staged_diff = match crate::git::run_git_text(
+                    &root,
+                    &["diff", "--cached", "--no-color"],
+                    true,
+                ) {
+                    Ok(diff) if !diff.trim().is_empty() => diff,
+                    Ok(_) => {
+                        let _ = tx.send(AiStreamEvent::Failed(
+                            "已暂存区没有文本差异内容，无法生成提交语".to_string(),
+                        ));
+                        return;
+                    }
+                    Err(err) => {
+                        let _ = tx.send(AiStreamEvent::Failed(format!("读取已暂存 Diff 失败：{err}")));
+                        return;
+                    }
+                };
+                let (sys, usr) = build_commit_message_prompt(&staged_diff, step_ctx.as_deref());
+                let req = AiRunRequest {
+                    timeout_secs: profile.timeout_secs.max(60),
+                    profile,
+                    api_key,
+                    working_dir: root,
+                    system_prompt: Some(sys),
+                    user_prompt: usr,
+                };
+                let _ = run_ai_request_streaming(req, cancel, Some(&data_dir), |ev| {
+                    let _ = tx.send(ev);
+                });
+            });
+
+        cx.spawn(async move |this, cx| {
+            let mut accumulated = String::new();
+            let mut done = false;
+            while !done {
+                let mut batch = Vec::new();
+                while let Ok(ev) = rx.try_recv() {
+                    batch.push(ev);
+                }
+                if !batch.is_empty() {
+                    let _ = this.update(cx, |this, cx| {
+                        for ev in batch {
+                            match ev {
+                                AiStreamEvent::Chunk(chunk) => {
+                                    accumulated.push_str(&chunk);
+                                    let (subj, body) = parse_generated_commit_message(&accumulated);
+                                    this.git_state.commit_subject = subj.clone();
+                                    this.git_state.commit_body = body.clone();
+                                    this.git_commit_subject_input
+                                        .update(cx, |i, cx| i.set_text(subj, cx));
+                                    this.git_commit_body_input
+                                        .update(cx, |i, cx| i.set_text(body, cx));
+                                }
+                                AiStreamEvent::Finished { full_text, .. } => {
+                                    let final_raw = if full_text.trim().is_empty() {
+                                        accumulated.as_str()
+                                    } else {
+                                        full_text.as_str()
+                                    };
+                                    let (subj, body) = parse_generated_commit_message(final_raw);
+                                    this.git_state.commit_subject = subj.clone();
+                                    this.git_state.commit_body = body.clone();
+                                    this.git_commit_subject_input
+                                        .update(cx, |i, cx| i.set_text(subj, cx));
+                                    this.git_commit_body_input
+                                        .update(cx, |i, cx| i.set_text(body, cx));
+                                    this.git_ai_generating_msg = false;
+                                    this.status_notice =
+                                        "已回填 AI 生成的提交语（未自动提交，请审阅后点击提交）"
+                                            .to_string();
+                                    this.push_toast(
+                                        ToastKind::Success,
+                                        "已回填中文提交语，审阅修改后可点击提交",
+                                        None,
+                                        None,
+                                        cx,
+                                    );
+                                    done = true;
+                                }
+                                AiStreamEvent::Failed(err) => {
+                                    this.git_ai_generating_msg = false;
+                                    this.status_notice = "生成提交语失败".to_string();
+                                    this.push_toast(
+                                        ToastKind::Warning,
+                                        format!("生成提交语失败：{err}"),
+                                        None,
+                                        None,
+                                        cx,
+                                    );
+                                    done = true;
+                                }
+                                AiStreamEvent::Cancelled => {
+                                    this.git_ai_generating_msg = false;
+                                    done = true;
+                                }
+                                AiStreamEvent::Started | AiStreamEvent::Stage(_) => {}
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+                if !done {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(35))
+                        .await;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn git_ai_explain_current_diff(&mut self, cx: &mut Context<Self>) {
+        if self.git_ai_explain_running {
+            return;
+        }
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let Some(diff) = self.git_state.working_diff.as_ref() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在左侧点选一个变更文件查看 Diff 后再调用 AI 解读",
+                None,
+                None,
+                cx,
+            );
+            return;
+        };
+        let Some(profile) = self
+            .ai_config
+            .config()
+            .default_api_profile()
+            .or_else(|| self.ai_config.config().default_cli_profile())
+            .cloned()
+        else {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在设置中心配置大模型 Profile",
+                None,
+                None,
+                cx,
+            );
+            self.open_settings_modal(SettingsTab::AiProviders, cx);
+            return;
+        };
+        let file_path = diff.file_path.clone();
+        let mut diff_text = String::new();
+        for hunk in &diff.hunks {
+            diff_text.push_str(&hunk.header);
+            diff_text.push('\n');
+            for line in &hunk.lines {
+                let prefix = match line.kind {
+                    crate::git::DiffLineKind::Added => '+',
+                    crate::git::DiffLineKind::Removed => '-',
+                    crate::git::DiffLineKind::Context => ' ',
+                    crate::git::DiffLineKind::Meta => '@',
+                };
+                diff_text.push(prefix);
+                diff_text.push_str(&line.text);
+                diff_text.push('\n');
+            }
+        }
+        let api_key = if profile.kind.is_http() {
+            self.secret_store.resolve_secret_ref(&profile.secret_ref).ok().flatten()
+        } else {
+            None
+        };
+
+        self.git_ai_explain_running = true;
+        self.git_ai_explain_text = Some("正在用大白话解读当前文件变更...".to_string());
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel::<AiStreamEvent>();
+        let data_dir = self.store.data_dir().to_path_buf();
+        let cancel = new_cancel_token();
+        let (sys, usr) = build_diff_explain_prompt(&file_path, &diff_text);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-ai-explain-diff".to_string())
+            .spawn(move || {
+                let req = AiRunRequest {
+                    timeout_secs: profile.timeout_secs.max(60),
+                    profile,
+                    api_key,
+                    working_dir: PathBuf::from(&root_str),
+                    system_prompt: Some(sys),
+                    user_prompt: usr,
+                };
+                let _ = run_ai_request_streaming(req, cancel, Some(&data_dir), |ev| {
+                    let _ = tx.send(ev);
+                });
+            });
+
+        cx.spawn(async move |this, cx| {
+            let mut accumulated = String::new();
+            let mut done = false;
+            while !done {
+                let mut batch = Vec::new();
+                while let Ok(ev) = rx.try_recv() {
+                    batch.push(ev);
+                }
+                if !batch.is_empty() {
+                    let _ = this.update(cx, |this, cx| {
+                        for ev in batch {
+                            match ev {
+                                AiStreamEvent::Chunk(chunk) => {
+                                    accumulated.push_str(&chunk);
+                                    this.git_ai_explain_text = Some(accumulated.clone());
+                                }
+                                AiStreamEvent::Finished { full_text, .. } => {
+                                    this.git_ai_explain_running = false;
+                                    this.git_ai_explain_text = Some(if full_text.trim().is_empty() {
+                                        accumulated.clone()
+                                    } else {
+                                        full_text
+                                    });
+                                    done = true;
+                                }
+                                AiStreamEvent::Failed(err) => {
+                                    this.git_ai_explain_running = false;
+                                    this.git_ai_explain_text = Some(format!("AI 解读失败：{err}"));
+                                    done = true;
+                                }
+                                AiStreamEvent::Cancelled => {
+                                    this.git_ai_explain_running = false;
+                                    done = true;
+                                }
+                                AiStreamEvent::Started | AiStreamEvent::Stage(_) => {}
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+                if !done {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(35))
+                        .await;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn git_dismiss_ai_explain(&mut self, cx: &mut Context<Self>) {
+        self.git_ai_explain_text = None;
+        self.git_ai_explain_running = false;
+        cx.notify();
     }
 
     // ==================== 步骤 4 开发步骤专题方法 ====================
