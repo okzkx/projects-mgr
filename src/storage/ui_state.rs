@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::ActiveTopic;
 use crate::storage::atomic::{atomic_write_json, read_json_with_recovery};
-use crate::ui::theme::metrics;
+use crate::ui::theme::{ThemeId, metrics};
 
 pub const UI_STATE_FILE_NAME: &str = "ui_state.json";
 pub const DEFAULT_WINDOW_WIDTH: f32 = 1320.0;
@@ -40,6 +40,8 @@ pub struct UiLayoutState {
     pub chat_drawer_open: bool,
     #[serde(default = "default_chat_drawer_width")]
     pub chat_drawer_width: f32,
+    #[serde(default)]
+    pub theme_id: ThemeId,
 }
 
 fn default_window_width() -> f32 {
@@ -72,6 +74,7 @@ impl Default for UiLayoutState {
             active_topic: ActiveTopic::default(),
             chat_drawer_open: false,
             chat_drawer_width: default_chat_drawer_width(),
+            theme_id: ThemeId::WarmBeige,
         }
     }
 }
@@ -321,6 +324,7 @@ mod tests {
             active_topic: ActiveTopic::Git,
             chat_drawer_open: true,
             chat_drawer_width: 400.0,
+            theme_id: ThemeId::ZedWarmGray,
         };
         store.save(&state).unwrap();
 

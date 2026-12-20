@@ -8,8 +8,9 @@ use crate::model::{ActiveTopic, ProjectEntry};
 use crate::navigation::NavigationTarget;
 use crate::steps::StepsWorkspaceData;
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::shortcuts::shortcut_hint;
 use crate::ui::steps_pane::StepsSubTab;
-use crate::ui::theme::{badge_pill, color_alpha, metrics};
+use crate::ui::theme::{ThemeId, badge_pill, color_alpha, metrics};
 
 /// 悬浮面板模式
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -24,11 +25,14 @@ pub enum PaletteMode {
 pub enum PaletteAction {
     Navigate(NavigationTarget),
     ToggleSidebar,
+    ToggleChatDrawer,
     ToggleSplitFiles,
     RefreshAll,
     FetchAll,
     OpenAddProject,
     OpenSettings,
+    OpenShortcuts,
+    SwitchTheme(ThemeId),
     OpenQuickOpen,
     OpenContentSearch,
 }
@@ -87,7 +91,7 @@ pub fn build_command_palette_entries(
             category: "专题切换".to_string(),
             title: "切换到开发步骤专题".to_string(),
             subtitle: "查看当前项目路线图、施工计划与两大登记处".to_string(),
-            shortcut: Some("Ctrl+1"),
+            shortcut: shortcut_hint("topic_steps"),
             action: PaletteAction::Navigate(NavigationTarget::ProjectTopic {
                 project_path: proj.to_string(),
                 topic: ActiveTopic::Steps,
@@ -97,7 +101,7 @@ pub fn build_command_palette_entries(
             category: "专题切换".to_string(),
             title: "切换到 Git 管理专题".to_string(),
             subtitle: "查看本地变更、提交分支图、分支与 Merge Chain".to_string(),
-            shortcut: Some("Ctrl+2"),
+            shortcut: shortcut_hint("topic_git"),
             action: PaletteAction::Navigate(NavigationTarget::ProjectTopic {
                 project_path: proj.to_string(),
                 topic: ActiveTopic::Git,
@@ -107,7 +111,7 @@ pub fn build_command_palette_entries(
             category: "专题切换".to_string(),
             title: "切换到文件管理与预览专题".to_string(),
             subtitle: "浏览工程目录树、多格式预览与在线编辑".to_string(),
-            shortcut: Some("Ctrl+3"),
+            shortcut: shortcut_hint("topic_files"),
             action: PaletteAction::Navigate(NavigationTarget::ProjectTopic {
                 project_path: proj.to_string(),
                 topic: ActiveTopic::Files,
@@ -119,7 +123,7 @@ pub fn build_command_palette_entries(
         category: "全局视图".to_string(),
         title: "打开全部项目总览指挥台".to_string(),
         subtitle: "一屏查看所有监控项目的 Git 与开发步骤状态".to_string(),
-        shortcut: None,
+        shortcut: shortcut_hint("topic_overview"),
         action: PaletteAction::Navigate(NavigationTarget::Overview),
     });
     raw.push(PaletteEntry {
@@ -133,28 +137,35 @@ pub fn build_command_palette_entries(
         category: "工作区".to_string(),
         title: "展开 / 收起左侧项目栏".to_string(),
         subtitle: "专注当前工作区阅读空间".to_string(),
-        shortcut: Some("Ctrl+B"),
+        shortcut: shortcut_hint("toggle_sidebar"),
         action: PaletteAction::ToggleSidebar,
+    });
+    raw.push(PaletteEntry {
+        category: "工作区".to_string(),
+        title: "展开 / 收起右侧 AI 对话抽屉".to_string(),
+        subtitle: "随时带上下文向 AI 助手提问并反向跳转代码与步骤".to_string(),
+        shortcut: shortcut_hint("toggle_chat"),
+        action: PaletteAction::ToggleChatDrawer,
     });
     raw.push(PaletteEntry {
         category: "检索".to_string(),
         title: "快速定位工程文件".to_string(),
         subtitle: "模糊匹配当前项目文件名或路径".to_string(),
-        shortcut: Some("Ctrl+P"),
+        shortcut: shortcut_hint("quick_open"),
         action: PaletteAction::OpenQuickOpen,
     });
     raw.push(PaletteEntry {
         category: "检索".to_string(),
         title: "全工程内容全文搜索".to_string(),
         subtitle: "并发检索源码与文档关键词或正则".to_string(),
-        shortcut: Some("Ctrl+Shift+F"),
+        shortcut: shortcut_hint("content_search"),
         action: PaletteAction::OpenContentSearch,
     });
     raw.push(PaletteEntry {
         category: "同步与监控".to_string(),
         title: "刷新全部监控项目状态".to_string(),
         subtitle: "重新并发探测所有项目的 Git 与步骤摘要".to_string(),
-        shortcut: Some("Ctrl+R"),
+        shortcut: shortcut_hint("refresh_all"),
         action: PaletteAction::RefreshAll,
     });
     raw.push(PaletteEntry {
@@ -178,6 +189,22 @@ pub fn build_command_palette_entries(
         shortcut: None,
         action: PaletteAction::OpenSettings,
     });
+    raw.push(PaletteEntry {
+        category: "帮助与系统".to_string(),
+        title: "查看全局快捷键速查表".to_string(),
+        subtitle: "展示全部 Zed 风格键盘流快捷键".to_string(),
+        shortcut: shortcut_hint("shortcuts_help"),
+        action: PaletteAction::OpenShortcuts,
+    });
+    for &tid in ThemeId::all_presets() {
+        raw.push(PaletteEntry {
+            category: "外观主题".to_string(),
+            title: format!("切换主题：{}", tid.short_label()),
+            subtitle: "即时无闪烁切换工作台配色并记住选择".to_string(),
+            shortcut: None,
+            action: PaletteAction::SwitchTheme(tid),
+        });
+    }
 
     for proj in projects {
         raw.push(PaletteEntry {
