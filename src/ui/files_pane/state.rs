@@ -3,8 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use gpui::{ScrollStrategy, UniformListScrollHandle};
+
 use crate::files::{
-    DirEntryNode, GitFileBadgeMap, LoadedFile, list_directory,
+    DirEntryNode, GitFileBadgeMap, InFileMatch, LoadedFile, find_all_in_lines, list_directory,
 };
 use crate::model::{normalize_project_path, path_compare_key};
 use crate::ui::files_pane::tabs::OpenFileTab;
@@ -68,6 +70,12 @@ pub struct FilesWorkspaceState {
     pub tree_width: f32,
     pub open_tabs: Vec<OpenFileTab>,
     pub active_tab_rel: Option<String>,
+    pub code_scroll_handle: UniformListScrollHandle,
+    pub find_bar_open: bool,
+    pub find_query: String,
+    pub find_matches: Vec<InFileMatch>,
+    pub find_current_idx: usize,
+    pub editing_line_idx: usize,
 }
 
 impl Default for FilesWorkspaceState {
@@ -86,6 +94,12 @@ impl Default for FilesWorkspaceState {
             tree_width: 268.0,
             open_tabs: Vec::new(),
             active_tab_rel: None,
+            code_scroll_handle: UniformListScrollHandle::new(),
+            find_bar_open: false,
+            find_query: String::new(),
+            find_matches: Vec::new(),
+            find_current_idx: 0,
+            editing_line_idx: 0,
         }
     }
 }
@@ -116,6 +130,11 @@ impl FilesWorkspaceState {
         self.entry_dialog_error = None;
         self.open_tabs.clear();
         self.active_tab_rel = None;
+        self.find_bar_open = false;
+        self.find_query.clear();
+        self.find_matches.clear();
+        self.find_current_idx = 0;
+        self.editing_line_idx = 0;
 
         if self.project_root.is_some() {
             self.load_dir_into_cache("");
@@ -170,6 +189,30 @@ impl FilesWorkspaceState {
             .any(|t| t.rel_path == keep_rel)
         {
             self.active_tab_rel = Some(keep_rel.to_string());
+        }
+    }
+
+    /// 重新计算当前激活标签的页内搜索命中列表
+    pub fn recompute_in_file_find(&mut self) {
+        self.find_matches.clear();
+        self.find_current_idx = 0;
+        if self.find_query.is_empty() {
+            return;
+        }
+        if let Some(tab) = self.active_tab() {
+            self.find_matches = find_all_in_lines(tab.lines_for_display(), &self.find_query, false);
+        }
+    }
+
+    /// 滚动并高亮到当前标签指定 1-based 行号（供页内查找、2.3 全文搜索与步骤 5 跨专题跳转复用）
+    pub fn scroll_to_line(&mut self, line_1based: usize) {
+        let zero_idx = line_1based.saturating_sub(1);
+        if let Some(tab) = self.active_tab_mut() {
+            let max_idx = tab.lines_for_display().len().saturating_sub(1);
+            let clamped = zero_idx.min(max_idx);
+            tab.highlight_line = Some(clamped + 1);
+            self.code_scroll_handle
+                .scroll_to_item(clamped, ScrollStrategy::Center);
         }
     }
 

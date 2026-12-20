@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, rgb};
 
-use crate::files::{FilePreviewKind, LoadedFile, format_file_size};
+use crate::files::{EditableLinesBuffer, FilePreviewKind, LoadedFile, format_file_size};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::theme::{badge_pill, color_alpha, color_dot, metrics};
 
@@ -19,6 +19,7 @@ pub struct OpenFileTab {
     pub size_bytes: u64,
     pub mtime_ms: i64,
     pub text_content: Option<String>,
+    pub editor_buffer: EditableLinesBuffer,
     pub dirty: bool,
     pub truncated: bool,
     pub line_count: usize,
@@ -32,6 +33,9 @@ pub struct OpenFileTab {
 
 impl OpenFileTab {
     pub fn from_loaded(loaded: LoadedFile) -> Self {
+        let editor_buffer = EditableLinesBuffer::from_text(
+            loaded.text_content.as_deref().unwrap_or(""),
+        );
         Self {
             rel_path: loaded.rel_path,
             abs_path: loaded.abs_path,
@@ -41,6 +45,7 @@ impl OpenFileTab {
             size_bytes: loaded.size_bytes,
             mtime_ms: loaded.mtime_ms,
             text_content: loaded.text_content,
+            editor_buffer,
             dirty: false,
             truncated: loaded.truncated,
             line_count: loaded.line_count,
@@ -51,6 +56,17 @@ impl OpenFileTab {
             highlight_line: None,
             external_conflict_mtime: None,
         }
+    }
+
+    pub fn lines_for_display(&self) -> &[String] {
+        &self.editor_buffer.lines
+    }
+
+    pub fn sync_text_from_buffer(&mut self) {
+        let text = self.editor_buffer.to_text();
+        self.line_count = self.editor_buffer.lines.len();
+        self.size_bytes = text.len() as u64;
+        self.text_content = Some(text);
     }
 }
 
