@@ -1,5 +1,6 @@
 //! 原生 Git 管理专题后端引擎：统一 UTF-8 防锁命令执行、porcelain=v2 状态解析与后续操作模块。
 
+pub mod branches;
 pub mod diff;
 pub mod graph;
 pub mod history;
@@ -7,6 +8,11 @@ pub mod ops;
 pub mod runner;
 pub mod status;
 
+pub use branches::{
+    BranchInfo, FetchRepoResult, StashEntry, WorktreeInfo, checkout_branch, create_branch,
+    delete_branch_safe, fetch_all_repos_concurrent, fetch_repo, list_branches, list_remotes,
+    list_stashes, list_worktrees, push_branch_safe, stash_apply, stash_drop, stash_pop, stash_save,
+};
 pub use diff::{
     DiffHunk, DiffLine, DiffLineKind, DiffViewMode, MAX_DIFF_LINES, ParsedFileDiff, SplitDiffRow,
     get_commit_file_diff, get_working_file_diff, parse_unified_diff,

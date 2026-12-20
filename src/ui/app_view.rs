@@ -20,10 +20,13 @@ use crate::files::{
     search_workspace_content,
 };
 use crate::git::{
-    CommitDetail, CommitSummary, DiffViewMode, GitChangeGroup, GitWorkingStatus, ParsedFileDiff,
-    build_commit_graph, create_commit, discard_tracked_files, discard_untracked_files,
-    get_commit_detail, get_commit_file_diff, get_commit_history, get_working_file_diff,
-    get_working_status, stage_all, stage_files, unstage_all, unstage_files,
+    BranchInfo, CommitDetail, CommitSummary, DiffViewMode, FetchRepoResult, GitChangeGroup,
+    GitWorkingStatus, ParsedFileDiff, StashEntry, WorktreeInfo, build_commit_graph,
+    checkout_branch, create_branch, create_commit, delete_branch_safe, discard_tracked_files,
+    discard_untracked_files, fetch_all_repos_concurrent, fetch_repo, get_commit_detail,
+    get_commit_file_diff, get_commit_history, get_working_file_diff, get_working_status,
+    list_branches, list_stashes, list_worktrees, push_branch_safe, stage_all, stage_files,
+    stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::logging;
 use crate::model::{
@@ -106,6 +109,7 @@ pub struct ProjectsMgrApp {
     pub sidebar_sort: SidebarSort,
     pub last_removed: Option<RemovedProjectSnapshot>,
     pub is_refreshing: bool,
+    pub is_fetching_all: bool,
     pub status_notice: String,
 
     // 可复用中文 IME 单行输入框实例
@@ -121,6 +125,9 @@ pub struct ProjectsMgrApp {
     pub git_commit_body_input: Entity<TextInput>,
     pub git_history_keyword_input: Entity<TextInput>,
     pub git_history_file_input: Entity<TextInput>,
+    pub git_branch_filter_input: Entity<TextInput>,
+    pub git_new_branch_input: Entity<TextInput>,
+    pub git_stash_message_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -250,6 +257,20 @@ impl ProjectsMgrApp {
             TextInput::new("按相对文件路径过滤（如 src/lib.rs）...", theme, cx)
                 .with_height(26.0)
                 .with_monospace(true)
+        });
+        let git_branch_filter_input = cx.new(|cx| {
+            TextInput::new("过滤本地 / 远端分支名...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let git_new_branch_input = cx.new(|cx| {
+            TextInput::new("新分支名（如 feat/demo）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let git_stash_message_input = cx.new(|cx| {
+            TextInput::new("可选 Stash 说明（支持中文）...", theme, cx)
+                .with_height(26.0)
         });
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
@@ -449,6 +470,42 @@ impl ProjectsMgrApp {
         })
         .detach();
 
+        cx.subscribe(&git_branch_filter_input, |this, _, event: &TextInputEvent, cx| {
+            if let TextInputEvent::Changed(text) | TextInputEvent::Submitted(text) = event {
+                this.git_state.branch_filter_query = text.clone();
+                cx.notify();
+            }
+        })
+        .detach();
+
+        cx.subscribe(&git_new_branch_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.git_state.new_branch_draft = text.clone();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.git_state.new_branch_draft = text.clone();
+                    this.git_create_new_branch(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
+        cx.subscribe(&git_stash_message_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.git_state.stash_message_draft = text.clone();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.git_state.stash_message_draft = text.clone();
+                    this.git_stash_save(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -486,6 +543,7 @@ impl ProjectsMgrApp {
             sidebar_sort: SidebarSort::Default,
             last_removed: None,
             is_refreshing: false,
+            is_fetching_all: false,
             status_notice: "就绪".to_string(),
             search_input,
             single_path_input,
@@ -499,6 +557,9 @@ impl ProjectsMgrApp {
             git_commit_body_input,
             git_history_keyword_input,
             git_history_file_input,
+            git_branch_filter_input,
+            git_new_branch_input,
+            git_stash_message_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             toasts: Vec::new(),
@@ -1491,8 +1552,11 @@ impl ProjectsMgrApp {
             ConfirmAction::DiscardAllGitChanges => {
                 self.git_execute_discard_all(cx);
             }
-            ConfirmAction::DropGitStash { .. } | ConfirmAction::DeleteGitBranch { .. } => {
-                cx.notify();
+            ConfirmAction::DropGitStash { index } => {
+                self.git_execute_drop_stash(index, cx);
+            }
+            ConfirmAction::DeleteGitBranch { name } => {
+                self.git_execute_delete_branch(name, cx);
             }
         }
     }
@@ -1605,6 +1669,8 @@ impl ProjectsMgrApp {
         self.git_state.sub_tab = tab;
         if tab == GitSubTab::History && self.git_state.history_rows.is_empty() {
             self.load_git_history(false, cx);
+        } else if tab == GitSubTab::BranchesStash && self.git_state.branches.is_empty() {
+            self.load_git_branches_and_stashes(cx);
         }
         cx.notify();
     }
@@ -1658,6 +1724,8 @@ impl ProjectsMgrApp {
                         this.load_selected_working_diff(cx);
                         if this.git_state.sub_tab == GitSubTab::History {
                             this.load_git_history(false, cx);
+                        } else if this.git_state.sub_tab == GitSubTab::BranchesStash {
+                            this.load_git_branches_and_stashes(cx);
                         }
                     }
                     Err(err) => {
@@ -1974,6 +2042,354 @@ impl ProjectsMgrApp {
             None,
             cx,
         );
+    }
+
+    pub fn load_git_branches_and_stashes(&mut self, cx: &mut Context<Self>) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        type BranchStashBundle = (Vec<BranchInfo>, Vec<WorktreeInfo>, Vec<StashEntry>);
+        let slot: Arc<Mutex<Option<BranchStashBundle>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-branches".to_string())
+            .spawn(move || {
+                let p = std::path::Path::new(&root_str);
+                let branches = list_branches(p).unwrap_or_default();
+                let worktrees = list_worktrees(p).unwrap_or_default();
+                let stashes = list_stashes(p).unwrap_or_default();
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some((branches, worktrees, stashes));
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let bundle = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(b) = guard.take()
+                {
+                    break b;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .git_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    this.git_state.branches = bundle.0;
+                    this.git_state.worktrees = bundle.1;
+                    this.git_state.stashes = bundle.2;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn git_checkout_branch(&mut self, name: String, is_remote: bool, cx: &mut Context<Self>) {
+        let label = format!("已切换到分支：{name}");
+        self.run_git_write_op(
+            "checkout",
+            Some(label),
+            move |root| checkout_branch(&root, &name, is_remote),
+            cx,
+        );
+    }
+
+    pub fn git_create_new_branch(&mut self, cx: &mut Context<Self>) {
+        let name = self.git_state.new_branch_draft.trim().to_string();
+        if name.is_empty() {
+            self.push_toast(ToastKind::Warning, "请先输入新分支名", None, None, cx);
+            return;
+        }
+        self.git_state.new_branch_draft.clear();
+        self.git_new_branch_input
+            .update(cx, |input, cx| input.clear(cx));
+        let label = format!("已新建并切换到分支：{name}");
+        self.run_git_write_op(
+            "create-branch",
+            Some(label),
+            move |root| create_branch(&root, &name, true),
+            cx,
+        );
+    }
+
+    pub fn git_prompt_delete_branch(&mut self, name: String, cx: &mut Context<Self>) {
+        self.confirm_dialog = Some(ConfirmDialogState {
+            title: "安全删除已合入分支".to_string(),
+            message: format!(
+                "确定使用安全模式（git branch -d）删除本地分支「{name}」吗？若该分支仍有未合入提交，Git 会自动拒绝删除以保护代码。"
+            ),
+            confirm_label: "安全删除".to_string(),
+            dangerous: true,
+            action: ConfirmAction::DeleteGitBranch { name },
+        });
+        cx.notify();
+    }
+
+    fn git_execute_delete_branch(&mut self, name: String, cx: &mut Context<Self>) {
+        let label = format!("已安全删除分支：{name}");
+        self.run_git_write_op(
+            "delete-branch",
+            Some(label),
+            move |root| delete_branch_safe(&root, &name),
+            cx,
+        );
+    }
+
+    pub fn git_stash_save(&mut self, cx: &mut Context<Self>) {
+        let msg = self.git_state.stash_message_draft.trim().to_string();
+        self.git_state.stash_message_draft.clear();
+        self.git_stash_message_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.run_git_write_op(
+            "stash-save",
+            Some("已将当前改动存入 Stash".to_string()),
+            move |root| stash_save(&root, &msg, true),
+            cx,
+        );
+    }
+
+    pub fn git_stash_apply(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.run_git_write_op(
+            "stash-apply",
+            Some(format!("已应用 stash@{{{index}}}")),
+            move |root| stash_apply(&root, index),
+            cx,
+        );
+    }
+
+    pub fn git_stash_pop(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.run_git_write_op(
+            "stash-pop",
+            Some(format!("已弹出 stash@{{{index}}}")),
+            move |root| stash_pop(&root, index),
+            cx,
+        );
+    }
+
+    pub fn git_prompt_drop_stash(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.confirm_dialog = Some(ConfirmDialogState {
+            title: "确认删除 Stash 条目".to_string(),
+            message: format!("确定删除 stash@{{{index}}} 吗？删除后该条暂存改动将无法恢复。"),
+            confirm_label: "确认删除".to_string(),
+            dangerous: true,
+            action: ConfirmAction::DropGitStash { index },
+        });
+        cx.notify();
+    }
+
+    fn git_execute_drop_stash(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.run_git_write_op(
+            "stash-drop",
+            Some(format!("已删除 stash@{{{index}}}")),
+            move |root| stash_drop(&root, index),
+            cx,
+        );
+    }
+
+    pub fn git_fetch_current_repo(&mut self, cx: &mut Context<Self>) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        if self.git_state.fetching_repo {
+            return;
+        }
+        self.git_state.fetching_repo = true;
+        cx.notify();
+
+        let root_for_refresh = root_str.clone();
+        let slot: Arc<Mutex<Option<FetchRepoResult>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-fetch".to_string())
+            .spawn(move || {
+                let res = fetch_repo(std::path::Path::new(&root_str));
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let res = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(35))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.git_state.fetching_repo = false;
+                match res {
+                    FetchRepoResult::Fetched => {
+                        this.monitor.invalidate(&root_for_refresh);
+                        this.refresh_single_project(&root_for_refresh, cx);
+                        this.refresh_git_workspace(cx);
+                        this.push_toast(ToastKind::Success, "远端 Fetch 完成", None, None, cx);
+                    }
+                    FetchRepoResult::SkippedNoRemote => {
+                        this.push_toast(
+                            ToastKind::Info,
+                            "当前仓库未配置远端，已安静跳过 Fetch",
+                            None,
+                            None,
+                            cx,
+                        );
+                    }
+                    FetchRepoResult::Failed(err) => {
+                        this.git_state.last_error = Some(err.clone());
+                        this.push_toast(
+                            ToastKind::Warning,
+                            format!("Fetch 失败：{err}"),
+                            None,
+                            None,
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn git_push_current_repo(&mut self, cx: &mut Context<Self>) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        if self.git_state.pushing_repo {
+            return;
+        }
+        self.git_state.pushing_repo = true;
+        cx.notify();
+
+        let root_for_refresh = root_str.clone();
+        let slot: Arc<Mutex<Option<anyhow::Result<String>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-push".to_string())
+            .spawn(move || {
+                let res = push_branch_safe(std::path::Path::new(&root_str));
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let res = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(35))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.git_state.pushing_repo = false;
+                match res {
+                    Ok(msg) => {
+                        this.monitor.invalidate(&root_for_refresh);
+                        this.refresh_single_project(&root_for_refresh, cx);
+                        this.refresh_git_workspace(cx);
+                        this.push_toast(ToastKind::Success, msg, None, None, cx);
+                    }
+                    Err(err) => {
+                        this.git_state.last_error = Some(err.to_string());
+                        this.push_toast(
+                            ToastKind::Warning,
+                            format!("Push 失败：{err}"),
+                            None,
+                            None,
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 顶栏全局一键并发 Fetch 全部监控仓库（单仓失败不中断其余仓库，无远端静默跳过）
+    pub fn fetch_all_projects(&mut self, cx: &mut Context<Self>) {
+        if self.is_fetching_all {
+            return;
+        }
+        let paths: Vec<String> = self.store.projects().iter().map(|p| p.path.clone()).collect();
+        if paths.is_empty() {
+            return;
+        }
+        self.is_fetching_all = true;
+        self.status_notice = format!("正在并发 Fetch {} 个项目...", paths.len());
+        cx.notify();
+
+        type FetchAllResults = Vec<(String, FetchRepoResult)>;
+        let slot: Arc<Mutex<Option<FetchAllResults>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-fetch-all".to_string())
+            .spawn(move || {
+                let results = fetch_all_repos_concurrent(&paths);
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(results);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let results = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(45))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.is_fetching_all = false;
+                let mut ok_cnt = 0usize;
+                let mut skip_cnt = 0usize;
+                let mut fail_cnt = 0usize;
+                for (_, res) in results {
+                    match res {
+                        FetchRepoResult::Fetched => ok_cnt += 1,
+                        FetchRepoResult::SkippedNoRemote => skip_cnt += 1,
+                        FetchRepoResult::Failed(_) => fail_cnt += 1,
+                    }
+                }
+                this.status_notice = format!("全部 Fetch 完成（成功 {ok_cnt} / 跳过 {skip_cnt} / 失败 {fail_cnt}）");
+                this.refresh_all_projects(true, cx);
+                this.refresh_git_workspace(cx);
+                this.push_toast(
+                    if fail_cnt > 0 {
+                        ToastKind::Warning
+                    } else {
+                        ToastKind::Success
+                    },
+                    format!("全项目 Fetch 完成：成功 {ok_cnt}，无远端跳过 {skip_cnt}，失败 {fail_cnt}"),
+                    None,
+                    None,
+                    cx,
+                );
+            });
+        })
+        .detach();
     }
 
     pub fn load_selected_working_diff(&mut self, cx: &mut Context<Self>) {

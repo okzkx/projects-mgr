@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 
 use crate::git::{
-    CommitDetail, DiffViewMode, GitChangeGroup, GitWorkingStatus, GraphRowLayout, HistoryFilter,
-    ParsedFileDiff,
+    BranchInfo, CommitDetail, DiffViewMode, GitChangeGroup, GitWorkingStatus, GraphRowLayout,
+    HistoryFilter, ParsedFileDiff, StashEntry, WorktreeInfo,
 };
 use crate::model::{normalize_project_path, path_compare_key};
 
@@ -77,6 +77,16 @@ pub struct GitWorkspaceState {
     pub commit_file_diff: Option<ParsedFileDiff>,
     pub loading_commit_diff: bool,
     pub commit_detail_generation: u64,
+
+    // 3.3 分支、Worktree、Stash 与远端同步
+    pub branches: Vec<BranchInfo>,
+    pub worktrees: Vec<WorktreeInfo>,
+    pub stashes: Vec<StashEntry>,
+    pub branch_filter_query: String,
+    pub new_branch_draft: String,
+    pub stash_message_draft: String,
+    pub fetching_repo: bool,
+    pub pushing_repo: bool,
 }
 
 impl Default for GitWorkspaceState {
@@ -111,6 +121,14 @@ impl Default for GitWorkspaceState {
             commit_file_diff: None,
             loading_commit_diff: false,
             commit_detail_generation: 0,
+            branches: Vec::new(),
+            worktrees: Vec::new(),
+            stashes: Vec::new(),
+            branch_filter_query: String::new(),
+            new_branch_draft: String::new(),
+            stash_message_draft: String::new(),
+            fetching_repo: false,
+            pushing_repo: false,
         }
     }
 }
@@ -154,6 +172,14 @@ impl GitWorkspaceState {
         self.commit_file_diff = None;
         self.loading_commit_diff = false;
         self.commit_detail_generation = self.commit_detail_generation.wrapping_add(1);
+        self.branches.clear();
+        self.worktrees.clear();
+        self.stashes.clear();
+        self.branch_filter_query.clear();
+        self.new_branch_draft.clear();
+        self.stash_message_draft.clear();
+        self.fetching_repo = false;
+        self.pushing_repo = false;
         true
     }
 
