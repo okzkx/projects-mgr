@@ -35,7 +35,7 @@ use crate::model::{
     SidebarFilter, SidebarSort, compute_parent_hints, path_compare_key,
 };
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
-use crate::steps::{StepsWorkspaceData, parse_steps_workspace};
+use crate::steps::{FixStatus, NoteGroupMode, StepsWorkspaceData, parse_steps_workspace};
 use crate::storage::{
     LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
     preview_legacy_plugins, scan_parent_directory,
@@ -134,6 +134,7 @@ pub struct ProjectsMgrApp {
     pub git_new_branch_input: Entity<TextInput>,
     pub git_stash_message_input: Entity<TextInput>,
     pub git_merge_title_input: Entity<TextInput>,
+    pub steps_fixes_search_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -285,6 +286,24 @@ impl ProjectsMgrApp {
             TextInput::new("灯笼合并提交标题（支持中文）...", theme, cx)
                 .with_height(28.0)
         });
+        let steps_fixes_search_input = cx.new(|cx| {
+            TextInput::new("按编号/分类/现象/落点筛选...", theme, cx)
+                .with_height(26.0)
+        });
+
+        cx.subscribe(&steps_fixes_search_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) | TextInputEvent::Submitted(text) => {
+                    this.steps_state.fixes_keyword = text.clone();
+                    cx.notify();
+                }
+                TextInputEvent::Cancelled => {
+                    this.steps_state.fixes_keyword.clear();
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
             match event {
@@ -589,6 +608,7 @@ impl ProjectsMgrApp {
             git_new_branch_input,
             git_stash_message_input,
             git_merge_title_input,
+            steps_fixes_search_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             steps_state: StepsWorkspaceState::default(),
@@ -1880,6 +1900,56 @@ impl ProjectsMgrApp {
 
     pub fn steps_toggle_doc_source(&mut self, cx: &mut Context<Self>) {
         self.steps_state.doc_show_source = !self.steps_state.doc_show_source;
+        cx.notify();
+    }
+
+    pub fn steps_set_fixes_status_filter(
+        &mut self,
+        status: Option<FixStatus>,
+        cx: &mut Context<Self>,
+    ) {
+        self.steps_state.fixes_status_filter = status;
+        cx.notify();
+    }
+
+    pub fn steps_set_fixes_priority_filter(
+        &mut self,
+        priority: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.steps_state.fixes_priority_filter = priority;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_fix_expanded(&mut self, fix_id: String, cx: &mut Context<Self>) {
+        self.steps_state.toggle_fix_expanded(&fix_id);
+        cx.notify();
+    }
+
+    pub fn steps_highlight_extension(&mut self, ext_id: u32, cx: &mut Context<Self>) {
+        self.steps_state.highlighted_extension_id = Some(ext_id);
+        self.push_toast(
+            ToastKind::Info,
+            format!("已定位并高亮外置拓展 #{ext_id}"),
+            None,
+            None,
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub fn steps_toggle_promoted_extensions(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_promoted_extensions = !self.steps_state.show_promoted_extensions;
+        cx.notify();
+    }
+
+    pub fn steps_set_notes_group_mode(&mut self, mode: NoteGroupMode, cx: &mut Context<Self>) {
+        self.steps_state.notes_group_mode = mode;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_completed_step_notes(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_completed_step_notes = !self.steps_state.show_completed_step_notes;
         cx.notify();
     }
 
