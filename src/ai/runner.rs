@@ -599,6 +599,42 @@ mod tests {
         );
     }
 
+    fn drain_http_request(stream: &mut std::net::TcpStream) {
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+        let mut received = Vec::new();
+        let mut buf = [0u8; 2048];
+        let mut header_end = None;
+        let mut content_length = 0usize;
+        loop {
+            match stream.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    received.extend_from_slice(&buf[..n]);
+                    if header_end.is_none()
+                        && let Some(pos) = received.windows(4).position(|w| w == b"\r\n\r\n")
+                    {
+                        header_end = Some(pos + 4);
+                        let headers = String::from_utf8_lossy(&received[..pos]);
+                        for line in headers.lines() {
+                            if let Some((k, v)) = line.split_once(':')
+                                && k.trim().eq_ignore_ascii_case("content-length")
+                                && let Ok(len) = v.trim().parse::<usize>()
+                            {
+                                content_length = len;
+                            }
+                        }
+                    }
+                    if let Some(end) = header_end
+                        && received.len() >= end + content_length
+                    {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    }
+
     #[test]
     fn streams_mock_openai_and_anthropic_sse_incrementally() {
         let dir = tempdir().unwrap();
@@ -609,8 +645,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf);
+                drain_http_request(&mut stream);
                 let sse = concat!(
                     "HTTP/1.1 200 OK\r\n",
                     "Content-Type: text/event-stream\r\n",
@@ -620,6 +655,8 @@ mod tests {
                     "data: [DONE]\n\n"
                 );
                 let _ = stream.write_all(sse.as_bytes());
+                let _ = stream.flush();
+                let _ = stream.shutdown(std::net::Shutdown::Write);
             }
         });
 
@@ -657,8 +694,7 @@ mod tests {
         let addr2 = listener2.local_addr().unwrap();
         thread::spawn(move || {
             if let Ok((mut stream, _)) = listener2.accept() {
-                let mut buf = [0u8; 2048];
-                let _ = stream.read(&mut buf);
+                drain_http_request(&mut stream);
                 let sse = concat!(
                     "HTTP/1.1 200 OK\r\n",
                     "Content-Type: text/event-stream\r\n",
@@ -668,6 +704,8 @@ mod tests {
                     "data: {\"type\":\"message_stop\"}\n\n"
                 );
                 let _ = stream.write_all(sse.as_bytes());
+                let _ = stream.flush();
+                let _ = stream.shutdown(std::net::Shutdown::Write);
             }
         });
 

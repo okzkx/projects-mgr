@@ -2,7 +2,7 @@
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
-use crate::ai::{ChatContextKind, ChatRole};
+use crate::ai::{AiReplyLinkKind, ChatContextKind, ChatRole, extract_ai_reply_links};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::preview::render_markdown_document;
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
@@ -310,8 +310,65 @@ pub fn render_ai_chat_drawer(
                     |this, code, cx| this.copy_code_snippet(code, cx),
                     |_, _, _| {},
                 ));
-                // 6.4.3 反向跳转芯片占位：在 6.4.3 注入已校验的源码路径/提交哈希/步骤号直达芯片
-                let _ = idx;
+                if let Some(proj_str) = app.selected_project.as_deref() {
+                    let known_commits: Vec<String> = app
+                        .git_state
+                        .history_rows
+                        .iter()
+                        .map(|r| r.commit.hash.clone())
+                        .collect();
+                    let links = extract_ai_reply_links(
+                        &msg.text,
+                        std::path::Path::new(proj_str),
+                        &known_commits,
+                        Some(&app.steps_state.data),
+                    );
+                    if !links.is_empty() {
+                        let mut chips_row = div()
+                            .pt(px(4.0))
+                            .border_t_1()
+                            .border_color(rgb(t.border_subtle))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(5.0))
+                            .child(
+                                div()
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(t.text_muted))
+                                    .child("快速直达："),
+                            );
+                        for (link_idx, link) in links.into_iter().enumerate() {
+                            let accent = match link.kind {
+                                AiReplyLinkKind::File => t.accent_primary,
+                                AiReplyLinkKind::Commit => t.accent_emerald,
+                                AiReplyLinkKind::Step => t.accent_violet,
+                            };
+                            let nav_target = link.target;
+                            let chip_text = format!("{} {} →", link.kind.short_tag(), link.label);
+                            chips_row = chips_row.child(
+                                div()
+                                    .id(("chat-reply-link", idx * 100 + link_idx))
+                                    .cursor_pointer()
+                                    .px(px(6.0))
+                                    .py(px(1.5))
+                                    .rounded(px(metrics::RADIUS_SM))
+                                    .bg(color_alpha(accent, 0x18))
+                                    .hover(|s| s.bg(color_alpha(accent, 0x30)))
+                                    .border_1()
+                                    .border_color(color_alpha(accent, 0x55))
+                                    .font_family(t.font_mono)
+                                    .text_size(px(10.5))
+                                    .text_color(rgb(accent))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.navigate_to(nav_target.clone(), cx);
+                                    }))
+                                    .child(SharedString::from(chip_text)),
+                            );
+                        }
+                        bubble = bubble.child(chips_row);
+                    }
+                }
             }
 
             messages_scroll = messages_scroll.child(bubble);

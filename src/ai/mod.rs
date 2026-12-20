@@ -9,9 +9,10 @@ pub mod secrets;
 pub mod workflows;
 
 pub use chat::{
-    ChatContextChip, ChatContextKind, ChatMessage, ChatRole, ChatSession,
-    MAX_CHAT_CONTEXT_TOTAL_CHARS, ProjectChatStore, attach_context_chip_dedup, chat_store_path,
-    compose_chat_prompt, load_project_chat_store, save_project_chat_store,
+    AiReplyLink, AiReplyLinkKind, ChatContextChip, ChatContextKind, ChatMessage, ChatRole,
+    ChatSession, MAX_CHAT_CONTEXT_TOTAL_CHARS, ProjectChatStore, attach_context_chip_dedup,
+    chat_store_path, compose_chat_prompt, extract_ai_reply_links, load_project_chat_store,
+    save_project_chat_store,
 };
 
 pub use cli_probe::{DetectedCli, detect_local_clis};

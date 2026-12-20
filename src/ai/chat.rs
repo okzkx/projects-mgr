@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::ai::workflows::truncate_utf8_chars;
+use crate::files::parse_code_location_ref;
 use crate::model::path_compare_key;
+use crate::navigation::NavigationTarget;
+use crate::steps::StepsWorkspaceData;
 
 /// 单次发送附带的上下文总字符预算（超过时温和截断并提示，避免爆 Token）
 pub const MAX_CHAT_CONTEXT_TOTAL_CHARS: usize = 12_000;
@@ -316,6 +319,154 @@ pub fn compose_chat_prompt(
     (system, prompt, any_truncated)
 }
 
+/// AI 回复中识别出的反向跳转链接类型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiReplyLinkKind {
+    File,
+    Commit,
+    Step,
+}
+
+impl AiReplyLinkKind {
+    pub fn short_tag(self) -> &'static str {
+        match self {
+            Self::File => "源码",
+            Self::Commit => "提交",
+            Self::Step => "步骤",
+        }
+    }
+}
+
+/// 经过本地真实项目数据校验的 AI 回复反向跳转链接。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiReplyLink {
+    pub kind: AiReplyLinkKind,
+    pub label: String,
+    pub target: NavigationTarget,
+}
+
+/// 从 AI 回复中安全提取并校验反向跳转链接：
+/// - 文件路径（支持 `:行号` / `#L行号`）：必须真实存在于 `project_root` 内且无越界；
+/// - 提交短哈希（7～40 位十六进制）：必须命中真实仓库提交集合；
+/// - 分段 / 小步编号（`N.M` / `N.M.K`）：必须命中当前解析出的 `.agents/steps` 真实编号（杜绝把 `3.14` 等小数误标为链接）。
+pub fn extract_ai_reply_links(
+    reply: &str,
+    project_root: &Path,
+    known_commits: &[String],
+    steps_data: Option<&StepsWorkspaceData>,
+) -> Vec<AiReplyLink> {
+    let project_path = project_root.to_string_lossy().to_string();
+    let mut results: Vec<AiReplyLink> = Vec::new();
+    let mut seen_keys: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+    for raw_token in reply.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '`' | '(' | ')' | '[' | ']' | '{' | '}' | ',' | ';' | '"' | '\'' | '<' | '>' | '（' | '）' | '，' | '。' | '、' | '；' | '：' | '「' | '」' | '《' | '》'
+            )
+    }) {
+        let token = raw_token.trim_matches(|c: char| c == '.' || c == ':' || c == '!' || c == '?');
+        if token.len() < 3 {
+            continue;
+        }
+        if results.len() >= 12 {
+            break;
+        }
+
+        // 1. 真实相对文件路径（可选带 :行号 或 #L行号）
+        if (token.contains('/') || token.contains('\\') || token.contains('.'))
+            && !token.starts_with("http://")
+            && !token.starts_with("https://")
+            && let Some((rel_path, line)) = parse_code_location_ref(token, project_root)
+        {
+            let target = NavigationTarget::FileLocation {
+                project_path: project_path.clone(),
+                rel_path: rel_path.clone(),
+                line,
+                open_in_split: false,
+            };
+            let dedup = target.dedup_key();
+            if seen_keys.insert(dedup) {
+                let label = match line {
+                    Some(l) => format!("{rel_path}:{l}"),
+                    None => rel_path,
+                };
+                results.push(AiReplyLink {
+                    kind: AiReplyLinkKind::File,
+                    label,
+                    target,
+                });
+            }
+            continue;
+        }
+
+        // 2. 真实 Git 提交短哈希（7..=40 位小写十六进制，且命中仓库已加载提交）
+        if (7..=40).contains(&token.len())
+            && token
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && let Some(full_oid) = known_commits.iter().find(|h| h.starts_with(token))
+        {
+            let short: String = full_oid.chars().take(7).collect();
+            let target = NavigationTarget::GitCommit {
+                project_path: project_path.clone(),
+                oid: Some(full_oid.clone()),
+                branch_filter: None,
+                file_filter: None,
+            };
+            let dedup = target.dedup_key();
+            if seen_keys.insert(dedup) {
+                results.push(AiReplyLink {
+                    kind: AiReplyLinkKind::Commit,
+                    label: short,
+                    target,
+                });
+            }
+            continue;
+        }
+
+        // 3. 真实存在的开发步骤分段（N.M）或小步（N.M.K）编号
+        if let Some(steps) = steps_data
+            && steps.has_steps_dir
+            && token.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            && token.contains('.')
+        {
+            let mut matched: Option<(u32, String, Option<String>)> = None;
+            'outer: for step in &steps.steps {
+                for seg in &step.segments {
+                    if seg.id == token {
+                        matched = Some((step.id, seg.id.clone(), None));
+                        break 'outer;
+                    }
+                    if seg.tasks.iter().any(|task| task.id == token) {
+                        matched = Some((step.id, seg.id.clone(), Some(token.to_string())));
+                        break 'outer;
+                    }
+                }
+            }
+            if let Some((step_id, seg_id, task_opt)) = matched {
+                let target = NavigationTarget::StepSegment {
+                    project_path: project_path.clone(),
+                    step_id,
+                    segment_id: Some(seg_id),
+                    highlight_task: task_opt,
+                };
+                let dedup = target.dedup_key();
+                if seen_keys.insert(dedup) {
+                    results.push(AiReplyLink {
+                        kind: AiReplyLinkKind::Step,
+                        label: token.to_string(),
+                        target,
+                    });
+                }
+            }
+        }
+    }
+
+    results
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,5 +517,63 @@ mod tests {
         assert!(any_truncated);
         assert!(prompt.contains("帮我看看这段改动"));
         assert!(prompt.contains("已温和截断"));
+    }
+
+    #[test]
+    fn extract_ai_reply_links_validates_files_commits_steps_and_rejects_false_positives() {
+        use crate::steps::{SegmentNode, StepNode, StepStatus, SubTaskRow};
+
+        let repo = TempDir::new().unwrap();
+        fs::create_dir_all(repo.path().join("src")).unwrap();
+        fs::write(repo.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+
+        let mut steps = StepsWorkspaceData {
+            has_steps_dir: true,
+            ..Default::default()
+        };
+        steps.steps.push(StepNode {
+            id: 6,
+            title: "AI协同".to_string(),
+            milestone: Some("M6".to_string()),
+            dir_name: "6-AI".to_string(),
+            readme_rel_path: None,
+            status: StepStatus::InProgress,
+            status_label: "施工中".to_string(),
+            summary: String::new(),
+            plan_md: String::new(),
+            result_md: String::new(),
+            segments: vec![SegmentNode {
+                id: "6.4".to_string(),
+                step_id: 6,
+                title: "对话抽屉".to_string(),
+                dir_name: "6.4-对话".to_string(),
+                readme_rel_path: None,
+                status: StepStatus::InProgress,
+                status_label: "施工中".to_string(),
+                summary: String::new(),
+                plan_md: String::new(),
+                result_md: String::new(),
+                tasks: vec![SubTaskRow {
+                    id: "6.4.3".to_string(),
+                    plan: "反向跳转".to_string(),
+                    result: String::new(),
+                    record: String::new(),
+                }],
+                docs: Vec::new(),
+            }],
+            docs: Vec::new(),
+        });
+
+        let commits = vec!["1407b6d9a1234567890abcdef1234567890abcde".to_string()];
+        let reply = "建议检查 `src/main.rs:12`、提交 `1407b6d` 以及分段 `6.4` 与小步 `6.4.3`。\n\
+                     另外注意圆周率 3.14、版本 0.1.0、不存在的 `src/ghost.rs:9`、越界 `../outside.txt` 与假哈希 `deadbee` 都不能误标！";
+
+        let links = extract_ai_reply_links(reply, repo.path(), &commits, Some(&steps));
+        assert_eq!(links.len(), 4);
+        assert!(links.iter().any(|l| l.kind == AiReplyLinkKind::File && l.label == "src/main.rs:12"));
+        assert!(links.iter().any(|l| l.kind == AiReplyLinkKind::Commit && l.label == "1407b6d"));
+        assert!(links.iter().any(|l| l.kind == AiReplyLinkKind::Step && l.label == "6.4"));
+        assert!(links.iter().any(|l| l.kind == AiReplyLinkKind::Step && l.label == "6.4.3"));
+        assert!(!links.iter().any(|l| l.label.contains("3.14") || l.label.contains("ghost") || l.label.contains("outside") || l.label.contains("deadbee")));
     }
 }

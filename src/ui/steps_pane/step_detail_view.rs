@@ -383,6 +383,7 @@ fn render_step_detail_column(
                         let not_done = step.status != StepStatus::Completed;
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap(px(6.0))
                             .when(not_done, |el| {
@@ -749,6 +750,7 @@ fn render_segment_card(
                 div()
                     .flex_none()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(6.0))
                     .child(

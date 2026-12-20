@@ -215,6 +215,42 @@ fn m6_mock_cli_cancel_cleans_up_process_tree_without_hanging() {
     );
 }
 
+fn drain_http_request(stream: &mut std::net::TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let mut received = Vec::new();
+    let mut buf = [0u8; 2048];
+    let mut header_end = None;
+    let mut content_length = 0usize;
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                received.extend_from_slice(&buf[..n]);
+                if header_end.is_none()
+                    && let Some(pos) = received.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&received[..pos]);
+                    for line in headers.lines() {
+                        if let Some((k, v)) = line.split_once(':')
+                            && k.trim().eq_ignore_ascii_case("content-length")
+                            && let Ok(len) = v.trim().parse::<usize>()
+                        {
+                            content_length = len;
+                        }
+                    }
+                }
+                if let Some(end) = header_end
+                    && received.len() >= end + content_length
+                {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+}
+
 #[test]
 fn m6_mock_openai_sse_commit_message_streaming_and_dropped_stream_recovery() {
     let data_tmp = TempDir::new().unwrap();
@@ -224,8 +260,7 @@ fn m6_mock_openai_sse_commit_message_streaming_and_dropped_stream_recovery() {
     let addr = listener.local_addr().unwrap();
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let mut req_buf = [0u8; 4096];
-        let _ = stream.read(&mut req_buf);
+        drain_http_request(&mut stream);
 
         let body = concat!(
             "data: {\"choices\":[{\"delta\":{\"content\":\"feat(6.3.2): 补齐中文提交语流式生成\"}}]}\n\n",
@@ -238,6 +273,8 @@ fn m6_mock_openai_sse_commit_message_streaming_and_dropped_stream_recovery() {
             body
         );
         stream.write_all(resp.as_bytes()).unwrap();
+        let _ = stream.flush();
+        let _ = stream.shutdown(std::net::Shutdown::Write);
     });
 
     let (sys, usr) = build_commit_message_prompt("diff --git a/a.rs b/a.rs\n+fn hi() {}", Some("分支 step/6.3"));
