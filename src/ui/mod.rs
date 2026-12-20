@@ -3,6 +3,7 @@
 pub mod add_project_modal;
 pub mod app_view;
 pub mod components;
+pub mod files_pane;
 pub mod sidebar;
 pub mod statusbar;
 pub mod theme;
