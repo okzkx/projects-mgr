@@ -7,7 +7,7 @@ use projects_mgr::cli::CliOptions;
 use projects_mgr::logging::{self, LogLevel};
 use projects_mgr::monitor::MonitorEngine;
 use projects_mgr::storage::resolve_app_data_dir;
-use projects_mgr::ui::{ProjectsMgrApp, bind_app_keys};
+use projects_mgr::ui::{ProjectsMgrApp, bind_app_keys, bind_input_keys};
 
 fn main() {
     let opts = CliOptions::parse_from(std::env::args());
@@ -55,6 +55,7 @@ fn main() {
     let topic_for_ui = opts.initial_topic;
 
     application().run(move |cx: &mut App| {
+        bind_input_keys(cx);
         bind_app_keys(cx);
 
         cx.on_window_closed(|cx, _window_id| {
