@@ -1,4 +1,5 @@
 //! projects-mgr 桌面程序入口：初始化日志与数据目录，支持命令行自检、目录直达启动与窗口布局恢复。
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use gpui::{
     App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, prelude::*, px, size,
@@ -15,6 +16,16 @@ use projects_mgr::ui::{ProjectsMgrApp, bind_app_keys, bind_input_keys};
 
 fn main() {
     let opts = CliOptions::parse_from(std::env::args());
+
+    #[cfg(all(windows, not(debug_assertions)))]
+    if opts.show_version || opts.self_check {
+        // Release 采用 windows 子系统避免双击闪黑框；命令行自检时主动挂回父控制台以便打印结果
+        unsafe {
+            let _ = windows::Win32::System::Console::AttachConsole(
+                windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
+            );
+        }
+    }
 
     if opts.show_version {
         println!("projects-mgr {}", env!("CARGO_PKG_VERSION"));
