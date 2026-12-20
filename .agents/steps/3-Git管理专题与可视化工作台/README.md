@@ -48,7 +48,7 @@ docs:
 |---|---|---|---|---|
 | 3.1 | [3.1-本地变更状态监听与逐行Diff工作台](3.1-本地变更状态监听与逐行Diff工作台/README.md) | 实现原生 Git 执行封装、防抖状态监听、本地变更分组树操作以及 Unified/Split 词级 Diff 视图 | 已落地 UTF-8 防锁 Git 引擎、四态变更分组树、安全中文提交/Amend 与可复用 Unified/Split 词级 Diff 视图，56 项测试与 Clippy 零警告通过 | ✅ 收官 |
 | 3.2 | [3.2-提交历史多车道分支图与详情检视](3.2-提交历史多车道分支图与详情检视/README.md) | 实现分页提交历史、8 色多车道分支图绘制、多维过滤以及右侧提交详情与单文件 Diff | 已落地分页提交历史、GPUI 原生 8 色分支曲线图、多维筛选与右侧详情单文件 Diff，60 项测试（含万级拓扑测速）与 Clippy 零警告通过 | ✅ 收官 |
-| 3.3 | [3.3-分支Stash远端同步与MergeChain](3.3-分支Stash远端同步与MergeChain/README.md) | 实现分支与 Worktree 切换、Stash 栈、单仓与全局 Fetch/Push，以及交互式 Merge Chain 灯笼合并 | 尚未开工 | ⬜ 待开工 |
+| 3.3 | [3.3-分支Stash远端同步与MergeChain](3.3-分支Stash远端同步与MergeChain/README.md) | 实现分支与 Worktree 切换、Stash 栈、单仓与全局 Fetch/Push，以及交互式 Merge Chain 灯笼合并 | 已落地分支/Worktree/Stash 管理、单仓与全项目并发 Fetch/Push 及支持截止提交部分合入的 Merge Chain，61 项测试与真机截图全绿 | ✅ 收官 |
 
 ## 详细材料
 
