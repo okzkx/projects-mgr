@@ -5,6 +5,7 @@ pub mod fs_engine;
 pub mod git_badges;
 pub mod highlight;
 pub mod preview;
+pub mod search;
 
 pub use editor::{
     EditableLinesBuffer, InFileMatch, SaveOutcome, find_all_in_lines, save_file_with_mtime_check,
@@ -21,4 +22,10 @@ pub use highlight::{SyntaxLang, TokenKind, build_line_highlights, tokenize_line}
 pub use preview::{
     BINARY_SNIFF_BYTES, FilePreviewKind, LoadedFile, MAX_FULL_TEXT_BYTES,
     TRUNCATED_PREVIEW_BYTES, file_mtime_ms, format_file_size, load_file_for_preview,
+};
+pub use search::{
+    ContentMatchLine, ContentSearchError, ContentSearchOptions, ContentSearchResult,
+    DEFAULT_MAX_CONTENT_MATCHES, FileContentMatches, FuzzyFileMatch, IndexedFileEntry,
+    MAX_INDEXED_FILES, ProjectFileIndex, char_indices_to_byte_ranges, fuzzy_search_files,
+    is_noise_dir_name, search_workspace_content,
 };
