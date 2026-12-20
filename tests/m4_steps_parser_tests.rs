@@ -5,7 +5,9 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use projects_mgr::monitor::probe_steps_summary;
 use projects_mgr::steps::{StepDocKind, compute_steps_dir_signature, parse_steps_workspace};
+use projects_mgr::ui::steps_pane::StepsWorkspaceState;
 use tempfile::tempdir;
 
 #[test]
@@ -88,4 +90,37 @@ fn signature_changes_when_steps_markdown_is_edited() {
     let sig2 = compute_steps_dir_signature(&steps_dir);
 
     assert_ne!(sig1, sig2);
+}
+
+#[test]
+fn state_preserves_expansion_on_same_project_and_probe_matches_strict_single_path() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let ws = parse_steps_workspace(repo_root);
+    let summary = probe_steps_summary(repo_root);
+    assert!(summary.has_steps_dir);
+    assert_eq!(summary.total_steps, 7);
+    assert_eq!(summary.total_segments, 21);
+
+    let mut state = StepsWorkspaceState::default();
+    assert!(state.sync_project(Some(&repo_root.to_string_lossy())));
+    state.data = ws;
+    state.reconcile_selection();
+    let initial_step = state.selected_step_id;
+    assert!(initial_step.is_some());
+    state.expanded_segments.insert("4.2".to_string());
+
+    // 同一项目刷新不丢失已展开分段与选中步骤
+    assert!(!state.sync_project(Some(&repo_root.to_string_lossy())));
+    assert_eq!(state.selected_step_id, initial_step);
+    assert!(state.expanded_segments.contains("4.2"));
+
+    // 切换到另一仅含旧路径的项目：重置状态且严格不识别历史目录
+    let legacy = tempdir().unwrap();
+    fs::create_dir_all(legacy.path().join(".agents/docs/开发步骤")).unwrap();
+    let legacy_summary = probe_steps_summary(legacy.path());
+    assert!(!legacy_summary.has_steps_dir);
+
+    assert!(state.sync_project(Some(&legacy.path().to_string_lossy())));
+    assert!(state.expanded_segments.is_empty());
+    assert!(state.selected_step_id.is_none());
 }

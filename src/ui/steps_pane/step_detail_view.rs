@@ -524,7 +524,7 @@ fn render_plan_result_card(
     let display = if trimmed.is_empty() {
         "暂未填写".to_string()
     } else {
-        compact_markdown_preview(trimmed, 14)
+        compact_markdown_preview(trimmed, 4, 150)
     };
 
     div()
@@ -890,7 +890,7 @@ fn render_compact_box(
                 .child(SharedString::from(if trimmed.is_empty() {
                     "暂未填写".to_string()
                 } else {
-                    compact_markdown_preview(trimmed, 8)
+                    compact_markdown_preview(trimmed, 5, 180)
                 })),
         )
         .into_any_element()
@@ -946,9 +946,11 @@ fn render_doc_action_btn(
         .into_any_element()
 }
 
-/// 将步骤/分段小节 Markdown 清理为清晰可读的大白话多行文本，避免过长撑爆卡片
-fn compact_markdown_preview(raw: &str, max_lines: usize) -> String {
+/// 将步骤/分段小节 Markdown 清理为清晰可读的大白话多行文本，同时按行数与字符预算克制展示，避免挤出首屏
+fn compact_markdown_preview(raw: &str, max_lines: usize, max_chars: usize) -> String {
     let mut lines: Vec<String> = Vec::new();
+    let mut used_chars = 0usize;
+    let mut truncated = false;
     for line in raw.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -958,16 +960,26 @@ fn compact_markdown_preview(raw: &str, max_lines: usize) -> String {
             .trim_start_matches('#')
             .trim()
             .replace("**", "");
-        if !cleaned.is_empty() {
-            lines.push(cleaned);
+        if cleaned.is_empty() {
+            continue;
         }
-        if lines.len() >= max_lines {
+        if lines.len() >= max_lines || used_chars >= max_chars {
+            truncated = true;
             break;
         }
+        let remain = max_chars.saturating_sub(used_chars);
+        let char_count = cleaned.chars().count();
+        if char_count > remain {
+            let cut: String = cleaned.chars().take(remain).collect();
+            lines.push(format!("{cut}…"));
+            truncated = true;
+            break;
+        }
+        used_chars += char_count;
+        lines.push(cleaned);
     }
-    let total_non_empty = raw.lines().filter(|l| !l.trim().is_empty()).count();
-    if total_non_empty > max_lines {
-        lines.push("……（点右上角按钮阅读完整文档）".to_string());
+    if truncated {
+        lines.push("（点右上角按钮阅读完整文档）".to_string());
     }
     lines.join("\n")
 }
