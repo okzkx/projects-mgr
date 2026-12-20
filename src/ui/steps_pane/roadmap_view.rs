@@ -5,6 +5,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, r
 use crate::navigation::NavigationTarget;
 use crate::steps::StepStatus;
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::skills_center::PendingAiWorkflowAction;
 use crate::ui::steps_pane::state::StepsFilterMode;
 use crate::ui::theme::{badge_pill, color_alpha, metrics, micro_bar};
 
@@ -150,6 +151,10 @@ pub fn render_roadmap_header(
         // 第二行：「下一步推进」暖琥珀高亮卡
         .when_some(next_target, |el, (step_id, seg_id, seg_title, seg_summary)| {
             let seg_jump = seg_id.clone();
+            let seg_id_work = seg_id.clone();
+            let seg_title_work = seg_title.clone();
+            let seg_id_finish = seg_id.clone();
+            let seg_title_finish = seg_title.clone();
             let proj_path = app.steps_state.project_root.clone().unwrap_or_default();
             let seg_branch_link = app
                 .steps_state
@@ -257,10 +262,67 @@ pub fn render_roadmap_header(
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(metrics::FONT_XS))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.accent_amber))
-                            .child("定位展开 →"),
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .id("hero-ai-step-work")
+                                    .cursor_pointer()
+                                    .px(px(8.0))
+                                    .py(px(2.5))
+                                    .rounded(px(metrics::RADIUS_SM))
+                                    .bg(rgb(t.accent_primary))
+                                    .hover(|s| s.bg(color_alpha(t.accent_primary, 0xE6)))
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t.text_on_accent))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.ensure_skill_or_prompt(
+                                            "step-work",
+                                            PendingAiWorkflowAction::StepWork {
+                                                target_id: seg_id_work.clone(),
+                                                title: seg_title_work.clone(),
+                                            },
+                                            cx,
+                                        );
+                                    }))
+                                    .child("启动 /step-work"),
+                            )
+                            .child(
+                                div()
+                                    .id("hero-ai-step-finish")
+                                    .cursor_pointer()
+                                    .px(px(8.0))
+                                    .py(px(2.5))
+                                    .rounded(px(metrics::RADIUS_SM))
+                                    .bg(rgb(t.bg_panel))
+                                    .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                    .border_1()
+                                    .border_color(rgb(t.border_strong))
+                                    .text_size(px(11.0))
+                                    .text_color(rgb(t.text_primary))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.ensure_skill_or_prompt(
+                                            "step-finish",
+                                            PendingAiWorkflowAction::StepFinish {
+                                                target_id: seg_id_finish.clone(),
+                                                title: seg_title_finish.clone(),
+                                            },
+                                            cx,
+                                        );
+                                    }))
+                                    .child("收官 /step-finish"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(metrics::FONT_XS))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(t.accent_amber))
+                                    .child("定位展开 →"),
+                            ),
                     ),
             )
         })

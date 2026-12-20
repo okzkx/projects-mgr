@@ -12,8 +12,12 @@ use gpui::{
 };
 
 use crate::ai::{
-    AiConfigStore, AiProfile, AiProviderKind, ConnectivityResult, DetectedCli, SecretRef,
-    SecretStore, detect_local_clis, test_profile_connectivity,
+    AiCancelToken, AiConfigStore, AiProfile, AiProviderKind, AiRunRequest, AiStreamEvent,
+    AiTaskKind, AiTaskRecord, AiTaskStatus, ConnectivityResult, DetectedCli, SecretRef,
+    SecretStore, build_auto_commit_prompt, build_step_design_prompt, build_step_finish_prompt,
+    build_step_init_prompt, build_step_work_prompt, collect_step_init_clues, detect_local_clis,
+    load_task_history, new_cancel_token, run_ai_request_streaming, save_task_history,
+    test_profile_connectivity,
 };
 use crate::cli::CliOptions;
 use crate::files::{
@@ -208,6 +212,10 @@ pub struct ProjectsMgrApp {
     pub skill_create_open: bool,
     pub skill_import_open: bool,
     pub pending_skill_preflight: Option<PendingSkillPreflight>,
+    pub ai_tasks: Vec<AiTaskRecord>,
+    pub ai_active_cancel: Option<(String, AiCancelToken)>,
+    pub ai_log_drawer_open: bool,
+    pub ai_selected_task_id: Option<String>,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -362,6 +370,7 @@ impl ProjectsMgrApp {
             .unwrap_or_else(|_| AiConfigStore::open_in_dir(Some(std::env::temp_dir().as_path())).expect("fallback ai config"));
         let secret_store = SecretStore::open_in_dir(state_dir_for_ai.as_deref())
             .unwrap_or_else(|_| SecretStore::open_in_dir(Some(std::env::temp_dir().as_path())).expect("fallback secret store"));
+        let ai_tasks = load_task_history(store.data_dir());
         let palette_input = cx.new(|cx| {
             TextInput::new("输入命令、项目名、步骤分段、文件名或提交关键词...", theme, cx)
                 .with_height(30.0)
@@ -782,6 +791,10 @@ impl ProjectsMgrApp {
             skill_create_open: false,
             skill_import_open: false,
             pending_skill_preflight: None,
+            ai_tasks,
+            ai_active_cancel: None,
+            ai_log_drawer_open: false,
+            ai_selected_task_id: None,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -2784,26 +2797,344 @@ impl ProjectsMgrApp {
         }
     }
 
-    /// 6.3 实际 AI 工作流分派入口（本段 6.2.3 先完成体检与补齐闭环，6.3.1/6.3.2 接入真实流式执行）。
+    /// 6.3 实际 AI 工作流分派入口：通过本地 CLI 通道在项目隔离工作目录下流式执行。
     pub fn execute_ai_workflow_action(
         &mut self,
         action: PendingAiWorkflowAction,
         cx: &mut Context<Self>,
     ) {
-        let label = match action {
-            PendingAiWorkflowAction::StepInit { .. } => "/step-init",
-            PendingAiWorkflowAction::StepWork { .. } => "/step-work",
-            PendingAiWorkflowAction::StepFinish { .. } => "/step-finish",
-            PendingAiWorkflowAction::StepDesign { .. } => "/step-design",
-            PendingAiWorkflowAction::GitAutoCommit { .. } => "/auto-commit",
+        let Some(project_path) = self.selected_project.clone() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在左侧选中一个项目再触发 AI 工作流",
+                None,
+                None,
+                cx,
+            );
+            return;
         };
-        self.push_toast(
-            ToastKind::Info,
-            format!("前置技能体检已通过：{label} 工作流就绪"),
-            None,
-            None,
+
+        if self.ai_active_cancel.is_some() {
+            self.push_toast(
+                ToastKind::Warning,
+                "当前已有 AI 工作流任务正在运行，请先等待完成或点击「中止任务」",
+                None,
+                None,
+                cx,
+            );
+            self.ai_log_drawer_open = true;
+            cx.notify();
+            return;
+        }
+
+        let Some(profile) = self.ai_config.config().default_cli_profile().cloned() else {
+            self.push_toast(
+                ToastKind::Warning,
+                "尚未配置可用的本机大模型 CLI（如 agy/claude/codex/gemini），已为你打开设置中心",
+                None,
+                None,
+                cx,
+            );
+            self.open_settings_modal(SettingsTab::AiProviders, cx);
+            return;
+        };
+
+        let root_path = PathBuf::from(&project_path);
+        let (kind, label, target_id, prompt) = match action {
+            PendingAiWorkflowAction::StepInit { normalize_existing } => {
+                let clues = collect_step_init_clues(&root_path);
+                let prompt = build_step_init_prompt(&root_path, &clues, normalize_existing);
+                let lbl = if normalize_existing {
+                    "/step-init 对齐规范".to_string()
+                } else {
+                    "/step-init 智能初始化".to_string()
+                };
+                (AiTaskKind::StepInit, lbl, "steps".to_string(), prompt)
+            }
+            PendingAiWorkflowAction::StepWork { target_id, title } => {
+                let prompt = build_step_work_prompt(&target_id, &title);
+                let lbl = format!("/step-work {target_id}");
+                (AiTaskKind::StepWork, lbl, target_id, prompt)
+            }
+            PendingAiWorkflowAction::StepFinish { target_id, title } => {
+                let prompt = build_step_finish_prompt(&target_id, &title);
+                let lbl = format!("/step-finish {target_id}");
+                (AiTaskKind::StepFinish, lbl, target_id, prompt)
+            }
+            PendingAiWorkflowAction::StepDesign {
+                ext_id,
+                title,
+                summary,
+            } => {
+                let prompt = build_step_design_prompt(&ext_id, &title, &summary);
+                let lbl = format!("/step-design {ext_id}");
+                (AiTaskKind::StepDesign, lbl, ext_id, prompt)
+            }
+            PendingAiWorkflowAction::GitAutoCommit { push_after } => {
+                let prompt = build_auto_commit_prompt(push_after);
+                let lbl = if push_after {
+                    "AI 自动分步提交并推送".to_string()
+                } else {
+                    "AI 自动分步提交".to_string()
+                };
+                (
+                    AiTaskKind::GitAutoCommit,
+                    lbl,
+                    "git".to_string(),
+                    prompt,
+                )
+            }
+        };
+
+        self.launch_ai_workflow_task(project_path, profile, kind, label, target_id, prompt, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn launch_ai_workflow_task(
+        &mut self,
+        project_path: String,
+        profile: AiProfile,
+        kind: AiTaskKind,
+        label: String,
+        target_id: String,
+        prompt: String,
+        cx: &mut Context<Self>,
+    ) {
+        let record = AiTaskRecord::new_running(
+            project_path.clone(),
+            kind,
+            label.clone(),
+            target_id,
+            prompt.clone(),
+        );
+        let task_id = record.id.clone();
+        self.ai_tasks.push(record);
+        self.ai_selected_task_id = Some(task_id.clone());
+        self.ai_log_drawer_open = true;
+        self.status_notice = format!("AI 任务运行中：{label}");
+
+        let cancel = new_cancel_token();
+        self.ai_active_cancel = Some((task_id.clone(), Arc::clone(&cancel)));
+        let _ = save_task_history(self.store.data_dir(), &self.ai_tasks);
+        cx.notify();
+
+        let (tx, rx) = std::sync::mpsc::channel::<AiStreamEvent>();
+        let data_dir = self.store.data_dir().to_path_buf();
+        let req = AiRunRequest {
+            timeout_secs: profile.timeout_secs.max(120),
+            profile,
+            api_key: None,
+            working_dir: PathBuf::from(&project_path),
+            system_prompt: None,
+            user_prompt: prompt,
+        };
+
+        let _ = std::thread::Builder::new()
+            .name(format!("projects-mgr-ai-{task_id}"))
+            .spawn(move || {
+                let _ = run_ai_request_streaming(req, cancel, Some(&data_dir), |ev| {
+                    let _ = tx.send(ev);
+                });
+            });
+
+        let finish_project = project_path;
+        let finish_label = label;
+        let task_id_poll = task_id;
+
+        cx.spawn(async move |this, cx| {
+            let mut finished = false;
+            while !finished {
+                let mut batch = Vec::new();
+                while let Ok(ev) = rx.try_recv() {
+                    batch.push(ev);
+                }
+                if !batch.is_empty() {
+                    let _ = this.update(cx, |this, cx| {
+                        let mut need_refresh = false;
+                        for ev in batch {
+                            match ev {
+                                AiStreamEvent::Started => {
+                                    if let Some(rec) =
+                                        this.ai_tasks.iter_mut().find(|r| r.id == task_id_poll)
+                                    {
+                                        rec.output_log.push_str("[已启动本地 CLI 流式任务]\n");
+                                    }
+                                }
+                                AiStreamEvent::Stage(stage) => {
+                                    if let Some(rec) =
+                                        this.ai_tasks.iter_mut().find(|r| r.id == task_id_poll)
+                                    {
+                                        rec.output_log.push_str(&format!("[阶段] {stage}\n"));
+                                    }
+                                    this.status_notice = format!("{finish_label} · {stage}");
+                                }
+                                AiStreamEvent::Chunk(chunk) => {
+                                    if let Some(rec) =
+                                        this.ai_tasks.iter_mut().find(|r| r.id == task_id_poll)
+                                    {
+                                        rec.output_log.push_str(&chunk);
+                                    }
+                                }
+                                AiStreamEvent::Finished { elapsed_ms, .. } => {
+                                    if let Some(rec) =
+                                        this.ai_tasks.iter_mut().find(|r| r.id == task_id_poll)
+                                    {
+                                        rec.status = AiTaskStatus::Succeeded;
+                                        rec.exit_code = Some(0);
+                                        rec.finished_at =
+                                            Some(chrono::Local::now().format("%H:%M:%S").to_string());
+                                        rec.output_log.push_str(&format!(
+                                            "\n[完成] 耗时 {:.1} 秒\n",
+                                            elapsed_ms as f64 / 1000.0
+                                        ));
+                                    }
+                                    this.ai_active_cancel = None;
+                                    this.status_notice = format!("已完成：{finish_label}");
+                                    this.push_toast(
+                                        ToastKind::Success,
+                                        format!("AI 任务已完成：{finish_label}"),
+                                        None,
+                                        None,
+                                        cx,
+                                    );
+                                    need_refresh = true;
+                                    finished = true;
+                                }
+                                AiStreamEvent::Failed(err) => {
+                                    if let Some(rec) =
+                                        this.ai_tasks.iter_mut().find(|r| r.id == task_id_poll)
+                                    {
+                                        rec.status = AiTaskStatus::Failed;
+                                        rec.error_summary = Some(err.clone());
+                                        rec.finished_at =
+                                            Some(chrono::Local::now().format("%H:%M:%S").to_string());
+                                        rec.output_log.push_str(&format!("\n[失败] {err}\n"));
+                                    }
+                                    this.ai_active_cancel = None;
+                                    this.status_notice = format!("任务失败：{finish_label}");
+                                    this.push_toast(
+                                        ToastKind::Warning,
+                                        format!("AI 任务失败：{err}"),
+                                        None,
+                                        None,
+                                        cx,
+                                    );
+                                    need_refresh = true;
+                                    finished = true;
+                                }
+                                AiStreamEvent::Cancelled => {
+                                    if let Some(rec) =
+                                        this.ai_tasks.iter_mut().find(|r| r.id == task_id_poll)
+                                    {
+                                        rec.status = AiTaskStatus::Cancelled;
+                                        rec.finished_at =
+                                            Some(chrono::Local::now().format("%H:%M:%S").to_string());
+                                        rec.output_log.push_str("\n[已由用户中止]\n");
+                                    }
+                                    this.ai_active_cancel = None;
+                                    this.status_notice = format!("已中止：{finish_label}");
+                                    this.push_toast(
+                                        ToastKind::Info,
+                                        format!("已中止 AI 任务：{finish_label}"),
+                                        None,
+                                        None,
+                                        cx,
+                                    );
+                                    need_refresh = true;
+                                    finished = true;
+                                }
+                            }
+                        }
+                        if need_refresh {
+                            let _ = save_task_history(this.store.data_dir(), &this.ai_tasks);
+                            this.refresh_single_project(&finish_project, cx);
+                            if this
+                                .selected_project
+                                .as_deref()
+                                .is_some_and(|p| path_compare_key(p) == path_compare_key(&finish_project))
+                            {
+                                this.refresh_steps_workspace(true, cx);
+                                this.refresh_git_workspace(cx);
+                            }
+                        }
+                        cx.notify();
+                    });
+                }
+                if !finished {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(35))
+                        .await;
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn ai_cancel_running_task(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, token)) = self.ai_active_cancel.as_ref() {
+            token.store(true, Ordering::SeqCst);
+            self.status_notice = "正在中止 AI 任务并清理子进程树...".to_string();
+            cx.notify();
+        }
+    }
+
+    pub fn ai_rerun_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        let Some(rec) = self.ai_tasks.iter().find(|r| r.id == task_id).cloned() else {
+            return;
+        };
+        if self.ai_active_cancel.is_some() {
+            self.push_toast(
+                ToastKind::Warning,
+                "当前已有任务在运行，请先中止后再重跑",
+                None,
+                None,
+                cx,
+            );
+            return;
+        }
+        let Some(profile) = self.ai_config.config().default_cli_profile().cloned() else {
+            self.open_settings_modal(SettingsTab::AiProviders, cx);
+            return;
+        };
+        self.launch_ai_workflow_task(
+            rec.project_path,
+            profile,
+            rec.kind,
+            rec.label,
+            rec.target_id,
+            rec.prompt,
             cx,
         );
+    }
+
+    pub fn ai_toggle_log_drawer(&mut self, cx: &mut Context<Self>) {
+        self.ai_log_drawer_open = !self.ai_log_drawer_open;
+        cx.notify();
+    }
+
+    pub fn ai_select_task(&mut self, task_id: String, cx: &mut Context<Self>) {
+        self.ai_selected_task_id = Some(task_id);
+        cx.notify();
+    }
+
+    pub fn active_project_tasks(&self) -> Vec<&AiTaskRecord> {
+        let Some(proj) = self.selected_project.as_deref() else {
+            return Vec::new();
+        };
+        let key = path_compare_key(proj);
+        self.ai_tasks
+            .iter()
+            .rev()
+            .filter(|r| path_compare_key(&r.project_path) == key)
+            .collect()
+    }
+
+    pub fn running_task_for_project(&self, project_path: &str) -> Option<&AiTaskRecord> {
+        let key = path_compare_key(project_path);
+        self.ai_tasks
+            .iter()
+            .rev()
+            .find(|r| r.status == AiTaskStatus::Running && path_compare_key(&r.project_path) == key)
     }
 
     // ==================== 步骤 4 开发步骤专题方法 ====================

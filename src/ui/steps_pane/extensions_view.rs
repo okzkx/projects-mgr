@@ -4,6 +4,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, r
 
 use crate::steps::ExtensionEntry;
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::skills_center::PendingAiWorkflowAction;
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
 
 pub fn render_extensions_view(
@@ -324,7 +325,15 @@ fn render_extension_card(
                 .items_center()
                 .justify_between()
                 .gap(px(8.0))
-                .child(
+                .child({
+                    let ext_id = format!("#{}", entry.id);
+                    let ext_title = entry.title.clone();
+                    let ext_summary = entry
+                        .bullets
+                        .iter()
+                        .map(|(k, v)| format!("{k}：{v}"))
+                        .collect::<Vec<_>>()
+                        .join("；");
                     div()
                         .flex()
                         .flex_wrap()
@@ -337,8 +346,34 @@ fn render_extension_card(
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(t.text_primary))
                                 .child(SharedString::from(entry.title.clone())),
-                        ),
-                )
+                        )
+                        .child(
+                            div()
+                                .id(("ext-ai-design", entry.id as usize))
+                                .cursor_pointer()
+                                .px(px(7.0))
+                                .py(px(2.0))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(rgb(t.bg_card))
+                                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                .border_1()
+                                .border_color(rgb(t.border_strong))
+                                .text_size(px(11.0))
+                                .text_color(rgb(t.accent_primary))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.ensure_skill_or_prompt(
+                                        "step-design",
+                                        PendingAiWorkflowAction::StepDesign {
+                                            ext_id: ext_id.clone(),
+                                            title: ext_title.clone(),
+                                            summary: ext_summary.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }))
+                                .child("转正立案 /step-design"),
+                        )
+                })
                 .when(!entry.status.is_empty(), |el| {
                     el.child(badge_pill(entry.status.clone(), t.accent_amber))
                 }),
