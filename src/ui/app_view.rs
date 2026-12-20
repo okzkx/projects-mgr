@@ -43,6 +43,10 @@ use crate::storage::{
     preview_legacy_plugins, scan_parent_directory,
 };
 use crate::ui::add_project_modal::{AddModalTab, render_add_project_modal};
+use crate::ui::command_palette::{
+    PaletteAction, PaletteEntry, PaletteMode, build_command_palette_entries,
+    build_cross_topic_entries, render_command_palette_overlay,
+};
 use crate::ui::components::{
     ConfirmAction, ConfirmDialogState, TextInput, TextInputEvent, ToastAction, ToastItem,
     ToastKind, clamp_sidebar_width, render_confirm_dialog, render_toast_stack,
@@ -76,6 +80,8 @@ actions!(
         SearchInProject,
         NavBack,
         NavForward,
+        OpenCommandPalette,
+        OpenCrossTopicSearch,
         QuitApp,
     ]
 );
@@ -92,6 +98,8 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("ctrl-s", SaveActiveFile, None),
         KeyBinding::new("ctrl-p", QuickOpenFile, None),
         KeyBinding::new("ctrl-shift-f", SearchInProject, None),
+        KeyBinding::new("ctrl-shift-p", OpenCommandPalette, None),
+        KeyBinding::new("ctrl-k", OpenCrossTopicSearch, None),
         KeyBinding::new("alt-left", NavBack, None),
         KeyBinding::new("alt-right", NavForward, None),
         KeyBinding::new("ctrl-q", QuitApp, None),
@@ -141,6 +149,7 @@ pub struct ProjectsMgrApp {
     pub git_stash_message_input: Entity<TextInput>,
     pub git_merge_title_input: Entity<TextInput>,
     pub steps_fixes_search_input: Entity<TextInput>,
+    pub palette_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -154,6 +163,10 @@ pub struct ProjectsMgrApp {
     pub split_right_width: f32,
     pub is_resizing_split: bool,
     pub overview_mode: bool,
+    pub palette_open: bool,
+    pub palette_mode: PaletteMode,
+    pub palette_query: String,
+    pub palette_selected: usize,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -303,6 +316,27 @@ impl ProjectsMgrApp {
             TextInput::new("按编号/分类/现象/落点筛选...", theme, cx)
                 .with_height(26.0)
         });
+        let palette_input = cx.new(|cx| {
+            TextInput::new("输入命令、项目名、步骤分段、文件名或提交关键词...", theme, cx)
+                .with_height(30.0)
+        });
+
+        cx.subscribe(&palette_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.palette_query = text.clone();
+                    this.palette_selected = 0;
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.confirm_palette_selection_no_window(cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_command_palette(cx);
+                }
+            }
+        })
+        .detach();
 
         cx.subscribe(&steps_fixes_search_input, |this, _, event: &TextInputEvent, cx| {
             match event {
@@ -622,6 +656,7 @@ impl ProjectsMgrApp {
             git_stash_message_input,
             git_merge_title_input,
             steps_fixes_search_input,
+            palette_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             steps_state: StepsWorkspaceState::default(),
@@ -630,6 +665,10 @@ impl ProjectsMgrApp {
             split_right_width: 480.0,
             is_resizing_split: false,
             overview_mode: initial_overview,
+            palette_open: false,
+            palette_mode: PaletteMode::Commands,
+            palette_query: String::new(),
+            palette_selected: 0,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -1770,6 +1809,111 @@ impl ProjectsMgrApp {
     pub fn navigate_forward(&mut self, cx: &mut Context<Self>) {
         if let Some(target) = self.nav_history.forward() {
             self.apply_navigation_target(target, cx);
+        }
+    }
+
+    pub fn open_command_palette(
+        &mut self,
+        mode: PaletteMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.palette_open = true;
+        self.palette_mode = mode;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        self.palette_input.update(cx, |input, cx| {
+            input.clear(cx);
+        });
+        let focus = self.palette_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        if mode == PaletteMode::CrossTopicSearch && self.files_state.file_index.is_none() {
+            self.ensure_file_index_loaded(cx);
+        }
+        cx.notify();
+    }
+
+    pub fn close_command_palette(&mut self, cx: &mut Context<Self>) {
+        self.palette_open = false;
+        self.palette_query.clear();
+        self.palette_selected = 0;
+        cx.notify();
+    }
+
+    pub fn move_palette_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let len = self.current_palette_entries().len();
+        if len == 0 {
+            self.palette_selected = 0;
+            return;
+        }
+        let next = (self.palette_selected as isize + delta).rem_euclid(len as isize) as usize;
+        self.palette_selected = next;
+        cx.notify();
+    }
+
+    pub fn current_palette_entries(&self) -> Vec<PaletteEntry> {
+        match self.palette_mode {
+            PaletteMode::Commands => build_command_palette_entries(
+                &self.palette_query,
+                self.store.projects(),
+                self.selected_project.as_deref(),
+            ),
+            PaletteMode::CrossTopicSearch => build_cross_topic_entries(
+                &self.palette_query,
+                self.store.projects(),
+                self.selected_project.as_deref(),
+                &self.steps_state.data,
+                self.files_state.file_index.as_deref(),
+                &self.git_state.history_rows,
+            ),
+        }
+    }
+
+    pub fn execute_palette_action(
+        &mut self,
+        action: PaletteAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_command_palette(cx);
+        match action {
+            PaletteAction::Navigate(target) => self.navigate_to(target, cx),
+            PaletteAction::ToggleSidebar => self.toggle_sidebar(cx),
+            PaletteAction::ToggleSplitFiles => self.toggle_split_files(cx),
+            PaletteAction::RefreshAll => self.refresh_all_projects(true, cx),
+            PaletteAction::FetchAll => self.fetch_all_projects(cx),
+            PaletteAction::OpenAddProject => self.open_add_project_action(cx),
+            PaletteAction::OpenQuickOpen => self.open_quick_open(window, cx),
+            PaletteAction::OpenContentSearch => self.open_content_search_panel(window, cx),
+        }
+    }
+
+    fn confirm_palette_selection_no_window(&mut self, cx: &mut Context<Self>) {
+        let entries = self.current_palette_entries();
+        if entries.is_empty() {
+            return;
+        }
+        let idx = self.palette_selected.min(entries.len() - 1);
+        let action = entries[idx].action.clone();
+        self.close_command_palette(cx);
+        match action {
+            PaletteAction::Navigate(target) => self.navigate_to(target, cx),
+            PaletteAction::ToggleSidebar => self.toggle_sidebar(cx),
+            PaletteAction::ToggleSplitFiles => self.toggle_split_files(cx),
+            PaletteAction::RefreshAll => self.refresh_all_projects(true, cx),
+            PaletteAction::FetchAll => self.fetch_all_projects(cx),
+            PaletteAction::OpenAddProject => self.open_add_project_action(cx),
+            PaletteAction::OpenQuickOpen => {
+                self.select_topic(ActiveTopic::Files, cx);
+                self.files_state.quick_open_visible = true;
+                self.ensure_file_index_loaded(cx);
+                cx.notify();
+            }
+            PaletteAction::OpenContentSearch => {
+                self.select_topic(ActiveTopic::Files, cx);
+                self.files_state.left_panel_mode = FilesLeftPanelMode::Search;
+                cx.notify();
+            }
         }
     }
 
@@ -4020,6 +4164,24 @@ impl ProjectsMgrApp {
         self.navigate_forward(cx);
     }
 
+    fn on_open_command_palette(
+        &mut self,
+        _: &OpenCommandPalette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_command_palette(PaletteMode::Commands, window, cx);
+    }
+
+    fn on_open_cross_topic_search(
+        &mut self,
+        _: &OpenCrossTopicSearch,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_command_palette(PaletteMode::CrossTopicSearch, window, cx);
+    }
+
     fn on_quit(&mut self, _: &QuitApp, _: &mut Window, cx: &mut Context<Self>) {
         cx.quit();
     }
@@ -4115,6 +4277,11 @@ impl Render for ProjectsMgrApp {
         } else {
             None
         };
+        let command_palette_overlay = if self.palette_open {
+            Some(render_command_palette_overlay(self, cx))
+        } else {
+            None
+        };
         let toast_layer = render_toast_stack(
             &self.toasts,
             t,
@@ -4146,6 +4313,8 @@ impl Render for ProjectsMgrApp {
             .on_action(cx.listener(Self::on_search_in_project))
             .on_action(cx.listener(Self::on_nav_back))
             .on_action(cx.listener(Self::on_nav_forward))
+            .on_action(cx.listener(Self::on_open_command_palette))
+            .on_action(cx.listener(Self::on_open_cross_topic_search))
             .on_action(cx.listener(Self::on_quit))
             .child(topbar)
             .child(
@@ -4164,6 +4333,7 @@ impl Render for ProjectsMgrApp {
             .when_some(file_ctx_menu, |el, m| el.child(m))
             .when_some(file_entry_dialog, |el, d| el.child(d))
             .when_some(quick_open_overlay, |el, qo| el.child(qo))
+            .when_some(command_palette_overlay, |el, cp| el.child(cp))
             .when_some(merge_chain_overlay, |el, mc| el.child(mc))
             .when_some(confirm, |el, c| el.child(c))
             .when_some(toast_layer, |el, tl| el.child(tl))
