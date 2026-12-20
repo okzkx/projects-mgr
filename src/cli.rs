@@ -1,8 +1,8 @@
-//! 命令行参数解析（1.1.1 占位实现，1.3.2 扩展目录直达与专题定位参数）。
+//! 命令行参数解析：支持传入本地目录直接定位打开、指定初始专题与隔离状态目录。
 
 use std::path::PathBuf;
 
-use crate::model::ActiveTopic;
+use crate::model::{ActiveTopic, normalize_project_path};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CliOptions {
@@ -23,25 +23,36 @@ impl CliOptions {
         let mut opts = Self::default();
         let mut idx = 1;
         while idx < items.len() {
-            match items[idx].as_str() {
-                "--version" | "-V" => opts.show_version = true,
-                "--self-check" => opts.self_check = true,
-                "--topic" => {
-                    if let Some(val) = items.get(idx + 1) {
-                        opts.initial_topic = ActiveTopic::from_cli_arg(val);
-                        idx += 1;
+            let arg = items[idx].as_str();
+            if arg == "--version" || arg == "-V" {
+                opts.show_version = true;
+            } else if arg == "--self-check" {
+                opts.self_check = true;
+            } else if arg == "--topic" {
+                if let Some(val) = items.get(idx + 1) {
+                    opts.initial_topic = ActiveTopic::from_cli_arg(val);
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--topic=") {
+                opts.initial_topic = ActiveTopic::from_cli_arg(val);
+            } else if arg == "--state-dir" {
+                if let Some(val) = items.get(idx + 1) {
+                    let norm = normalize_project_path(val);
+                    if !norm.is_empty() {
+                        opts.state_dir = Some(PathBuf::from(norm));
                     }
+                    idx += 1;
                 }
-                "--state-dir" => {
-                    if let Some(val) = items.get(idx + 1) {
-                        opts.state_dir = Some(PathBuf::from(val));
-                        idx += 1;
-                    }
+            } else if let Some(val) = arg.strip_prefix("--state-dir=") {
+                let norm = normalize_project_path(val);
+                if !norm.is_empty() {
+                    opts.state_dir = Some(PathBuf::from(norm));
                 }
-                other if !other.starts_with('-') && opts.target_dir.is_none() => {
-                    opts.target_dir = Some(PathBuf::from(other));
+            } else if !arg.starts_with('-') && opts.target_dir.is_none() {
+                let norm = normalize_project_path(arg);
+                if !norm.is_empty() {
+                    opts.target_dir = Some(PathBuf::from(norm));
                 }
-                _ => {}
             }
             idx += 1;
         }
@@ -58,5 +69,29 @@ mod tests {
         let opts = CliOptions::parse_from(["projects-mgr", "--self-check", "--version"]);
         assert!(opts.self_check);
         assert!(opts.show_version);
+    }
+
+    #[test]
+    fn parses_target_dir_with_spaces_topic_and_state_dir() {
+        let opts = CliOptions::parse_from([
+            "projects-mgr",
+            r#"D:\My Projects\demo repo\"#,
+            "--topic",
+            "git",
+            "--state-dir=C:/Temp/pm_state/",
+            "--unknown-flag",
+        ]);
+        assert_eq!(
+            opts.target_dir,
+            Some(PathBuf::from(r"D:\My Projects\demo repo"))
+        );
+        assert_eq!(opts.initial_topic, Some(ActiveTopic::Git));
+        assert_eq!(opts.state_dir, Some(PathBuf::from(r"C:\Temp\pm_state")));
+    }
+
+    #[test]
+    fn ignores_invalid_topic_gracefully() {
+        let opts = CliOptions::parse_from(["projects-mgr", "--topic=nonexistent"]);
+        assert_eq!(opts.initial_topic, None);
     }
 }

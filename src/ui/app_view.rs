@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Window, actions, div, prelude::*, rgb,
+    MouseUpEvent, Window, WindowBounds, actions, div, prelude::*, rgb,
 };
 
 use crate::logging;
@@ -17,8 +17,8 @@ use crate::model::{
 };
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
 use crate::storage::{
-    LegacyImportPreview, ProjectStore, import_from_legacy_plugins, preview_legacy_plugins,
-    scan_parent_directory,
+    LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
+    preview_legacy_plugins, scan_parent_directory,
 };
 use crate::ui::add_project_modal::{AddModalTab, render_add_project_modal};
 use crate::ui::components::{
@@ -28,7 +28,7 @@ use crate::ui::components::{
 };
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
-use crate::ui::theme::{ThemePalette, metrics};
+use crate::ui::theme::ThemePalette;
 use crate::ui::topbar::render_topbar;
 use crate::ui::workspace_placeholder::render_workspace_area;
 
@@ -61,6 +61,9 @@ pub struct ProjectsMgrApp {
     pub focus_handle: FocusHandle,
     pub theme: ThemePalette,
     pub store: ProjectStore,
+    pub ui_state_store: UiStateStore,
+    pub layout_state: UiLayoutState,
+    layout_save_scheduled: bool,
     pub monitor: Arc<MonitorEngine>,
     pub watcher: Option<ProjectWatcher>,
     pub summaries: HashMap<String, ProjectSummary>,
@@ -104,6 +107,7 @@ impl ProjectsMgrApp {
         state_dir: Option<PathBuf>,
         initial_target_dir: Option<PathBuf>,
         initial_topic: Option<ActiveTopic>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut store = match state_dir {
@@ -116,7 +120,15 @@ impl ProjectsMgrApp {
                 .expect("无法初始化回退清册目录")
         });
 
-        let mut selected_project = store.last_project().map(ToOwned::to_owned);
+        let ui_state_store = UiStateStore::in_data_dir(store.data_dir());
+        let mut layout_state = ui_state_store.load();
+
+        let mut selected_project = layout_state
+            .last_selected_project
+            .clone()
+            .filter(|p| store.find_by_path(p).is_some())
+            .or_else(|| store.last_project().map(ToOwned::to_owned));
+
         if let Some(target) = initial_target_dir
             && target.is_dir()
             && let Ok((entry, _)) = store.add_project(&target.to_string_lossy())
@@ -127,6 +139,13 @@ impl ProjectsMgrApp {
         if selected_project.is_none() {
             selected_project = store.projects().first().map(|p| p.path.clone());
         }
+
+        let active_topic = initial_topic.unwrap_or(layout_state.active_topic);
+        layout_state.active_topic = active_topic;
+        layout_state.last_selected_project = selected_project.clone();
+        let sidebar_collapsed = layout_state.sidebar_collapsed;
+        let sidebar_width = clamp_sidebar_width(layout_state.sidebar_width);
+        let _ = ui_state_store.save(&layout_state);
 
         let theme = ThemePalette::default();
         let search_input = cx.new(|cx| {
@@ -213,14 +232,17 @@ impl ProjectsMgrApp {
             focus_handle: cx.focus_handle(),
             theme,
             store,
+            ui_state_store,
+            layout_state,
+            layout_save_scheduled: false,
             monitor: Arc::new(MonitorEngine::new()),
             watcher,
             summaries: HashMap::new(),
             parent_hints,
             selected_project,
-            active_topic: initial_topic.unwrap_or_default(),
-            sidebar_collapsed: false,
-            sidebar_width: metrics::DEFAULT_SIDEBAR_WIDTH,
+            active_topic,
+            sidebar_collapsed,
+            sidebar_width,
             is_resizing_sidebar: false,
             sidebar_query: String::new(),
             sidebar_filter: SidebarFilter::All,
@@ -249,10 +271,78 @@ impl ProjectsMgrApp {
             app.spawn_watch_listener(rx, cx);
         }
 
+        // 关闭窗口前确保最后一次窗口尺寸与位置立即落盘
+        let app_entity = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            if let Some(entity) = app_entity.upgrade() {
+                entity.update(cx, |this, _cx| {
+                    this.capture_window_bounds(window);
+                    this.persist_layout_now();
+                });
+            }
+            true
+        });
+
         if !app.store.projects().is_empty() {
             app.refresh_all_projects(true, cx);
         }
         app
+    }
+
+    /// 采集当前窗口位置与尺寸到内存布局结构，若有变化则返回 true
+    pub fn capture_window_bounds(&mut self, window: &Window) -> bool {
+        let (bounds, maximized) = match window.window_bounds() {
+            WindowBounds::Windowed(b) => (b, false),
+            WindowBounds::Maximized(b) => (b, true),
+            WindowBounds::Fullscreen(b) => (b, true),
+        };
+        let x: f32 = bounds.origin.x.into();
+        let y: f32 = bounds.origin.y.into();
+        let w: f32 = bounds.size.width.into();
+        let h: f32 = bounds.size.height.into();
+        if w < 200.0 || h < 200.0 {
+            return false;
+        }
+        let changed = self.layout_state.window_x.map(|v| (v - x).abs() >= 1.0).unwrap_or(true)
+            || self.layout_state.window_y.map(|v| (v - y).abs() >= 1.0).unwrap_or(true)
+            || (self.layout_state.window_width - w).abs() >= 1.0
+            || (self.layout_state.window_height - h).abs() >= 1.0
+            || self.layout_state.maximized != maximized;
+        if changed {
+            self.layout_state.window_x = Some(x);
+            self.layout_state.window_y = Some(y);
+            self.layout_state.window_width = w;
+            self.layout_state.window_height = h;
+            self.layout_state.maximized = maximized;
+        }
+        changed
+    }
+
+    pub fn persist_layout_now(&mut self) {
+        self.layout_state.sidebar_collapsed = self.sidebar_collapsed;
+        self.layout_state.sidebar_width = self.sidebar_width;
+        self.layout_state.last_selected_project = self.selected_project.clone();
+        self.layout_state.active_topic = self.active_topic;
+        if let Err(err) = self.ui_state_store.save(&self.layout_state) {
+            logging::warn("ui_state", format!("保存窗口布局状态失败: {err}"));
+        }
+    }
+
+    fn schedule_layout_save(&mut self, cx: &mut Context<Self>) {
+        if self.layout_save_scheduled {
+            return;
+        }
+        self.layout_save_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            let _ = this.update(cx, |this, _cx| {
+                this.layout_save_scheduled = false;
+                this.persist_layout_now();
+            });
+        })
+        .detach();
     }
 
     pub fn push_toast(
@@ -371,6 +461,7 @@ impl ProjectsMgrApp {
         if let Some(entry) = self.store.find_by_path(path).cloned() {
             let _ = self.store.touch_last_opened(&entry.path);
             self.selected_project = Some(entry.path);
+            self.persist_layout_now();
             cx.notify();
         }
     }
@@ -378,12 +469,14 @@ impl ProjectsMgrApp {
     pub fn select_topic(&mut self, topic: ActiveTopic, cx: &mut Context<Self>) {
         if self.active_topic != topic {
             self.active_topic = topic;
+            self.persist_layout_now();
             cx.notify();
         }
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.persist_layout_now();
         cx.notify();
     }
 
@@ -416,6 +509,7 @@ impl ProjectsMgrApp {
     ) {
         if self.is_resizing_sidebar {
             self.is_resizing_sidebar = false;
+            self.persist_layout_now();
             cx.notify();
         }
     }
@@ -907,7 +1001,10 @@ impl Focusable for ProjectsMgrApp {
 }
 
 impl Render for ProjectsMgrApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.capture_window_bounds(window) {
+            self.schedule_layout_save(cx);
+        }
         let t = self.theme;
         let active_entry = self.active_project_entry().cloned();
         let active_summary = self.active_project_summary().cloned();

@@ -4,6 +4,7 @@ pub mod atomic;
 pub mod importer;
 pub mod registry;
 pub mod scanner;
+pub mod ui_state;
 
 pub use importer::{
     LegacyImportPreview, LegacyImportReport, default_legacy_state_paths,
@@ -12,6 +13,10 @@ pub use importer::{
 };
 pub use registry::ProjectStore;
 pub use scanner::{has_strict_steps_directory, is_git_directory, scan_parent_directory};
+pub use ui_state::{
+    DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, DisplayRect, UiLayoutState, UiStateStore,
+    WindowRect, sanitize_window_bounds,
+};
 
 use std::path::{Path, PathBuf};
 
