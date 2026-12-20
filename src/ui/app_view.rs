@@ -2928,7 +2928,7 @@ impl ProjectsMgrApp {
         cx.notify();
 
         let (tx, rx) = std::sync::mpsc::channel::<AiStreamEvent>();
-        let data_dir = self.store.data_dir().to_path_buf();
+        let data_dir = self.store.data_dir().join("ai_logs");
         let req = AiRunRequest {
             timeout_secs: profile.timeout_secs.max(120),
             profile,
@@ -3214,7 +3214,7 @@ impl ProjectsMgrApp {
         cx.notify();
 
         let (tx, rx) = std::sync::mpsc::channel::<AiStreamEvent>();
-        let data_dir = self.store.data_dir().to_path_buf();
+        let data_dir = self.store.data_dir().join("ai_logs");
         let cancel = new_cancel_token();
 
         let _ = std::thread::Builder::new()
@@ -3394,7 +3394,7 @@ impl ProjectsMgrApp {
         cx.notify();
 
         let (tx, rx) = std::sync::mpsc::channel::<AiStreamEvent>();
-        let data_dir = self.store.data_dir().to_path_buf();
+        let data_dir = self.store.data_dir().join("ai_logs");
         let cancel = new_cancel_token();
         let (sys, usr) = build_diff_explain_prompt(&file_path, &diff_text);
 
