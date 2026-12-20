@@ -5,6 +5,7 @@ pub mod config;
 pub mod probe;
 pub mod runner;
 pub mod secrets;
+pub mod workflows;
 
 pub use cli_probe::{DetectedCli, detect_local_clis};
 pub use config::{
@@ -17,3 +18,10 @@ pub use runner::{
     load_recent_run_logs, new_cancel_token, run_ai_request_streaming,
 };
 pub use secrets::{SecretStore, redact_secret, scrub_secret_from_text};
+pub use workflows::{
+    AiTaskKind, AiTaskRecord, AiTaskStatus, StepInitClues, build_auto_commit_prompt,
+    build_commit_message_prompt, build_diff_explain_prompt, build_step_design_prompt,
+    build_step_finish_prompt, build_step_init_prompt, build_step_work_prompt,
+    collect_step_init_clues, load_task_history, parse_generated_commit_message, save_task_history,
+    truncate_utf8_chars,
+};

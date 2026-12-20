@@ -6,6 +6,7 @@ use crate::git::StepBranchLink;
 use crate::navigation::NavigationTarget;
 use crate::steps::{SegmentNode, StepDocKind, StepNode, StepStatus};
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::skills_center::PendingAiWorkflowAction;
 use crate::ui::steps_pane::state::StepsFilterMode;
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics, micro_bar};
 
@@ -374,11 +375,66 @@ fn render_step_detail_column(
                                 ))
                             }),
                     )
-                    .child(
+                    .child({
+                        let step_id_str = step.id.to_string();
+                        let step_title_work = step.title.clone();
+                        let step_id_fin = step.id.to_string();
+                        let step_title_fin = step.title.clone();
+                        let not_done = step.status != StepStatus::Completed;
                         div()
                             .flex()
                             .items_center()
                             .gap(px(6.0))
+                            .when(not_done, |el| {
+                                el.child(
+                                    div()
+                                        .id(("step-ai-work", step.id as usize))
+                                        .cursor_pointer()
+                                        .px(px(8.0))
+                                        .py(px(3.0))
+                                        .rounded(px(metrics::RADIUS_SM))
+                                        .bg(rgb(t.accent_primary))
+                                        .text_size(px(11.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(t.text_on_accent))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.ensure_skill_or_prompt(
+                                                "step-work",
+                                                PendingAiWorkflowAction::StepWork {
+                                                    target_id: step_id_str.clone(),
+                                                    title: step_title_work.clone(),
+                                                },
+                                                cx,
+                                            );
+                                        }))
+                                        .child("整步 /step-work"),
+                                )
+                                .child(
+                                    div()
+                                        .id(("step-ai-finish", step.id as usize))
+                                        .cursor_pointer()
+                                        .px(px(8.0))
+                                        .py(px(3.0))
+                                        .rounded(px(metrics::RADIUS_SM))
+                                        .bg(rgb(t.bg_card))
+                                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                        .border_1()
+                                        .border_color(rgb(t.border_strong))
+                                        .text_size(px(11.0))
+                                        .text_color(rgb(t.text_primary))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.ensure_skill_or_prompt(
+                                                "step-finish",
+                                                PendingAiWorkflowAction::StepFinish {
+                                                    target_id: step_id_fin.clone(),
+                                                    title: step_title_fin.clone(),
+                                                },
+                                                cx,
+                                            );
+                                        }))
+                                        .child("步骤收官"),
+                                )
+                            })
                             .when_some(readme_rel, |el, rel| {
                                 el.child(render_doc_action_btn(
                                     "step-open-readme",
@@ -398,8 +454,8 @@ fn render_step_detail_column(
                                     t,
                                     cx,
                                 ))
-                            }),
-                    ),
+                            })
+                    }),
             )
             .when(!step.summary.is_empty(), |el| {
                 el.child(
@@ -677,12 +733,68 @@ fn render_segment_card(
                         ))
                     }),
             )
-            .child(
+            .child({
+                let seg_not_done = seg.status != StepStatus::Completed;
+                let seg_id_w = seg.id.clone();
+                let seg_title_w = seg.title.clone();
+                let seg_id_f = seg.id.clone();
+                let seg_title_f = seg.title.clone();
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(6.0))
+                    .when(seg_not_done, |el| {
+                        el.child(
+                            div()
+                                .id(("seg-ai-work", idx))
+                                .cursor_pointer()
+                                .px(px(7.0))
+                                .py(px(2.5))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(rgb(t.accent_primary))
+                                .text_size(px(11.0))
+                                .text_color(rgb(t.text_on_accent))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.ensure_skill_or_prompt(
+                                        "step-work",
+                                        PendingAiWorkflowAction::StepWork {
+                                            target_id: seg_id_w.clone(),
+                                            title: seg_title_w.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }))
+                                .child("/step-work"),
+                        )
+                        .child(
+                            div()
+                                .id(("seg-ai-finish", idx))
+                                .cursor_pointer()
+                                .px(px(7.0))
+                                .py(px(2.5))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(rgb(t.bg_card))
+                                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                .border_1()
+                                .border_color(rgb(t.border_subtle))
+                                .text_size(px(11.0))
+                                .text_color(rgb(t.text_primary))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.ensure_skill_or_prompt(
+                                        "step-finish",
+                                        PendingAiWorkflowAction::StepFinish {
+                                            target_id: seg_id_f.clone(),
+                                            title: seg_title_f.clone(),
+                                        },
+                                        cx,
+                                    );
+                                }))
+                                .child("/step-finish"),
+                        )
+                    })
                     .when_some(readme_rel, |el, rel| {
                         el.child(render_doc_action_btn(
                             ("seg-open-readme", idx),
@@ -702,8 +814,8 @@ fn render_segment_card(
                             t,
                             cx,
                         ))
-                    }),
-            ),
+                    })
+            }),
     );
 
     if expanded {

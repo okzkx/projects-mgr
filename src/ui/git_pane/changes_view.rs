@@ -7,6 +7,7 @@ use crate::navigation::NavigationTarget;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::files_pane::parent_rel_of;
 use crate::ui::git_pane::diff_view::render_diff_viewer;
+use crate::ui::steps_pane::render_ai_task_log_drawer;
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
 
 pub fn render_changes_view(
@@ -228,36 +229,65 @@ pub fn render_changes_view(
                 )
                 .child(
                     div()
-                        .id("git-toggle-amend")
-                        .cursor_pointer()
-                        .px(px(6.0))
-                        .py(px(2.0))
-                        .rounded(px(metrics::RADIUS_SM))
-                        .bg(if gs.amend_mode {
-                            rgb(t.bg_card_active)
-                        } else {
-                            rgb(t.bg_card)
-                        })
-                        .border_1()
-                        .border_color(if gs.amend_mode {
-                            rgb(t.accent_primary)
-                        } else {
-                            rgb(t.border_subtle)
-                        })
-                        .text_size(px(10.0))
-                        .text_color(if gs.amend_mode {
-                            rgb(t.accent_primary)
-                        } else {
-                            rgb(t.text_secondary)
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.git_toggle_amend(cx);
-                        }))
-                        .child(if gs.amend_mode {
-                            "☑ Amend 修正上次"
-                        } else {
-                            "☐ Amend"
-                        }),
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .child(
+                            div()
+                                .id("git-ai-gen-commit-msg")
+                                .cursor_pointer()
+                                .px(px(7.0))
+                                .py(px(2.0))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(rgb(t.bg_card))
+                                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                .border_1()
+                                .border_color(rgb(t.accent_primary))
+                                .text_size(px(10.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(rgb(t.accent_primary))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.git_ai_generate_commit_message(cx);
+                                }))
+                                .child(if app.git_ai_generating_msg {
+                                    "生成中..."
+                                } else {
+                                    "AI 生成提交语"
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id("git-toggle-amend")
+                                .cursor_pointer()
+                                .px(px(6.0))
+                                .py(px(2.0))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(if gs.amend_mode {
+                                    rgb(t.bg_card_active)
+                                } else {
+                                    rgb(t.bg_card)
+                                })
+                                .border_1()
+                                .border_color(if gs.amend_mode {
+                                    rgb(t.accent_primary)
+                                } else {
+                                    rgb(t.border_subtle)
+                                })
+                                .text_size(px(10.0))
+                                .text_color(if gs.amend_mode {
+                                    rgb(t.accent_primary)
+                                } else {
+                                    rgb(t.text_secondary)
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.git_toggle_amend(cx);
+                                }))
+                                .child(if gs.amend_mode {
+                                    "☑ Amend 修正上次"
+                                } else {
+                                    "☐ Amend"
+                                }),
+                        ),
                 ),
         )
         .child(app.git_commit_subject_input.clone())
@@ -314,6 +344,97 @@ pub fn render_changes_view(
                 ),
         );
 
+    let git_ai_bar = div()
+        .w_full()
+        .flex_none()
+        .px(px(8.0))
+        .py(px(6.0))
+        .bg(rgb(t.bg_sidebar))
+        .border_b_1()
+        .border_color(rgb(t.border_subtle))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(5.0))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .id("git-ai-auto-commit-btn")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.accent_primary))
+                        .hover(|s| s.bg(color_alpha(t.accent_primary, 0xE6)))
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_on_accent))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git_trigger_ai_auto_commit(cx);
+                        }))
+                        .child("AI 自动分步提交"),
+                )
+                .child(
+                    div()
+                        .id("git-ai-auto-commit-push-toggle")
+                        .cursor_pointer()
+                        .px(px(6.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(if app.git_auto_commit_push {
+                            rgb(t.bg_card_active)
+                        } else {
+                            rgb(t.bg_panel)
+                        })
+                        .border_1()
+                        .border_color(if app.git_auto_commit_push {
+                            rgb(t.accent_amber)
+                        } else {
+                            rgb(t.border_subtle)
+                        })
+                        .text_size(px(10.5))
+                        .text_color(if app.git_auto_commit_push {
+                            rgb(t.accent_amber)
+                        } else {
+                            rgb(t.text_secondary)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git_toggle_auto_commit_push(cx);
+                        }))
+                        .child(if app.git_auto_commit_push {
+                            "提交并推送"
+                        } else {
+                            "仅本地提交"
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .id("git-ai-explain-diff-btn")
+                .cursor_pointer()
+                .px(px(7.0))
+                .py(px(3.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(rgb(t.bg_panel))
+                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                .border_1()
+                .border_color(rgb(t.border_subtle))
+                .text_size(px(10.5))
+                .text_color(rgb(t.text_primary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.git_ai_explain_current_diff(cx);
+                }))
+                .child(if !st.conflicted.is_empty() {
+                    "AI 排查冲突"
+                } else {
+                    "AI 解读变更"
+                }),
+        );
+
     let left_col = div()
         .w(px(340.0))
         .flex_none()
@@ -324,11 +445,12 @@ pub fn render_changes_view(
         .bg(rgb(t.bg_panel))
         .border_r_1()
         .border_color(rgb(t.border_subtle))
+        .child(git_ai_bar)
         .child(groups_scroll)
         .child(commit_box);
 
-    // 右侧可复用 Unified / Split 词级 Diff 阅读器
-    let right_col = render_diff_viewer(
+    // 右侧可复用 Unified / Split 词级 Diff 阅读器 + 可选 AI 变更解读横幅
+    let diff_viewer = render_diff_viewer(
         gs.working_diff.as_ref(),
         gs.loading_diff,
         gs.diff_mode,
@@ -341,14 +463,80 @@ pub fn render_changes_view(
         |this, path, line, cx| this.git_open_diff_source_file(path, line, cx),
     );
 
+    let explain_banner = app.git_ai_explain_text.as_ref().map(|text| {
+        div()
+            .w_full()
+            .flex_none()
+            .px(px(12.0))
+            .py(px(8.0))
+            .bg(color_alpha(t.accent_amber, 0x16))
+            .border_b_1()
+            .border_color(color_alpha(t.accent_amber, 0x55))
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(badge_pill(
+                        if app.git_ai_explain_running {
+                            "AI 正在解读变更..."
+                        } else {
+                            "AI 变更解读"
+                        },
+                        t.accent_amber,
+                    ))
+                    .child(
+                        div()
+                            .id("git-ai-explain-dismiss")
+                            .cursor_pointer()
+                            .text_size(px(11.0))
+                            .text_color(rgb(t.text_muted))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.git_dismiss_ai_explain(cx);
+                            }))
+                            .child("关闭 ×"),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(metrics::FONT_XS))
+                    .text_color(rgb(t.text_primary))
+                    .child(SharedString::from(text.clone())),
+            )
+    });
+
+    let right_col = div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .when_some(explain_banner, |el, b| el.child(b))
+        .child(diff_viewer);
+
     div()
         .flex_1()
         .min_w_0()
         .min_h_0()
         .size_full()
         .flex()
-        .child(left_col)
-        .child(right_col)
+        .flex_col()
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .child(left_col)
+                .child(right_col),
+        )
+        .when(app.ai_log_drawer_open, |el| {
+            el.child(render_ai_task_log_drawer(app, cx))
+        })
         .into_any_element()
 }
 
