@@ -61,6 +61,7 @@ fn main() {
     let target_dir_for_ui = opts.target_dir.clone();
     let topic_for_ui = opts.initial_topic;
     let open_file_for_ui = opts.open_file.clone();
+    let search_query_for_ui = opts.search_query.clone();
     let saved_layout = data_dir
         .as_deref()
         .map(|d| UiStateStore::in_data_dir(d).load())
@@ -118,6 +119,7 @@ fn main() {
                         target_dir_for_ui.clone(),
                         topic_for_ui,
                         open_file_for_ui.clone(),
+                        search_query_for_ui.clone(),
                         window,
                         cx,
                     )

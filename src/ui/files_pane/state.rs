@@ -2,14 +2,25 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui::{ScrollStrategy, UniformListScrollHandle};
 
 use crate::files::{
-    DirEntryNode, GitFileBadgeMap, InFileMatch, LoadedFile, find_all_in_lines, list_directory,
+    ContentSearchResult, DirEntryNode, FuzzyFileMatch, GitFileBadgeMap, InFileMatch, LoadedFile,
+    ProjectFileIndex, find_all_in_lines, list_directory,
 };
 use crate::model::{normalize_project_path, path_compare_key};
 use crate::ui::files_pane::tabs::OpenFileTab;
+
+/// 文件专题左侧栏模式（工程目录树 vs 全文搜索面板）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FilesLeftPanelMode {
+    #[default]
+    Tree,
+    Search,
+}
 
 /// 展平后的单个可见目录树行（供虚拟滚动列表等高渲染）
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +88,24 @@ pub struct FilesWorkspaceState {
     pub find_current_idx: usize,
     pub editing_line_idx: usize,
     pub show_md_toc: bool,
+
+    // 2.3 快速定位（Ctrl+P）与全工程内容检索（Ctrl+Shift+F）
+    pub left_panel_mode: FilesLeftPanelMode,
+    pub file_index: Option<Arc<ProjectFileIndex>>,
+    pub is_indexing_files: bool,
+    pub quick_open_visible: bool,
+    pub quick_open_query: String,
+    pub quick_open_results: Vec<FuzzyFileMatch>,
+    pub quick_open_selected_idx: usize,
+    pub content_search_query: String,
+    pub content_search_case_sensitive: bool,
+    pub content_search_use_regex: bool,
+    pub content_search_running: bool,
+    pub content_search_error: Option<String>,
+    pub content_search_result: ContentSearchResult,
+    pub content_search_collapsed_files: HashSet<String>,
+    pub content_search_cancel: Option<Arc<AtomicBool>>,
+    pub content_search_generation: u64,
 }
 
 impl Default for FilesWorkspaceState {
@@ -102,6 +131,22 @@ impl Default for FilesWorkspaceState {
             find_current_idx: 0,
             editing_line_idx: 0,
             show_md_toc: true,
+            left_panel_mode: FilesLeftPanelMode::Tree,
+            file_index: None,
+            is_indexing_files: false,
+            quick_open_visible: false,
+            quick_open_query: String::new(),
+            quick_open_results: Vec::new(),
+            quick_open_selected_idx: 0,
+            content_search_query: String::new(),
+            content_search_case_sensitive: false,
+            content_search_use_regex: false,
+            content_search_running: false,
+            content_search_error: None,
+            content_search_result: ContentSearchResult::default(),
+            content_search_collapsed_files: HashSet::new(),
+            content_search_cancel: None,
+            content_search_generation: 0,
         }
     }
 }
@@ -137,6 +182,20 @@ impl FilesWorkspaceState {
         self.find_matches.clear();
         self.find_current_idx = 0;
         self.editing_line_idx = 0;
+        if let Some(cancel) = self.content_search_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.file_index = None;
+        self.is_indexing_files = false;
+        self.quick_open_visible = false;
+        self.quick_open_query.clear();
+        self.quick_open_results.clear();
+        self.quick_open_selected_idx = 0;
+        self.content_search_running = false;
+        self.content_search_error = None;
+        self.content_search_result = ContentSearchResult::default();
+        self.content_search_collapsed_files.clear();
+        self.content_search_generation = self.content_search_generation.wrapping_add(1);
 
         if self.project_root.is_some() {
             self.load_dir_into_cache("");
@@ -283,7 +342,28 @@ impl FilesWorkspaceState {
 
         self.dir_cache = next_cache;
         self.expanded_dirs = surviving_expanded;
+        self.file_index = None;
         self.rebuild_flat_rows();
+    }
+
+    /// 按当前输入刷新 `Ctrl+P` 快速定位候选列表
+    pub fn recompute_quick_open(&mut self) {
+        self.quick_open_selected_idx = 0;
+        if let Some(index) = self.file_index.as_ref() {
+            self.quick_open_results = index.fuzzy_search(&self.quick_open_query, 40);
+        } else {
+            self.quick_open_results.clear();
+        }
+    }
+
+    /// 折叠或展开全文搜索结果中的某个文件分组
+    pub fn toggle_search_file_collapsed(&mut self, rel_path: &str) {
+        if self.content_search_collapsed_files.contains(rel_path) {
+            self.content_search_collapsed_files.remove(rel_path);
+        } else {
+            self.content_search_collapsed_files
+                .insert(rel_path.to_string());
+        }
     }
 
     /// 获取当前新建操作应落入的目标父目录（选中目录则落入该目录，选中文件则落入其所在父目录）

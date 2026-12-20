@@ -30,16 +30,48 @@ pub fn render_file_tree_panel(
         .gap(px(4.0))
         .child(
             div()
-                .text_size(px(metrics::FONT_XS))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(t.text_secondary))
-                .child("工程文件"),
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card_active))
+                        .text_size(px(metrics::FONT_XS))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_primary))
+                        .child("工程文件"),
+                )
+                .child(
+                    div()
+                        .id("ft-switch-search")
+                        .cursor_pointer()
+                        .px(px(6.0))
+                        .py(px(2.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .text_size(px(metrics::FONT_XS))
+                        .text_color(rgb(t.text_secondary))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_content_search_panel(window, cx);
+                        }))
+                        .child("搜索"),
+                ),
         )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap(px(3.0))
+                .child(toolbar_btn(
+                    "ft-quick-open",
+                    "快开",
+                    false,
+                    t,
+                    cx.listener(|this, _, window, cx| this.open_quick_open(window, cx)),
+                ))
                 .child(toolbar_btn(
                     "ft-new-file",
                     "+文",

@@ -12,6 +12,7 @@ pub struct CliOptions {
     pub initial_topic: Option<ActiveTopic>,
     pub state_dir: Option<PathBuf>,
     pub open_file: Option<String>,
+    pub search_query: Option<String>,
 }
 
 impl CliOptions {
@@ -61,6 +62,19 @@ impl CliOptions {
                 let clean = val.trim().trim_matches('"').replace('\\', "/");
                 if !clean.is_empty() {
                     opts.open_file = Some(clean);
+                }
+            } else if arg == "--search" {
+                if let Some(val) = items.get(idx + 1) {
+                    let clean = val.trim().to_string();
+                    if !clean.is_empty() {
+                        opts.search_query = Some(clean);
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--search=") {
+                let clean = val.trim().to_string();
+                if !clean.is_empty() {
+                    opts.search_query = Some(clean);
                 }
             } else if !arg.starts_with('-') && opts.target_dir.is_none() {
                 let norm = normalize_project_path(arg);
@@ -117,8 +131,11 @@ mod tests {
             "files",
             "--open-file",
             r"src\ui\theme.rs",
+            "--search",
+            "ThemePalette",
         ]);
         assert_eq!(opts.initial_topic, Some(ActiveTopic::Files));
         assert_eq!(opts.open_file.as_deref(), Some("src/ui/theme.rs"));
+        assert_eq!(opts.search_query.as_deref(), Some("ThemePalette"));
     }
 }
