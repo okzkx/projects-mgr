@@ -20,9 +20,9 @@ use crate::files::{
     search_workspace_content,
 };
 use crate::git::{
-    GitChangeGroup, GitWorkingStatus, create_commit, discard_tracked_files,
-    discard_untracked_files, get_working_status, stage_all, stage_files, unstage_all,
-    unstage_files,
+    DiffViewMode, GitChangeGroup, GitWorkingStatus, ParsedFileDiff, create_commit,
+    discard_tracked_files, discard_untracked_files, get_working_file_diff, get_working_status,
+    stage_all, stage_files, unstage_all, unstage_files,
 };
 use crate::logging;
 use crate::model::{
@@ -1606,6 +1606,7 @@ impl ProjectsMgrApp {
                         this.git_state.status = st;
                         this.git_state.last_error = None;
                         this.git_state.reconcile_selected_change();
+                        this.load_selected_working_diff(cx);
                     }
                     Err(err) => {
                         this.git_state.last_error = Some(err.to_string());
@@ -1624,7 +1625,97 @@ impl ProjectsMgrApp {
 
     pub fn git_select_change(&mut self, path: String, group: GitChangeGroup, cx: &mut Context<Self>) {
         self.git_state.selected_change = Some(SelectedGitChange { path, group });
+        self.load_selected_working_diff(cx);
         cx.notify();
+    }
+
+    pub fn git_set_diff_mode(&mut self, mode: DiffViewMode, cx: &mut Context<Self>) {
+        if self.git_state.diff_mode != mode {
+            self.git_state.diff_mode = mode;
+            cx.notify();
+        }
+    }
+
+    pub fn git_toggle_diff_ignore_whitespace(&mut self, cx: &mut Context<Self>) {
+        self.git_state.diff_ignore_whitespace = !self.git_state.diff_ignore_whitespace;
+        self.load_selected_working_diff(cx);
+        cx.notify();
+    }
+
+    pub fn load_selected_working_diff(&mut self, cx: &mut Context<Self>) {
+        self.git_state.diff_generation = self.git_state.diff_generation.wrapping_add(1);
+        let gen_id = self.git_state.diff_generation;
+
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            self.git_state.working_diff = None;
+            self.git_state.loading_diff = false;
+            return;
+        };
+        let Some(sel) = self.git_state.selected_change.clone() else {
+            self.git_state.working_diff = None;
+            self.git_state.loading_diff = false;
+            return;
+        };
+
+        let staged = sel.group == GitChangeGroup::Staged;
+        let untracked = sel.group == GitChangeGroup::Untracked;
+        let ignore_ws = self.git_state.diff_ignore_whitespace;
+        let target_key = path_compare_key(&root_str);
+        self.git_state.loading_diff = true;
+
+        let slot: Arc<Mutex<Option<anyhow::Result<ParsedFileDiff>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-diff".to_string())
+            .spawn(move || {
+                let res = get_working_file_diff(
+                    std::path::Path::new(&root_str),
+                    &sel.path,
+                    staged,
+                    untracked,
+                    ignore_ws,
+                );
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.git_state.diff_generation != gen_id {
+                    return;
+                }
+                if !this
+                    .git_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.git_state.loading_diff = false;
+                match outcome {
+                    Ok(diff) => this.git_state.working_diff = Some(diff),
+                    Err(err) => {
+                        this.git_state.working_diff = None;
+                        this.git_state.last_error = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn run_git_write_op<F>(

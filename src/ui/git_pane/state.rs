@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::git::{GitChangeGroup, GitWorkingStatus};
+use crate::git::{DiffViewMode, GitChangeGroup, GitWorkingStatus, ParsedFileDiff};
 use crate::model::{normalize_project_path, path_compare_key};
 
 /// Git 工作台二级子视图
@@ -51,6 +51,11 @@ pub struct GitWorkspaceState {
     pub last_error: Option<String>,
     pub collapsed_groups: HashSet<GitChangeGroup>,
     pub selected_change: Option<SelectedGitChange>,
+    pub working_diff: Option<ParsedFileDiff>,
+    pub loading_diff: bool,
+    pub diff_mode: DiffViewMode,
+    pub diff_ignore_whitespace: bool,
+    pub diff_generation: u64,
     pub commit_subject: String,
     pub commit_body: String,
     pub amend_mode: bool,
@@ -67,6 +72,11 @@ impl Default for GitWorkspaceState {
             last_error: None,
             collapsed_groups: HashSet::new(),
             selected_change: None,
+            working_diff: None,
+            loading_diff: false,
+            diff_mode: DiffViewMode::Unified,
+            diff_ignore_whitespace: false,
+            diff_generation: 0,
             commit_subject: String::new(),
             commit_body: String::new(),
             amend_mode: false,
@@ -94,6 +104,9 @@ impl GitWorkspaceState {
         self.busy_op = false;
         self.last_error = None;
         self.selected_change = None;
+        self.working_diff = None;
+        self.loading_diff = false;
+        self.diff_generation = self.diff_generation.wrapping_add(1);
         self.commit_subject.clear();
         self.commit_body.clear();
         self.amend_mode = false;

@@ -5,6 +5,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, r
 use crate::git::{GitChangeEntry, GitChangeGroup};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::files_pane::parent_rel_of;
+use crate::ui::git_pane::diff_view::render_diff_viewer;
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
 
 pub fn render_changes_view(
@@ -222,8 +223,18 @@ pub fn render_changes_view(
         .child(groups_scroll)
         .child(commit_box);
 
-    // 右侧 Diff 预览区（3.1.3 接入 Unified/Split 词级 Diff 视图，当前先给出选中文件摘要占位）
-    let right_col = render_diff_placeholder_slot(app, t);
+    // 右侧可复用 Unified / Split 词级 Diff 阅读器
+    let right_col = render_diff_viewer(
+        gs.working_diff.as_ref(),
+        gs.loading_diff,
+        gs.diff_mode,
+        gs.diff_ignore_whitespace,
+        t,
+        "git-working-diff",
+        cx,
+        |this, mode, cx| this.git_set_diff_mode(mode, cx),
+        |this, cx| this.git_toggle_diff_ignore_whitespace(cx),
+    );
 
     div()
         .flex_1()
@@ -233,45 +244,6 @@ pub fn render_changes_view(
         .flex()
         .child(left_col)
         .child(right_col)
-        .into_any_element()
-}
-
-fn render_diff_placeholder_slot(app: &ProjectsMgrApp, t: ThemePalette) -> AnyElement {
-    let selected = app.git_state.selected_change.as_ref();
-    div()
-        .flex_1()
-        .min_w_0()
-        .h_full()
-        .p(px(20.0))
-        .bg(rgb(t.bg_canvas))
-        .child(
-            div()
-                .max_w(px(640.0))
-                .p(px(16.0))
-                .rounded(px(metrics::RADIUS_LG))
-                .bg(rgb(t.bg_panel))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .text_size(px(metrics::FONT_MD))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(t.text_primary))
-                        .child(SharedString::from(match selected {
-                            Some(s) => format!("{}（{}）", s.path, s.group.label()),
-                            None => "请选择左侧变更文件查看差异".to_string(),
-                        })),
-                )
-                .child(
-                    div()
-                        .text_size(px(metrics::FONT_SM))
-                        .text_color(rgb(t.text_secondary))
-                        .child("逐行与行内词级 Unified / Split 对比视图将在 3.1.3 接入此处。"),
-                ),
-        )
         .into_any_element()
 }
 

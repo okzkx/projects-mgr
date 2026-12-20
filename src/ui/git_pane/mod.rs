@@ -1,9 +1,11 @@
 //! Git 管理专题主工作台视图：顶栏子视图切换、非 Git 目录优雅降级与各子面板路由。
 
 pub mod changes_view;
+pub mod diff_view;
 pub mod state;
 
 pub use changes_view::render_changes_view;
+pub use diff_view::render_diff_viewer;
 pub use state::{GitSubTab, GitWorkspaceState, SelectedGitChange};
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
