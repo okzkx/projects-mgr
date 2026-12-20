@@ -3,10 +3,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use gpui::{ScrollStrategy, UniformListScrollHandle};
+
 use crate::files::{
-    DirEntryNode, GitFileBadgeMap, list_directory,
+    DirEntryNode, GitFileBadgeMap, InFileMatch, LoadedFile, find_all_in_lines, list_directory,
 };
 use crate::model::{normalize_project_path, path_compare_key};
+use crate::ui::files_pane::tabs::OpenFileTab;
 
 /// 展平后的单个可见目录树行（供虚拟滚动列表等高渲染）
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +68,15 @@ pub struct FilesWorkspaceState {
     pub entry_dialog: Option<FileDialogMode>,
     pub entry_dialog_error: Option<String>,
     pub tree_width: f32,
+    pub open_tabs: Vec<OpenFileTab>,
+    pub active_tab_rel: Option<String>,
+    pub code_scroll_handle: UniformListScrollHandle,
+    pub find_bar_open: bool,
+    pub find_query: String,
+    pub find_matches: Vec<InFileMatch>,
+    pub find_current_idx: usize,
+    pub editing_line_idx: usize,
+    pub show_md_toc: bool,
 }
 
 impl Default for FilesWorkspaceState {
@@ -81,6 +93,15 @@ impl Default for FilesWorkspaceState {
             entry_dialog: None,
             entry_dialog_error: None,
             tree_width: 268.0,
+            open_tabs: Vec::new(),
+            active_tab_rel: None,
+            code_scroll_handle: UniformListScrollHandle::new(),
+            find_bar_open: false,
+            find_query: String::new(),
+            find_matches: Vec::new(),
+            find_current_idx: 0,
+            editing_line_idx: 0,
+            show_md_toc: true,
         }
     }
 }
@@ -109,12 +130,92 @@ impl FilesWorkspaceState {
         self.context_menu = None;
         self.entry_dialog = None;
         self.entry_dialog_error = None;
+        self.open_tabs.clear();
+        self.active_tab_rel = None;
+        self.find_bar_open = false;
+        self.find_query.clear();
+        self.find_matches.clear();
+        self.find_current_idx = 0;
+        self.editing_line_idx = 0;
 
         if self.project_root.is_some() {
             self.load_dir_into_cache("");
             self.rebuild_flat_rows();
         }
         true
+    }
+
+    /// 打开或激活已有文件标签（按相对路径去重）
+    pub fn open_or_activate_tab(&mut self, loaded: LoadedFile) {
+        let rel = loaded.rel_path.clone();
+        if self.open_tabs.iter().any(|t| t.rel_path == rel) {
+            self.active_tab_rel = Some(rel);
+            return;
+        }
+        self.open_tabs.push(OpenFileTab::from_loaded(loaded));
+        self.active_tab_rel = Some(rel);
+    }
+
+    pub fn active_tab(&self) -> Option<&OpenFileTab> {
+        let rel = self.active_tab_rel.as_deref()?;
+        self.open_tabs.iter().find(|t| t.rel_path == rel)
+    }
+
+    pub fn active_tab_mut(&mut self) -> Option<&mut OpenFileTab> {
+        let rel = self.active_tab_rel.clone()?;
+        self.open_tabs.iter_mut().find(|t| t.rel_path == rel)
+    }
+
+    pub fn find_tab(&self, rel_path: &str) -> Option<&OpenFileTab> {
+        self.open_tabs.iter().find(|t| t.rel_path == rel_path)
+    }
+
+    pub fn close_tab(&mut self, rel_path: &str) {
+        let Some(idx) = self.open_tabs.iter().position(|t| t.rel_path == rel_path) else {
+            return;
+        };
+        self.open_tabs.remove(idx);
+        if self.active_tab_rel.as_deref() == Some(rel_path) {
+            self.active_tab_rel = self
+                .open_tabs
+                .get(idx.min(self.open_tabs.len().saturating_sub(1)))
+                .map(|t| t.rel_path.clone());
+        }
+    }
+
+    pub fn close_other_tabs(&mut self, keep_rel: &str) {
+        self.open_tabs.retain(|t| t.rel_path == keep_rel || t.dirty);
+        if self
+            .open_tabs
+            .iter()
+            .any(|t| t.rel_path == keep_rel)
+        {
+            self.active_tab_rel = Some(keep_rel.to_string());
+        }
+    }
+
+    /// 重新计算当前激活标签的页内搜索命中列表
+    pub fn recompute_in_file_find(&mut self) {
+        self.find_matches.clear();
+        self.find_current_idx = 0;
+        if self.find_query.is_empty() {
+            return;
+        }
+        if let Some(tab) = self.active_tab() {
+            self.find_matches = find_all_in_lines(tab.lines_for_display(), &self.find_query, false);
+        }
+    }
+
+    /// 滚动并高亮到当前标签指定 1-based 行号（供页内查找、2.3 全文搜索与步骤 5 跨专题跳转复用）
+    pub fn scroll_to_line(&mut self, line_1based: usize) {
+        let zero_idx = line_1based.saturating_sub(1);
+        if let Some(tab) = self.active_tab_mut() {
+            let max_idx = tab.lines_for_display().len().saturating_sub(1);
+            let clamped = zero_idx.min(max_idx);
+            tab.highlight_line = Some(clamped + 1);
+            self.code_scroll_handle
+                .scroll_to_item(clamped, ScrollStrategy::Center);
+        }
     }
 
     /// 懒加载展开或收起指定目录
@@ -287,5 +388,39 @@ mod tests {
         // 全部折叠
         state.collapse_all();
         assert_eq!(state.flat_rows.len(), 2);
+    }
+
+    #[test]
+    fn deduplicates_and_closes_open_file_tabs_cleanly() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(tmp.path().join("a.rs"), "fn a() {}\n").unwrap();
+        fs::write(tmp.path().join("b.rs"), "fn b() {}\n").unwrap();
+        fs::write(tmp.path().join("c.rs"), "fn c() {}\n").unwrap();
+
+        let mut state = FilesWorkspaceState::default();
+        let a = crate::files::load_file_for_preview(tmp.path(), "a.rs").unwrap();
+        let b = crate::files::load_file_for_preview(tmp.path(), "b.rs").unwrap();
+        let c = crate::files::load_file_for_preview(tmp.path(), "c.rs").unwrap();
+
+        state.open_or_activate_tab(a.clone());
+        state.open_or_activate_tab(b);
+        state.open_or_activate_tab(c);
+        assert_eq!(state.open_tabs.len(), 3);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("c.rs"));
+
+        // 重复打开 a.rs 应仅激活而不重复新增标签
+        state.open_or_activate_tab(a);
+        assert_eq!(state.open_tabs.len(), 3);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("a.rs"));
+
+        // 关闭当前激活标签后应平滑切到相邻标签
+        state.close_tab("a.rs");
+        assert_eq!(state.open_tabs.len(), 2);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("b.rs"));
+
+        // 关闭其他未修改标签
+        state.close_other_tabs("b.rs");
+        assert_eq!(state.open_tabs.len(), 1);
+        assert_eq!(state.active_tab_rel.as_deref(), Some("b.rs"));
     }
 }

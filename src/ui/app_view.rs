@@ -11,8 +11,9 @@ use gpui::{
 };
 
 use crate::files::{
-    GitFileBadgeMap, assert_inside_root, collect_git_badge_map, create_workspace_entry,
-    rename_workspace_entry, reveal_in_explorer,
+    GitFileBadgeMap, SaveOutcome, assert_inside_root, collect_git_badge_map,
+    create_workspace_entry, load_file_for_preview, open_with_system_default,
+    rename_workspace_entry, reveal_in_explorer, save_file_with_mtime_check,
 };
 use crate::logging;
 use crate::model::{
@@ -48,6 +49,8 @@ actions!(
         TopicFiles,
         ToggleSidebar,
         RefreshAll,
+        FindInFile,
+        SaveActiveFile,
         QuitApp,
     ]
 );
@@ -60,6 +63,8 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("ctrl-3", TopicFiles, None),
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
         KeyBinding::new("ctrl-r", RefreshAll, None),
+        KeyBinding::new("ctrl-f", FindInFile, None),
+        KeyBinding::new("ctrl-s", SaveActiveFile, None),
         KeyBinding::new("ctrl-q", QuitApp, None),
     ]);
 }
@@ -93,6 +98,8 @@ pub struct ProjectsMgrApp {
     pub single_path_input: Entity<TextInput>,
     pub scan_parent_input: Entity<TextInput>,
     pub file_entry_input: Entity<TextInput>,
+    pub file_find_input: Entity<TextInput>,
+    pub code_line_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -119,6 +126,7 @@ impl ProjectsMgrApp {
         state_dir: Option<PathBuf>,
         initial_target_dir: Option<PathBuf>,
         initial_topic: Option<ActiveTopic>,
+        initial_open_file: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -177,6 +185,15 @@ impl ProjectsMgrApp {
         let file_entry_input = cx.new(|cx| {
             TextInput::new("输入文件或文件夹名称...", theme, cx)
                 .with_height(30.0)
+                .with_monospace(true)
+        });
+        let file_find_input = cx.new(|cx| {
+            TextInput::new("页内查找中英文关键词（回车跳下一个）...", theme, cx)
+                .with_height(26.0)
+        });
+        let code_line_input = cx.new(|cx| {
+            TextInput::new("编辑当前行内容（回车跳下一行）...", theme, cx)
+                .with_height(26.0)
                 .with_monospace(true)
         });
 
@@ -245,6 +262,48 @@ impl ProjectsMgrApp {
         })
         .detach();
 
+        cx.subscribe(&file_find_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.files_state.find_query = text.clone();
+                    this.files_state.recompute_in_file_find();
+                    if let Some(first) = this.files_state.find_matches.first() {
+                        let line = first.line_idx + 1;
+                        this.files_state.scroll_to_line(line);
+                    }
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.step_file_find_match(true, cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_file_find_bar(cx);
+                }
+            }
+        })
+        .detach();
+
+        cx.subscribe(&code_line_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    let idx = this.files_state.editing_line_idx;
+                    if let Some(tab) = this.files_state.active_tab_mut()
+                        && tab.edit_mode
+                        && tab.editor_buffer.update_line(idx, text.clone())
+                    {
+                        tab.dirty = true;
+                        tab.sync_text_from_buffer();
+                        cx.notify();
+                    }
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.editor_insert_line_below(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -287,6 +346,8 @@ impl ProjectsMgrApp {
             single_path_input,
             scan_parent_input,
             file_entry_input,
+            file_find_input,
+            code_line_input,
             files_state: FilesWorkspaceState::default(),
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -322,6 +383,9 @@ impl ProjectsMgrApp {
             app.refresh_all_projects(true, cx);
         }
         app.sync_files_workspace_for_active_project(cx);
+        if let Some(rel_file) = initial_open_file {
+            app.open_file_in_tab(&rel_file, cx);
+        }
         app
     }
 
@@ -388,8 +452,333 @@ impl ProjectsMgrApp {
         self.files_state.selected_rel_path = Some(rel_path.to_string());
         if is_dir {
             self.files_state.toggle_expand(rel_path);
+            cx.notify();
+        } else {
+            self.open_file_in_tab(rel_path, cx);
+        }
+    }
+
+    /// 打开或激活指定相对路径的文件标签（含大文件与二进制安全分流）
+    pub fn open_file_in_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        if self.files_state.find_tab(rel_path).is_some() {
+            self.files_state.active_tab_rel = Some(rel_path.to_string());
+            self.files_state.selected_rel_path = Some(rel_path.to_string());
+            cx.notify();
+            return;
+        }
+        match load_file_for_preview(std::path::Path::new(&root_str), rel_path) {
+            Ok(loaded) => {
+                let clean_rel = loaded.rel_path.clone();
+                self.files_state.open_or_activate_tab(loaded);
+                self.files_state.selected_rel_path = Some(clean_rel);
+                cx.notify();
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("打开文件失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn activate_file_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        if self.files_state.find_tab(rel_path).is_some() {
+            self.files_state.active_tab_rel = Some(rel_path.to_string());
+            self.files_state.selected_rel_path = Some(rel_path.to_string());
+            self.files_state.recompute_in_file_find();
+            self.sync_editor_line_input(cx);
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_active_tab_word_wrap(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.word_wrap = !tab.word_wrap;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_active_tab_source_mode(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.show_source_mode = !tab.show_source_mode;
+            if !tab.show_source_mode {
+                tab.edit_mode = false;
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_markdown_toc(&mut self, cx: &mut Context<Self>) {
+        self.files_state.show_md_toc = !self.files_state.show_md_toc;
+        cx.notify();
+    }
+
+    pub fn set_active_image_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.image_zoom = zoom;
+            cx.notify();
+        }
+    }
+
+    pub fn copy_code_snippet(&mut self, code: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(code));
+        self.push_toast(ToastKind::Success, "已复制代码块到剪贴板", None, None, cx);
+    }
+
+    pub fn toggle_file_find_bar(&mut self, cx: &mut Context<Self>) {
+        self.files_state.find_bar_open = !self.files_state.find_bar_open;
+        if self.files_state.find_bar_open {
+            self.files_state.recompute_in_file_find();
         }
         cx.notify();
+    }
+
+    pub fn close_file_find_bar(&mut self, cx: &mut Context<Self>) {
+        self.files_state.find_bar_open = false;
+        self.files_state.find_matches.clear();
+        cx.notify();
+    }
+
+    pub fn step_file_find_match(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let total = self.files_state.find_matches.len();
+        if total == 0 {
+            return;
+        }
+        if forward {
+            self.files_state.find_current_idx = (self.files_state.find_current_idx + 1) % total;
+        } else {
+            self.files_state.find_current_idx =
+                (self.files_state.find_current_idx + total - 1) % total;
+        }
+        let target_line = self.files_state.find_matches[self.files_state.find_current_idx].line_idx + 1;
+        self.files_state.scroll_to_line(target_line);
+        cx.notify();
+    }
+
+    pub fn toggle_active_tab_edit_mode(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            if tab.truncated {
+                return;
+            }
+            tab.edit_mode = !tab.edit_mode;
+            if tab.edit_mode {
+                tab.show_source_mode = true;
+                self.files_state.editing_line_idx = tab
+                    .highlight_line
+                    .map(|l| l.saturating_sub(1))
+                    .unwrap_or(0)
+                    .min(tab.editor_buffer.lines.len().saturating_sub(1));
+            }
+        }
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    fn sync_editor_line_input(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        let line_text = self
+            .files_state
+            .active_tab()
+            .and_then(|t| t.editor_buffer.lines.get(idx))
+            .cloned()
+            .unwrap_or_default();
+        self.code_line_input
+            .update(cx, |input, cx| input.set_text(line_text, cx));
+    }
+
+    pub fn editor_select_line(&mut self, line_idx: usize, cx: &mut Context<Self>) {
+        self.files_state.editing_line_idx = line_idx;
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn editor_indent_current_line(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        if let Some(tab) = self.files_state.active_tab_mut()
+            && tab.editor_buffer.indent_line(idx)
+        {
+            tab.dirty = true;
+            tab.sync_text_from_buffer();
+        }
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn editor_insert_line_below(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        let mut next_idx = idx;
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            next_idx = tab.editor_buffer.insert_line_after(idx, String::new());
+            tab.dirty = true;
+            tab.sync_text_from_buffer();
+        }
+        self.files_state.editing_line_idx = next_idx;
+        self.sync_editor_line_input(cx);
+        self.files_state.scroll_to_line(next_idx + 1);
+        cx.notify();
+    }
+
+    pub fn editor_delete_current_line(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        let mut next_idx = idx;
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            next_idx = tab.editor_buffer.delete_line(idx);
+            tab.dirty = true;
+            tab.sync_text_from_buffer();
+        }
+        self.files_state.editing_line_idx = next_idx;
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn editor_undo_active_tab(&mut self, cx: &mut Context<Self>) {
+        let mut max_line_idx = None;
+        if let Some(tab) = self.files_state.active_tab_mut()
+            && tab.editor_buffer.undo()
+        {
+            tab.sync_text_from_buffer();
+            max_line_idx = Some(tab.editor_buffer.lines.len().saturating_sub(1));
+        }
+        if let Some(max_idx) = max_line_idx {
+            self.files_state.editing_line_idx = self.files_state.editing_line_idx.min(max_idx);
+        }
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn save_active_tab(&mut self, force_overwrite: bool, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        let Some((rel_path, content, expected_mtime, name)) = self.files_state.active_tab().map(|t| {
+            (
+                t.rel_path.clone(),
+                t.editor_buffer.to_text(),
+                t.mtime_ms,
+                t.name.clone(),
+            )
+        }) else {
+            return;
+        };
+
+        match save_file_with_mtime_check(
+            std::path::Path::new(&root_str),
+            &rel_path,
+            &content,
+            expected_mtime,
+            force_overwrite,
+        ) {
+            Ok(SaveOutcome::Saved { new_mtime_ms }) => {
+                if let Some(tab) = self.files_state.active_tab_mut() {
+                    tab.mtime_ms = new_mtime_ms;
+                    tab.dirty = false;
+                    tab.external_conflict_mtime = None;
+                    tab.sync_text_from_buffer();
+                }
+                self.refresh_file_tree_git_badges(&root_str, cx);
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已保存文件「{name}」"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+            Ok(SaveOutcome::Conflict { disk_mtime_ms }) => {
+                if let Some(tab) = self.files_state.active_tab_mut() {
+                    tab.external_conflict_mtime = Some(disk_mtime_ms);
+                }
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("「{name}」在外部已被改动，已拦截静默覆盖"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("保存失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn reload_active_tab_from_disk(&mut self, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        let Some(rel_path) = self.files_state.active_tab_rel.clone() else {
+            return;
+        };
+        match load_file_for_preview(std::path::Path::new(&root_str), &rel_path) {
+            Ok(loaded) => {
+                if let Some(tab) = self.files_state.active_tab_mut() {
+                    *tab = crate::ui::files_pane::OpenFileTab::from_loaded(loaded);
+                }
+                self.sync_editor_line_input(cx);
+                self.push_toast(ToastKind::Info, "已从磁盘重新加载最新内容", None, None, cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("重新加载失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn request_close_file_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.find_tab(rel_path).cloned()
+            && tab.dirty
+        {
+            self.confirm_dialog = Some(ConfirmDialogState {
+                title: "放弃未保存修改并关闭标签？".to_string(),
+                message: format!(
+                    "文件「{}」有尚未保存的改动，直接关闭将丢失本次编辑内容，确定关闭吗？",
+                    tab.name
+                ),
+                confirm_label: "放弃并关闭".to_string(),
+                dangerous: true,
+                action: ConfirmAction::CloseDirtyTab(tab.rel_path),
+            });
+            cx.notify();
+            return;
+        }
+        self.files_state.close_tab(rel_path);
+        cx.notify();
+    }
+
+    pub fn close_other_file_tabs(&mut self, keep_rel: &str, cx: &mut Context<Self>) {
+        self.files_state.close_other_tabs(keep_rel);
+        cx.notify();
+    }
+
+    pub fn open_path_in_system_default(&mut self, abs_path: &std::path::Path, cx: &mut Context<Self>) {
+        match open_with_system_default(abs_path) {
+            Ok(()) => self.push_toast(ToastKind::Info, "已调用系统默认程序打开", None, None, cx),
+            Err(err) => self.push_toast(
+                ToastKind::Warning,
+                format!("打开失败：{err}"),
+                None,
+                None,
+                cx,
+            ),
+        }
     }
 
     pub fn files_collapse_all(&mut self, cx: &mut Context<Self>) {
@@ -674,6 +1063,10 @@ impl ProjectsMgrApp {
         self.confirm_dialog = None;
         match action {
             ConfirmAction::RemovePinnedProject(path) => self.execute_remove_project(&path, cx),
+            ConfirmAction::CloseDirtyTab(rel_path) => {
+                self.files_state.close_tab(&rel_path);
+                cx.notify();
+            }
         }
     }
 
@@ -1270,6 +1663,25 @@ impl ProjectsMgrApp {
         self.refresh_all_projects(true, cx);
     }
 
+    fn on_find_in_file(&mut self, _: &FindInFile, _: &mut Window, cx: &mut Context<Self>) {
+        if self.active_topic == ActiveTopic::Files && self.files_state.active_tab().is_some() {
+            self.files_state.find_bar_open = true;
+            self.files_state.recompute_in_file_find();
+            cx.notify();
+        }
+    }
+
+    fn on_save_active_file(&mut self, _: &SaveActiveFile, _: &mut Window, cx: &mut Context<Self>) {
+        if self.active_topic == ActiveTopic::Files
+            && self
+                .files_state
+                .active_tab()
+                .is_some_and(|t| t.dirty || t.edit_mode)
+        {
+            self.save_active_tab(false, cx);
+        }
+    }
+
     fn on_quit(&mut self, _: &QuitApp, _: &mut Window, cx: &mut Context<Self>) {
         cx.quit();
     }
@@ -1370,6 +1782,8 @@ impl Render for ProjectsMgrApp {
             .on_action(cx.listener(Self::on_topic_files))
             .on_action(cx.listener(Self::on_toggle_sidebar))
             .on_action(cx.listener(Self::on_refresh_all))
+            .on_action(cx.listener(Self::on_find_in_file))
+            .on_action(cx.listener(Self::on_save_active_file))
             .on_action(cx.listener(Self::on_quit))
             .child(topbar)
             .child(
