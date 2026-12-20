@@ -10,6 +10,7 @@ pub mod overview_pane;
 pub mod preview;
 pub mod settings_modal;
 pub mod sidebar;
+pub mod skills_center;
 pub mod statusbar;
 pub mod steps_pane;
 pub mod theme;

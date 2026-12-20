@@ -41,6 +41,12 @@ use crate::model::{
 };
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
 use crate::navigation::{NavigationHistory, NavigationTarget};
+use crate::skills::{
+    SkillScope, SkillUpdatePreview, SkillsScanReport, check_skill_availability,
+    create_custom_skill, import_skill_from_folder, install_all_missing_bundled_skills,
+    install_bundled_skill, preview_skill_update_diffs, resolve_skills_root,
+    rollback_skill_from_latest_backup, scan_skills_in_root, update_skill_with_backup,
+};
 use crate::steps::{FixStatus, NoteGroupMode, StepsWorkspaceData, parse_steps_workspace};
 use crate::storage::{
     LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
@@ -65,6 +71,9 @@ use crate::ui::git_pane::{
 };
 use crate::ui::settings_modal::{SettingsTab, render_settings_modal};
 use crate::ui::sidebar::render_sidebar;
+use crate::ui::skills_center::{
+    PendingAiWorkflowAction, PendingSkillPreflight, render_skill_preflight_modal,
+};
 use crate::ui::statusbar::render_statusbar;
 use crate::ui::steps_pane::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 use crate::ui::theme::ThemePalette;
@@ -159,6 +168,11 @@ pub struct ProjectsMgrApp {
     pub settings_endpoint_input: Entity<TextInput>,
     pub settings_model_input: Entity<TextInput>,
     pub settings_secret_input: Entity<TextInput>,
+    pub skill_create_name_input: Entity<TextInput>,
+    pub skill_create_summary_input: Entity<TextInput>,
+    pub skill_create_trigger_input: Entity<TextInput>,
+    pub skill_import_path_input: Entity<TextInput>,
+    pub skill_import_name_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -186,6 +200,14 @@ pub struct ProjectsMgrApp {
     pub settings_new_kind: AiProviderKind,
     pub settings_secret_use_dpapi: bool,
     pub profile_probe_results: HashMap<String, String>,
+    pub skills_scope: SkillScope,
+    pub skills_report: Option<SkillsScanReport>,
+    pub skill_diff_preview: Option<SkillUpdatePreview>,
+    pub skill_diff_selected_file: usize,
+    pub skill_diff_mode: DiffViewMode,
+    pub skill_create_open: bool,
+    pub skill_import_open: bool,
+    pub pending_skill_preflight: Option<PendingSkillPreflight>,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -360,6 +382,29 @@ impl ProjectsMgrApp {
         });
         let settings_secret_input = cx.new(|cx| {
             TextInput::new("环境变量名（如 OPENAI_API_KEY）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let skill_create_name_input = cx.new(|cx| {
+            TextInput::new("英文短横线名称（如 my-check）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let skill_create_summary_input = cx.new(|cx| {
+            TextInput::new("一句话中文用途说明...", theme, cx)
+                .with_height(26.0)
+        });
+        let skill_create_trigger_input = cx.new(|cx| {
+            TextInput::new("可选触发场景（如 用户要求检查配置时）...", theme, cx)
+                .with_height(26.0)
+        });
+        let skill_import_path_input = cx.new(|cx| {
+            TextInput::new("粘贴含 SKILL.md 的本地目录路径...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let skill_import_name_input = cx.new(|cx| {
+            TextInput::new("可选目标名称（默认用目录名）...", theme, cx)
                 .with_height(26.0)
                 .with_monospace(true)
         });
@@ -704,6 +749,11 @@ impl ProjectsMgrApp {
             settings_endpoint_input,
             settings_model_input,
             settings_secret_input,
+            skill_create_name_input,
+            skill_create_summary_input,
+            skill_create_trigger_input,
+            skill_import_path_input,
+            skill_import_name_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             steps_state: StepsWorkspaceState::default(),
@@ -724,6 +774,14 @@ impl ProjectsMgrApp {
             settings_new_kind: AiProviderKind::LocalCli,
             settings_secret_use_dpapi: false,
             profile_probe_results: HashMap::new(),
+            skills_scope: SkillScope::UserGlobal,
+            skills_report: None,
+            skill_diff_preview: None,
+            skill_diff_selected_file: 0,
+            skill_diff_mode: DiffViewMode::Unified,
+            skill_create_open: false,
+            skill_import_open: false,
+            pending_skill_preflight: None,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -2100,16 +2158,27 @@ impl ProjectsMgrApp {
     pub fn open_settings_modal(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         self.settings_open = true;
         self.settings_tab = tab;
+        if tab == SettingsTab::SkillsCenter {
+            self.refresh_skills_report(cx);
+        }
         cx.notify();
+    }
+
+    pub fn open_skills_center(&mut self, cx: &mut Context<Self>) {
+        self.open_settings_modal(SettingsTab::SkillsCenter, cx);
     }
 
     pub fn close_settings_modal(&mut self, cx: &mut Context<Self>) {
         self.settings_open = false;
+        self.skill_diff_preview = None;
         cx.notify();
     }
 
     pub fn set_settings_tab(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         self.settings_tab = tab;
+        if tab == SettingsTab::SkillsCenter {
+            self.refresh_skills_report(cx);
+        }
         cx.notify();
     }
 
@@ -2332,6 +2401,409 @@ impl ProjectsMgrApp {
         self.settings_secret_input.update(cx, |i, cx| i.clear(cx));
         self.push_toast(ToastKind::Success, "已保存模型配置", None, None, cx);
         cx.notify();
+    }
+
+    // ==================== 步骤 6.2 .agents 技能管理中心方法 ====================
+
+    fn active_skills_root(&self, scope: SkillScope) -> Option<PathBuf> {
+        let proj = self.selected_project.as_deref().map(std::path::Path::new);
+        resolve_skills_root(scope, proj)
+    }
+
+    pub fn refresh_skills_report(&mut self, cx: &mut Context<Self>) {
+        if self.skills_scope == SkillScope::ProjectLocal && self.selected_project.is_none() {
+            self.skills_scope = SkillScope::UserGlobal;
+        }
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            self.skills_report = None;
+            cx.notify();
+            return;
+        };
+        let report = scan_skills_in_root(self.skills_scope, &root, self.store.data_dir());
+        self.skills_report = Some(report);
+        cx.notify();
+    }
+
+    pub fn skills_set_scope(&mut self, scope: SkillScope, cx: &mut Context<Self>) {
+        if scope == SkillScope::ProjectLocal && self.selected_project.is_none() {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先在左侧选中一个项目再切换项目级技能视图",
+                None,
+                None,
+                cx,
+            );
+            return;
+        }
+        self.skills_scope = scope;
+        self.skill_diff_preview = None;
+        self.refresh_skills_report(cx);
+    }
+
+    pub fn skills_toggle_create_form(&mut self, cx: &mut Context<Self>) {
+        self.skill_create_open = !self.skill_create_open;
+        if self.skill_create_open {
+            self.skill_import_open = false;
+        }
+        cx.notify();
+    }
+
+    pub fn skills_toggle_import_form(&mut self, cx: &mut Context<Self>) {
+        self.skill_import_open = !self.skill_import_open;
+        if self.skill_import_open {
+            self.skill_create_open = false;
+        }
+        cx.notify();
+    }
+
+    pub fn skills_install_one(&mut self, skill_name: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            return;
+        };
+        match install_bundled_skill(skill_name, &root, self.store.data_dir()) {
+            Ok(_) => {
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已安装核心技能「{skill_name}」到{}", self.skills_scope.short_label()),
+                    None,
+                    None,
+                    cx,
+                );
+                self.refresh_skills_report(cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("安装技能失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn skills_install_all_missing(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            return;
+        };
+        match install_all_missing_bundled_skills(&root, self.store.data_dir()) {
+            Ok(installed) if installed.is_empty() => {
+                self.push_toast(ToastKind::Info, "当前作用域没有缺失的核心技能", None, None, cx);
+            }
+            Ok(installed) => {
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已补齐 {} 个缺失技能：{}", installed.len(), installed.join("、")),
+                    None,
+                    None,
+                    cx,
+                );
+                self.refresh_skills_report(cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("批量补齐失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn skills_preview_update(&mut self, skill_name: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            return;
+        };
+        match preview_skill_update_diffs(skill_name, &root, self.store.data_dir()) {
+            Ok(preview) => {
+                if preview.files.is_empty() {
+                    self.push_toast(
+                        ToastKind::Info,
+                        format!("「{skill_name}」与内置标准版本内容完全一致"),
+                        None,
+                        None,
+                        cx,
+                    );
+                    self.skill_diff_preview = None;
+                } else {
+                    self.skill_diff_selected_file = 0;
+                    self.skill_diff_preview = Some(preview);
+                }
+                cx.notify();
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("生成 Diff 预览失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn skills_confirm_update(&mut self, skill_name: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            return;
+        };
+        match update_skill_with_backup(skill_name, &root, self.store.data_dir()) {
+            Ok(backup) => {
+                self.skill_diff_preview = None;
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已更新「{skill_name}」（旧版已备份：{}）", backup.created_label),
+                    None,
+                    None,
+                    cx,
+                );
+                self.refresh_skills_report(cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("安全更新失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn skills_rollback_one(&mut self, skill_name: &str, cx: &mut Context<Self>) {
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            return;
+        };
+        match rollback_skill_from_latest_backup(skill_name, &root, self.store.data_dir()) {
+            Ok(backup) => {
+                self.skill_diff_preview = None;
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已将「{skill_name}」回滚到备份 {}", backup.created_label),
+                    None,
+                    None,
+                    cx,
+                );
+                self.refresh_skills_report(cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("回滚备份失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn skills_submit_create_custom(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            return;
+        };
+        let name = self.skill_create_name_input.read(cx).text().trim().to_string();
+        let summary = self
+            .skill_create_summary_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        let trigger = self
+            .skill_create_trigger_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        match create_custom_skill(&name, &summary, &trigger, &root) {
+            Ok(_) => {
+                self.skill_create_name_input.update(cx, |i, cx| i.clear(cx));
+                self.skill_create_summary_input.update(cx, |i, cx| i.clear(cx));
+                self.skill_create_trigger_input.update(cx, |i, cx| i.clear(cx));
+                self.skill_create_open = false;
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已创建自定义技能「{name}」"),
+                    None,
+                    None,
+                    cx,
+                );
+                self.refresh_skills_report(cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("新建 Skill 失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn skills_submit_import_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.active_skills_root(self.skills_scope) else {
+            return;
+        };
+        let src = self.skill_import_path_input.read(cx).text().trim().to_string();
+        let override_name = self.skill_import_name_input.read(cx).text().trim().to_string();
+        let override_opt = if override_name.is_empty() {
+            None
+        } else {
+            Some(override_name.as_str())
+        };
+        match import_skill_from_folder(std::path::Path::new(&src), &root, override_opt) {
+            Ok(imported) => {
+                self.skill_import_path_input.update(cx, |i, cx| i.clear(cx));
+                self.skill_import_name_input.update(cx, |i, cx| i.clear(cx));
+                self.skill_import_open = false;
+                let dir_name = imported
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("skill");
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已安全导入自定义技能「{dir_name}」"),
+                    None,
+                    None,
+                    cx,
+                );
+                self.refresh_skills_report(cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("导入 Skill 失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn skills_open_skill_md(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        if let Some(proj) = self.selected_project.clone() {
+            let proj_path = std::path::Path::new(&proj);
+            if let Ok(rel) = path.strip_prefix(proj_path) {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                self.settings_open = false;
+                self.navigate_to(
+                    NavigationTarget::FileLocation {
+                        project_path: proj,
+                        rel_path: rel_str,
+                        line: None,
+                        open_in_split: false,
+                    },
+                    cx,
+                );
+                return;
+            }
+        }
+        if let Err(err) = open_with_system_default(path) {
+            self.push_toast(
+                ToastKind::Warning,
+                format!("打开 SKILL.md 失败：{err}"),
+                None,
+                None,
+                cx,
+            );
+        }
+    }
+
+    /// 供 6.3 各工作流入口复用的前置 Skill 体检门禁：若已就绪直接执行，否则弹出温和补齐引导。
+    pub fn ensure_skill_or_prompt(
+        &mut self,
+        skill_name: &str,
+        action: PendingAiWorkflowAction,
+        cx: &mut Context<Self>,
+    ) {
+        let proj = self.selected_project.as_deref().map(std::path::Path::new);
+        let preflight = check_skill_availability(skill_name, self.store.data_dir(), proj);
+        if preflight.available {
+            self.execute_ai_workflow_action(action, cx);
+        } else {
+            let install_scope = preflight.recommended_scope;
+            self.pending_skill_preflight = Some(PendingSkillPreflight {
+                preflight,
+                install_scope,
+                action,
+            });
+            cx.notify();
+        }
+    }
+
+    pub fn cancel_skill_preflight(&mut self, cx: &mut Context<Self>) {
+        self.pending_skill_preflight = None;
+        cx.notify();
+    }
+
+    pub fn confirm_skill_preflight_and_continue(&mut self, cx: &mut Context<Self>) {
+        let Some(pending) = self.pending_skill_preflight.take() else {
+            return;
+        };
+        let Some(root) = self.active_skills_root(pending.install_scope) else {
+            self.push_toast(
+                ToastKind::Warning,
+                "无法解析目标 .agents/skills 目录",
+                None,
+                None,
+                cx,
+            );
+            return;
+        };
+        match install_bundled_skill(&pending.preflight.skill_name, &root, self.store.data_dir()) {
+            Ok(_) => {
+                self.push_toast(
+                    ToastKind::Success,
+                    format!(
+                        "已补齐核心技能「{}」，继续执行工作流",
+                        pending.preflight.skill_name
+                    ),
+                    None,
+                    None,
+                    cx,
+                );
+                self.refresh_skills_report(cx);
+                self.execute_ai_workflow_action(pending.action, cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("补齐技能失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// 6.3 实际 AI 工作流分派入口（本段 6.2.3 先完成体检与补齐闭环，6.3.1/6.3.2 接入真实流式执行）。
+    pub fn execute_ai_workflow_action(
+        &mut self,
+        action: PendingAiWorkflowAction,
+        cx: &mut Context<Self>,
+    ) {
+        let label = match action {
+            PendingAiWorkflowAction::StepInit { .. } => "/step-init",
+            PendingAiWorkflowAction::StepWork { .. } => "/step-work",
+            PendingAiWorkflowAction::StepFinish { .. } => "/step-finish",
+            PendingAiWorkflowAction::StepDesign { .. } => "/step-design",
+            PendingAiWorkflowAction::GitAutoCommit { .. } => "/auto-commit",
+        };
+        self.push_toast(
+            ToastKind::Info,
+            format!("前置技能体检已通过：{label} 工作流就绪"),
+            None,
+            None,
+            cx,
+        );
     }
 
     // ==================== 步骤 4 开发步骤专题方法 ====================
@@ -4584,6 +5056,11 @@ impl Render for ProjectsMgrApp {
         } else {
             None
         };
+        let preflight_overlay = if self.pending_skill_preflight.is_some() {
+            Some(render_skill_preflight_modal(self, cx))
+        } else {
+            None
+        };
         let toast_layer = render_toast_stack(
             &self.toasts,
             t,
@@ -4637,6 +5114,7 @@ impl Render for ProjectsMgrApp {
             .when_some(quick_open_overlay, |el, qo| el.child(qo))
             .when_some(command_palette_overlay, |el, cp| el.child(cp))
             .when_some(settings_overlay, |el, s| el.child(s))
+            .when_some(preflight_overlay, |el, pf| el.child(pf))
             .when_some(merge_chain_overlay, |el, mc| el.child(mc))
             .when_some(confirm, |el, c| el.child(c))
             .when_some(toast_layer, |el, tl| el.child(tl))
