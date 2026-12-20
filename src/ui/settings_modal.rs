@@ -4,6 +4,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, r
 
 use crate::ai::{AiProfile, AiProviderKind};
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::skills_center::render_skills_center_tab;
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
 
 /// 设置中心二级页签
@@ -23,35 +24,7 @@ pub fn render_settings_modal(
 
     let body: AnyElement = match active_tab {
         SettingsTab::AiProviders => render_ai_providers_tab(app, cx),
-        SettingsTab::SkillsCenter => div()
-            .flex_1()
-            .min_h_0()
-            .p(px(18.0))
-            .child(
-                div()
-                    .p(px(16.0))
-                    .rounded(px(metrics::RADIUS_MD))
-                    .bg(rgb(t.bg_canvas))
-                    .border_1()
-                    .border_color(rgb(t.border_subtle))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .text_size(px(metrics::FONT_MD))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(t.text_primary))
-                            .child(".agents 技能管理中心"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(metrics::FONT_SM))
-                            .text_color(rgb(t.text_secondary))
-                            .child("用户全局与当前项目 .agents/skills 扫描、一键补齐、更新前 Diff 预览与备份回滚将在 6.2 接入。"),
-                    ),
-            )
-            .into_any_element(),
+        SettingsTab::SkillsCenter => render_skills_center_tab(app, cx),
     };
 
     div()
