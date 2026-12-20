@@ -3,12 +3,32 @@
 use gpui::{AnyElement, Hsla, SharedString, div, prelude::*, px, rgb, rgba};
 use serde::{Deserialize, Serialize};
 
-/// 主题标识（预留枚举供步骤 7.1 扩展可选副主题，首次启动永远默认米黄色）
+/// 主题标识（首次启动与重置默认永远保持米黄羊皮纸，支持按需即时切换可选副主题）
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeId {
     #[default]
     WarmBeige,
+    ZedWarmGray,
+    ZedDark,
+}
+
+impl ThemeId {
+    pub const fn all_presets() -> &'static [Self] {
+        &[Self::WarmBeige, Self::ZedWarmGray, Self::ZedDark]
+    }
+
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::WarmBeige => "米黄（默认）",
+            Self::ZedWarmGray => "Zed 暖灰浅色",
+            Self::ZedDark => "Zed 深色",
+        }
+    }
+
+    pub const fn is_dark(self) -> bool {
+        matches!(self, Self::ZedDark)
+    }
 }
 
 /// 统一桌面主题色板（所有界面颜色一律从本结构体读取，禁止在业务视图散落硬编码色值）
@@ -110,10 +130,90 @@ impl ThemePalette {
         }
     }
 
+    /// 可选副主题 1：Zed 暖灰浅色（中性低饱和暖灰，高 DPI 锐利细边框与清晰层级）
+    pub const fn zed_warm_gray() -> Self {
+        Self {
+            id: ThemeId::ZedWarmGray,
+            name: "Zed 暖灰浅色",
+
+            bg_canvas: 0xF5F5F3,
+            bg_topbar: 0xEAEAE6,
+            bg_sidebar: 0xEFEFEC,
+            bg_statusbar: 0xE6E6E2,
+            bg_panel: 0xFFFFFF,
+            bg_card: 0xFAFAF8,
+            bg_card_hover: 0xEDEDEA,
+            bg_card_active: 0xE2E3DF,
+            bg_input: 0xFFFFFF,
+            bg_track: 0xDFDFDA,
+            bg_modal_backdrop: 0x1E2024,
+
+            border_subtle: 0xDADAD4,
+            border_strong: 0xB8B8B0,
+
+            text_primary: 0x1E2228,
+            text_secondary: 0x4E5560,
+            text_muted: 0x737B87,
+            text_on_accent: 0xFFFFFF,
+
+            accent_primary: 0x1A65A3,
+            accent_emerald: 0x147852,
+            accent_amber: 0xA65D08,
+            accent_rose: 0xBA2844,
+            accent_violet: 0x6747A6,
+
+            font_ui: "Microsoft YaHei UI",
+            font_mono: "Cascadia Mono",
+        }
+    }
+
+    /// 可选副主题 2：Zed 深色（高对比柔和暗灰蓝底色，夜间护眼且保持 WCAG 可读性）
+    pub const fn zed_dark() -> Self {
+        Self {
+            id: ThemeId::ZedDark,
+            name: "Zed 深色",
+
+            bg_canvas: 0x1B1E23,
+            bg_topbar: 0x16191E,
+            bg_sidebar: 0x1E2228,
+            bg_statusbar: 0x14171C,
+            bg_panel: 0x22262E,
+            bg_card: 0x262B34,
+            bg_card_hover: 0x2F3542,
+            bg_card_active: 0x353D4C,
+            bg_input: 0x191D23,
+            bg_track: 0x323947,
+            bg_modal_backdrop: 0x0A0C0F,
+
+            border_subtle: 0x313846,
+            border_strong: 0x495367,
+
+            text_primary: 0xEEF1F6,
+            text_secondary: 0xB7C0CE,
+            text_muted: 0x8A94A6,
+            text_on_accent: 0x101318,
+
+            accent_primary: 0x72B8F7,
+            accent_emerald: 0x5AD99E,
+            accent_amber: 0xF2B65A,
+            accent_rose: 0xF68095,
+            accent_violet: 0xBE9EF7,
+
+            font_ui: "Microsoft YaHei UI",
+            font_mono: "Cascadia Mono",
+        }
+    }
+
     pub const fn for_id(id: ThemeId) -> Self {
         match id {
             ThemeId::WarmBeige => Self::warm_beige(),
+            ThemeId::ZedWarmGray => Self::zed_warm_gray(),
+            ThemeId::ZedDark => Self::zed_dark(),
         }
+    }
+
+    pub const fn is_dark(&self) -> bool {
+        self.id.is_dark()
     }
 }
 
@@ -210,40 +310,48 @@ mod tests {
 
     #[test]
     fn warm_beige_palette_meets_high_readability_contrast() {
-        let p = ThemePalette::warm_beige();
-        for bg in [
-            p.bg_canvas,
-            p.bg_topbar,
-            p.bg_sidebar,
-            p.bg_statusbar,
-            p.bg_panel,
-            p.bg_card,
-            p.bg_card_active,
-        ] {
-            let primary_ratio = contrast_ratio(p.text_primary, bg);
-            assert!(
-                primary_ratio >= 7.0,
-                "主文字在背景 0x{bg:06X} 上的对比度应 >= 7.0，实际 {primary_ratio:.2}"
-            );
-            let secondary_ratio = contrast_ratio(p.text_secondary, bg);
-            assert!(
-                secondary_ratio >= 4.5,
-                "次级文字在背景 0x{bg:06X} 上的对比度应 >= 4.5，实际 {secondary_ratio:.2}"
-            );
-        }
+        assert_eq!(ThemeId::default(), ThemeId::WarmBeige);
+        assert_eq!(ThemePalette::default().id, ThemeId::WarmBeige);
 
-        for accent in [
-            p.accent_primary,
-            p.accent_emerald,
-            p.accent_amber,
-            p.accent_rose,
-            p.accent_violet,
-        ] {
-            let ratio = contrast_ratio(accent, p.bg_panel);
-            assert!(
-                ratio >= 4.5,
-                "语义强调色 0x{accent:06X} 在面板底上的对比度应 >= 4.5，实际 {ratio:.2}"
-            );
+        for &id in ThemeId::all_presets() {
+            let p = ThemePalette::for_id(id);
+            for bg in [
+                p.bg_canvas,
+                p.bg_topbar,
+                p.bg_sidebar,
+                p.bg_statusbar,
+                p.bg_panel,
+                p.bg_card,
+                p.bg_card_active,
+            ] {
+                let primary_ratio = contrast_ratio(p.text_primary, bg);
+                assert!(
+                    primary_ratio >= 7.0,
+                    "主题 {} 主文字在背景 0x{bg:06X} 上的对比度应 >= 7.0，实际 {primary_ratio:.2}",
+                    p.name
+                );
+                let secondary_ratio = contrast_ratio(p.text_secondary, bg);
+                assert!(
+                    secondary_ratio >= 4.5,
+                    "主题 {} 次级文字在背景 0x{bg:06X} 上的对比度应 >= 4.5，实际 {secondary_ratio:.2}",
+                    p.name
+                );
+            }
+
+            for accent in [
+                p.accent_primary,
+                p.accent_emerald,
+                p.accent_amber,
+                p.accent_rose,
+                p.accent_violet,
+            ] {
+                let ratio = contrast_ratio(accent, p.bg_panel);
+                assert!(
+                    ratio >= 4.5,
+                    "主题 {} 语义强调色 0x{accent:06X} 在面板底上的对比度应 >= 4.5，实际 {ratio:.2}",
+                    p.name
+                );
+            }
         }
     }
 }

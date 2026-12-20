@@ -8,4 +8,7 @@ pub mod watcher;
 pub use engine::{DEFAULT_CACHE_TTL, DEFAULT_CONCURRENCY, MonitorEngine};
 pub use git_probe::{DEFAULT_GIT_PROBE_TIMEOUT, parse_porcelain_v2, probe_git_summary};
 pub use steps_probe::{count_open_fixes_light, parse_light_frontmatter, probe_steps_summary};
-pub use watcher::{DEFAULT_DEBOUNCE_WINDOW, MAX_WATCHED_PROJECTS, ProjectWatcher, WatchEvent};
+pub use watcher::{
+    DEFAULT_DEBOUNCE_WINDOW, MAX_WATCHED_PROJECTS, ProjectWatcher, WatchEvent,
+    select_lru_watched_paths,
+};

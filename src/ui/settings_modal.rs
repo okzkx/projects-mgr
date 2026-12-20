@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, r
 use crate::ai::{AiProfile, AiProviderKind};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::skills_center::render_skills_center_tab;
-use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
+use crate::ui::theme::{ThemeId, ThemePalette, badge_pill, color_alpha, metrics};
 
 /// 设置中心二级页签
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -97,24 +97,68 @@ pub fn render_settings_modal(
                                     }),
                                 )),
                         )
-                        .child(
-                            div()
-                                .id("settings-modal-close")
-                                .cursor_pointer()
-                                .px(px(9.0))
-                                .py(px(3.0))
-                                .rounded(px(metrics::RADIUS_SM))
-                                .bg(rgb(t.bg_card))
-                                .hover(|s| s.bg(rgb(t.bg_card_hover)))
-                                .border_1()
-                                .border_color(rgb(t.border_subtle))
-                                .text_size(px(metrics::FONT_XS))
-                                .text_color(rgb(t.text_secondary))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_settings_modal(cx);
-                                }))
-                                .child("关闭"),
-                        ),
+                        .child({
+                            let mut right_bar = div().flex().items_center().gap(px(5.0));
+                            for &tid in ThemeId::all_presets() {
+                                let is_cur = app.theme.id == tid;
+                                right_bar = right_bar.child(
+                                    div()
+                                        .id(SharedString::from(format!(
+                                            "settings-theme-{:?}",
+                                            tid
+                                        )))
+                                        .cursor_pointer()
+                                        .px(px(7.0))
+                                        .py(px(2.5))
+                                        .rounded(px(metrics::RADIUS_SM))
+                                        .bg(if is_cur {
+                                            rgb(t.bg_card_active)
+                                        } else {
+                                            rgb(t.bg_card)
+                                        })
+                                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                        .border_1()
+                                        .border_color(if is_cur {
+                                            rgb(t.accent_primary)
+                                        } else {
+                                            rgb(t.border_subtle)
+                                        })
+                                        .text_size(px(10.5))
+                                        .font_weight(if is_cur {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .text_color(if is_cur {
+                                            rgb(t.accent_primary)
+                                        } else {
+                                            rgb(t.text_secondary)
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.set_theme(tid, cx);
+                                        }))
+                                        .child(tid.short_label()),
+                                );
+                            }
+                            right_bar.child(
+                                div()
+                                    .id("settings-modal-close")
+                                    .cursor_pointer()
+                                    .px(px(9.0))
+                                    .py(px(3.0))
+                                    .rounded(px(metrics::RADIUS_SM))
+                                    .bg(rgb(t.bg_card))
+                                    .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                    .border_1()
+                                    .border_color(rgb(t.border_subtle))
+                                    .text_size(px(metrics::FONT_XS))
+                                    .text_color(rgb(t.text_secondary))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.close_settings_modal(cx);
+                                    }))
+                                    .child("关闭"),
+                            )
+                        }),
                 )
                 .child(body),
         )

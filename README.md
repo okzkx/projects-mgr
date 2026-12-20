@@ -1,34 +1,118 @@
-# projects-mgr（项目管理器）
+# projects-mgr — 本地多项目管理桌面工作台
 
-> 一款基于 Rust 与 GPUI、偏向 Zed 编辑器高密度克制布局与默认米黄色主题的本地多项目管理桌面工作台，将「开发步骤（严格只认 `.agents/steps`）」「Git 管理」「文件管理与预览」三大专题与大模型 CLI / API Key 协同有机整合在一个应用内，方便同时监控与推进多个本地项目。
+> 基于 **Rust 2024 + GPUI 0.3** 打造的原生 Windows 桌面多项目管理工作台。视觉偏向 Zed 编辑器高密度克制布局，首次启动默认采用温润护眼的**米黄羊皮纸**主题（支持一键无闪烁切换 Zed 暖灰浅色 / Zed 深色）。
 
-## 快速开始
+`projects-mgr` 将多项目全局监控与「**开发步骤**（严格只认 `.agents/steps`）」「**Git 管理**」「**文件管理与预览**」三大专题有机打通，同时接入安全可控的大模型 CLI / HTTP API 调度中心、两层 `.agents/skills` 技能管理中心以及右侧上下文 AI 对话抽屉。
 
-工程初始化于 2026-12-21，当前已完成工程骨架与全套开发步骤路线立案，尚未开始业务代码编写（后续在步骤 1.1 中建立 Rust 2024 + GPUI 0.3 工程配置并逐步落地）。
+---
 
-- 开发总路线图：[`.agents/steps/学习目标实现步骤.md`](.agents/steps/学习目标实现步骤.md)
-- 待修复清单：[`.agents/steps/待修复清单/待修复清单.md`](.agents/steps/待修复清单/待修复清单.md)
-- 外置拓展需求：[`.agents/steps/外置拓展需求/外置拓展需求.md`](.agents/steps/外置拓展需求/外置拓展需求.md)
+## 核心能力一览
 
-### 规划技术栈与核心定位
+### 1. 多项目全局监控与总览指挥台（M1 / M5）
+- 支持单目录添加、父目录两层批量扫描，以及一键从旧版 `agy-projects` / `agy-steps` 插件导入项目清单。
+- 左侧项目栏支持按名称/分支/路径搜索、6 态筛选（全部 / 进行中 / 有变更 / 待同步 / 有修复 / 有步骤）、4 维排序与置顶。
+- 「全部项目总览」（`Ctrl+0`）一屏汇聚所有项目的 Git 脏文件、分支超前/落后与开发步骤进度，支持一键跳转任意专题。
+- 内置受控并发探测与防抖文件监听（活跃监听上限 `16` 个并按 LRU 自动置顶保活当前项目），同时监控 20+ 项目不卡顿、不耗尽文件句柄。
 
-- **桌面端底座**：Rust 2024 + GPUI（参考同工作区 `win-software-mgr` 的 GPUI 0.3 桌面实践），偏向 Zed 编辑器信息密度与键盘流，默认提供温润米黄色主题。
-- **多项目全局管理**：整合现有 `agy-projects` 与 `agy-steps` 插件的全局多项目监控能力，在统一侧栏与全局总览中同时掌握所有项目的分支状态、变更计数、远端同步、步骤进度与待修复数量。
-- **三大核心专题与有机联动**：开发步骤专题（**运行时严格只认 `<项目根>/.agents/steps`**，做完后即可直接打开本仓库管理自身开发步骤）、Git 管理专题、文件管理与预览专题，三者之间支持全链路双向跳转、分屏对照与统一命令面板。
-- **大模型 CLI / API Key 协同与 `.agents` 技能管理**：支持调用本机 `agy`、`claude`、`codex`、`gemini` 或自定义 CLI，也支持安全配置 OpenAI 兼容 / Anthropic HTTP API Key，内置对用户及项目 `.agents/skills` 所需工作流 Skill（如 `step-init`、`step-design`、`step-work`、`step-finish`、`auto-commit`、`merge-chain`）的检测、添加与安全更新，支持通过 `/step-init` 智能查阅项目既有文档、Git 提交历史与具体源码实现来还原并标准化 `.agents/steps`，并驱动步骤施工收官、Git 自动提交/生成提交语以及带三专题上下文注入的侧边 AI 对话。
+### 2. 开发步骤专题与严格单路径引擎（M4）
+- **严格单路径约定**：运行时**只识别 `<项目根>/.agents/steps`**（遵循 `schema: agy-steps/v1`），绝不回退扫描历史路径；无 `.agents/steps` 的项目会给出清晰单路径空态页并支持一键触发 `/step-init`。
+- 完整呈现路线图总体进度条、暖琥珀「下一步推进」聚焦卡、已收官步骤折叠收纳、大步骤/分段「计划 vs 结果」对照、`N.M.K` 小步任务表、待修复清单、外置拓展需求与三视角笔记库。
+- 内置复用 Markdown 阅读器，保存文档后防抖自动刷新，支持打开本仓库自身进行完整自举管理。
 
-## 目录结构
+### 3. Git 管理可视化工作台（M3）
+- 原生 Git 执行层（强制 UTF-8、防锁冲突），支持四态本地变更树（冲突 / 已暂存 / 未暂存 / 未跟踪）、单行与批量暂存/撤暂存/安全放弃、中文提交与 Amend 修正。
+- 内置 Unified 与 Split 双模式词级高亮 Diff 阅读器。
+- 支持分页加载的 8 色多车道提交历史分支图（10,000 笔提交亚秒级排布）、分支与 Worktree 切换/新建/安全删除、Stash 暂存栈、单仓与全局一键 Fetch/Push，以及交互式 **Merge Chain** 灯笼合并（含按指定截止提交部分合入）。
 
-| 路径 | 用途 |
-|------|------|
-| `AGENTS.md` | Agent 行为总纲与目录约定 |
-| `.agents/steps/` | 本工程（亦是本软件运行时唯一识别）的开发步骤路线图、分段计划与登记处 |
-| `.agents/docs/` | 背景知识、设计取舍与排查结论（解释型知识，非运行时配置） |
-| `.agents/rules/` | 稳定的必须/禁止约束，相关任务显式引用 |
-| `.agents/skills/` | 可执行流程、工具封装与显式入口 |
+### 4. 文件管理、多格式预览与在线编辑（M2）
+- 懒加载安全目录树（防路径越界、显示 Git 状态角标与祖先冒泡圆点）、新建/重命名/资源管理器定位。
+- 主区多标签支持 25+ 语言暖调语法高亮、大文件/二进制安全分流、Markdown / CSV 表格 / SVG / 位图富预览，以及行内编辑与 `mtime` 外部修改防覆盖保护（`Ctrl+S`）。
+- 支持 `Ctrl+P` 全工程文件名模糊定位与 `Ctrl+Shift+F` 并发全文搜索（跳过构建噪声目录但保留 `.agents/steps`）。
 
-## 参与约定
+### 5. 三大专题有机联动与左右分屏（M5）
+- 应用级统一导航栈支持 `Alt+←` / `Alt+→` 跨项目跨专题无缝前进后退。
+- 完整打通 **步骤 ↔ Git**（自动追踪两级分支 `step/<N>` / `step/<N.M>` 与 `N.M.K` 任务提交）、**步骤 ↔ 文件**（待修复代码落点直达行号、文件内步骤文档一键回看板）与 **Git ↔ 文件** 6 向直达，并支持左右主副分屏对照编辑。
+- `Ctrl+Shift+P` 统一命令面板与 `Ctrl+K` 跨专题聚合检索。
 
-- Agent 协作规范见 [AGENTS.md](AGENTS.md)。
-- 开发步骤遵循 `schema: agy-steps/v1` 规范与两级分支推进方式（`main` → `step/<N>` → `step/<N.M>` → `N.M.K` 单笔提交）。
-- 长期知识沉淀到 `.agents/docs/`，硬约束进入 `.agents/rules/`，可执行流程进入 `.agents/skills/`。
+### 6. 大模型 CLI/API 安全调度、`.agents` 技能中心与上下文 AI 抽屉（M6）
+- **多供应方配置与安全红线**：支持多套 Profile 在本机 CLI（自动探测 `agy` / `claude` / `codex` / `gemini` 及自定义模板）与 OpenAI 兼容 / Anthropic HTTP API 间自由切换；API Key 通过 **Windows 原生 DPAPI** 加密存于应用独立数据目录（`%LOCALAPPDATA%\projects-mgr\secrets.dat`）或绑定环境变量名，**严禁以明文写入任何项目仓库或运行日志**。
+- **两层 `.agents/skills` 技能管理中心**：内置 `step-init`、`step-design`、`step-work`、`step-finish`、`auto-commit`、`merge-chain` 六大核心技能清单；扫描用户全局与当前项目两层目录，精准区分「已就绪 / 缺失 / 可更新 / 本地已自定义」；更新前必展示逐行 Diff 并自动备份旧目录至独立数据目录 `skill-backups/`，支持逐字节一键回滚，绝不静默覆盖手工定制。
+- **一键 AI 工作流**：开发步骤支持 `/step-init`（先查既有文档、Git 历史与源码再标准化，保留旧文档）、`/step-work`、`/step-finish`、`/step-design` 及实时流式任务日志抽屉（支持进程树强杀中止与重跑）；Git 侧支持「AI 自动分步提交」（默认仅本地提交）、「AI 生成提交语」（仅读已暂存 Diff 并仅回填输入框不擅自提交）与「AI 解读变更」。
+- **右侧可折叠 AI 对话抽屉（`Ctrl+J`）**：按项目路径哈希独立持久化在应用数据目录 `chats/` 下；三大专题均可点「+ AI」一键挂入源码/选区/Diff/提交/分段/修复上下文胶囊（自动去重、12,000 字温和截断）；AI 回复中的真实源码路径、提交短哈希与步骤号自动生成已校验的可点击反向直达芯片。
+
+---
+
+## 环境要求与构建运行
+
+### 环境要求
+- Windows 10 / 11（x64）
+- Rust 工具链（支持 Edition 2024，MSVC 工具链）与 Git 2.30+
+- （可选）Windows SDK `rc.exe`（自动用于嵌入应用图标与版本信息）
+
+### 常用构建与验证命令
+```powershell
+# 开发模式编译并启动
+cargo run
+
+# 静态检查（零警告要求）
+cargo clippy --all-targets -- -D warnings
+
+# 运行全部单元、集成与高负载性能压测
+cargo test
+
+# 构建 Windows Release 正式版（无黑框启动、带米黄色应用图标、LTO 瘦身）
+cargo build --release
+```
+
+### 命令行参数
+```powershell
+# 直接打开指定项目目录并定位到指定专题（steps / git / files）
+projects-mgr.exe D:\Workspace\MyRepo --topic steps
+
+# 启动时直接进入全部项目总览 / 打开右侧 AI 抽屉 / 打开技能中心
+projects-mgr.exe --overview
+projects-mgr.exe D:\Workspace\MyRepo --open-chat
+projects-mgr.exe D:\Workspace\MyRepo --open-settings=skills
+
+# 使用独立状态目录（适合隔离测试，不污染默认配置）
+projects-mgr.exe --state-dir C:\Temp\pm_state
+
+# 命令行环境自检（打印当前目录 Git 与 .agents/steps 探测结果）
+projects-mgr.exe --self-check
+```
+
+---
+
+## 全局快捷键速查（应用内按 `Ctrl+/` 随时查看）
+
+| 分类 | 快捷键 | 功能 |
+|---|---|---|
+| 导航与专题 | `Ctrl+0` | 打开全部项目总览指挥台 |
+| 导航与专题 | `Ctrl+1` / `Ctrl+2` / `Ctrl+3` | 切换到开发步骤 / Git 管理 / 文件与预览专题 |
+| 导航与专题 | `Alt+←` / `Alt+→` | 跨专题导航后退 / 前进 |
+| 检索与命令 | `Ctrl+Shift+P` | 打开统一命令面板（支持切主题、切项目与全功能入口） |
+| 检索与命令 | `Ctrl+K` | 打开跨专题聚合检索（项目、步骤、文件、提交） |
+| 检索与命令 | `Ctrl+P` | 快速定位工程文件 |
+| 检索与命令 | `Ctrl+Shift+F` | 全工程全文搜索 |
+| 编辑与工作区 | `Ctrl+F` | 在当前打开文件内查找 |
+| 编辑与工作区 | `Ctrl+S` | 保存当前编辑文件 |
+| 编辑与工作区 | `Ctrl+B` | 展开 / 收起左侧项目栏 |
+| 编辑与工作区 | `Ctrl+J` | 展开 / 收起右侧 AI 对话抽屉 |
+| 编辑与工作区 | `Ctrl+R` | 并发刷新全部监控项目 |
+| 帮助与系统 | `Ctrl+/` | 打开 / 关闭快捷键速查表弹窗 |
+| 帮助与系统 | `Esc` | 按层级关闭最顶层弹窗或浮层 |
+| 帮助与系统 | `Ctrl+Q` | 安全退出工作台 |
+
+---
+
+## 数据存储与隐私安全说明
+
+所有运行时配置、加密凭据、任务日志、Skill 自动备份与项目对话记录均统一存放在应用独立数据目录（默认 `%LOCALAPPDATA%\projects-mgr\`，可通过 `--state-dir` 重定向），**绝不向被管理的任何项目仓库写入密钥、缓存或运行态文件**：
+
+- `projects.json`：监控项目清册（原子写入 + 损坏备份恢复）
+- `ui_state.json`：窗口位置、侧栏/AI 抽屉宽度与主题选择（默认米黄羊皮纸）
+- `ai_profiles.json`：非敏感模型配置（不含明文 Key）
+- `secrets.dat`：经 Windows DPAPI 当前用户上下文加密的 API Key 密文
+- `installed_skills.json` 与 `skill-backups/`：核心 Skill 安装指纹与更新前整目录自动备份
+- `ai_logs/runs.jsonl` 与 `ai_tasks_history.json`：脱敏后的 AI 运行日志与工作流历史
+- `chats/<项目路径哈希>.json`：按项目隔离的多轮上下文对话记录

@@ -10,6 +10,7 @@ pub mod git_pane;
 pub mod overview_pane;
 pub mod preview;
 pub mod settings_modal;
+pub mod shortcuts;
 pub mod sidebar;
 pub mod skills_center;
 pub mod statusbar;
