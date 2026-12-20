@@ -4,8 +4,8 @@ kind: step
 id: 6
 title: 大模型CLI与API调度及AI协同
 milestone: M6
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 建立大模型本地 CLI 与 HTTP API Key 安全调度中心、用户 .agents/skills 技能检测/添加/安全更新能力，以及开发步骤/Git AI 一键工作流与带反向跳转的上下文 AI 对话抽屉
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 6：大模型 CLI 与 API 调度及 AI 协同
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 在前五步已经形成完整纯本地闭环的基础上，接入安全可控的大模型 CLI（如 `agy`、`claude`、`codex`、`gemini` 及自定义命令）与 HTTP API Key 调度引擎，同时补齐用户与项目 `.agents/skills` 核心技能的检测、添加与安全更新能力，把 AI 自然融入开发步骤、Git 提交与右侧上下文对话抽屉；本步骤严守安全红线，绝不把 API Key 写入任何项目仓库，也绝不静默覆盖用户自定义 Skill 或在后台偷偷花钱调用。
 
