@@ -7,7 +7,7 @@ use projects_mgr::cli::CliOptions;
 use projects_mgr::logging::{self, LogLevel};
 use projects_mgr::monitor::MonitorEngine;
 use projects_mgr::storage::resolve_app_data_dir;
-use projects_mgr::ui::SkeletonView;
+use projects_mgr::ui::{ProjectsMgrApp, bind_app_keys};
 
 fn main() {
     let opts = CliOptions::parse_from(std::env::args());
@@ -50,7 +50,13 @@ fn main() {
         return;
     }
 
+    let state_dir_for_ui = opts.state_dir.clone();
+    let target_dir_for_ui = opts.target_dir.clone();
+    let topic_for_ui = opts.initial_topic;
+
     application().run(move |cx: &mut App| {
+        bind_app_keys(cx);
+
         cx.on_window_closed(|cx, _window_id| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -58,7 +64,7 @@ fn main() {
         })
         .detach();
 
-        let bounds = Bounds::centered(None, size(px(1180.0), px(760.0)), cx);
+        let bounds = Bounds::centered(None, size(px(1320.0), px(820.0)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -68,7 +74,16 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |_, cx| cx.new(SkeletonView::new),
+            move |_, cx| {
+                cx.new(|cx| {
+                    ProjectsMgrApp::new(
+                        state_dir_for_ui.clone(),
+                        target_dir_for_ui.clone(),
+                        topic_for_ui,
+                        cx,
+                    )
+                })
+            },
         )
         .detach_and_log_err(cx);
 
