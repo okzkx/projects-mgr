@@ -1,6 +1,8 @@
-//! GPUI 桌面工作台界面模块：默认米黄色主题色板、公共视觉原语与四区工作台主视图。
+//! GPUI 桌面工作台界面模块：默认米黄色主题色板、公共视觉原语、多项目侧栏与四区主视图。
 
+pub mod add_project_modal;
 pub mod app_view;
+pub mod sidebar;
 pub mod statusbar;
 pub mod theme;
 pub mod topbar;
