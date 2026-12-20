@@ -8,6 +8,7 @@ pub mod merge_chain;
 pub mod ops;
 pub mod runner;
 pub mod status;
+pub mod step_tracker;
 
 pub use branches::{
     BranchInfo, FetchRepoResult, StashEntry, WorktreeInfo, checkout_branch, create_branch,
@@ -36,4 +37,9 @@ pub use runner::{
 };
 pub use status::{
     GitChangeEntry, GitChangeGroup, GitWorkingStatus, get_working_status, parse_porcelain_v2_z,
+};
+pub use step_tracker::{
+    CommitStepBadge, MergeTarget, StepBranchLink, StepGitTrackerData, TaskCommitLink,
+    build_step_git_tracker, extract_merge_target_from_subject, extract_segment_id_from_branch,
+    extract_step_id_from_branch, extract_task_ids_from_commit_subject,
 };
