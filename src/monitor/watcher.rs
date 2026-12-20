@@ -32,10 +32,56 @@ struct WatchedRoot {
     watch_paths: Vec<PathBuf>,
 }
 
+/// 过滤高频构建噪声目录与 `.git` 内部易变文件，防止监听抖动
+pub fn should_ignore_watch_path(path: &Path) -> bool {
+    let mut prev_was_git = false;
+    for comp in path.components() {
+        let name = comp.as_os_str().to_string_lossy();
+        let lower = name.to_ascii_lowercase();
+        if prev_was_git {
+            if matches!(
+                lower.as_str(),
+                "objects" | "logs" | "hooks" | "info" | "commit_editmsg" | "index.lock" | "fetch_head"
+            ) {
+                return true;
+            }
+            prev_was_git = false;
+            continue;
+        }
+        if lower == ".git" {
+            prev_was_git = true;
+            continue;
+        }
+        if matches!(
+            lower.as_str(),
+            "target"
+                | "node_modules"
+                | "dist"
+                | "build"
+                | ".next"
+                | ".nuxt"
+                | ".cache"
+                | "__pycache__"
+                | ".venv"
+                | "library"
+                | "temp"
+        ) {
+            return true;
+        }
+    }
+    if let Some(fname) = path.file_name().map(|f| f.to_string_lossy().to_ascii_lowercase())
+        && (fname.ends_with(".lock") || fname.ends_with(".tmp"))
+    {
+        return true;
+    }
+    false
+}
+
 /// 跨项目防抖文件监听器
 pub struct ProjectWatcher {
     watcher: RecommendedWatcher,
     roots: Arc<Mutex<Vec<WatchedRoot>>>,
+    active_watch: Option<PathBuf>,
     stop_flag: Arc<AtomicBool>,
     debouncer_thread: Option<JoinHandle<()>>,
     raw_tx: Sender<String>,
@@ -69,6 +115,13 @@ impl ProjectWatcher {
                             .strip_prefix(&r.key)
                             .is_some_and(|rest| rest.starts_with('\\') || rest.starts_with('/'))
                 }) {
+                    let rel = changed_key
+                        .strip_prefix(&matched.key)
+                        .unwrap_or("")
+                        .trim_start_matches(['\\', '/']);
+                    if !rel.is_empty() && should_ignore_watch_path(Path::new(rel)) {
+                        continue;
+                    }
                     let _ = cb_tx.send(matched.norm_path.clone());
                 }
             }
@@ -85,12 +138,36 @@ impl ProjectWatcher {
             Self {
                 watcher,
                 roots,
+                active_watch: None,
                 stop_flag,
                 debouncer_thread: Some(debouncer_thread),
                 raw_tx,
             },
             out_rx,
         ))
+    }
+
+    /// 对当前激活的单项目挂载递归监听（自动过滤噪声目录与 `.git/objects`），使外部编辑或 Git 操作即时刷新
+    pub fn set_active_project(&mut self, active_path: Option<&str>) {
+        if let Some(prev) = self.active_watch.take() {
+            let _ = self.watcher.unwatch(&prev);
+        }
+        let Some(raw) = active_path else {
+            return;
+        };
+        let norm = normalize_project_path(raw);
+        if norm.is_empty() {
+            return;
+        }
+        let root_path = PathBuf::from(&norm);
+        if root_path.is_dir()
+            && self
+                .watcher
+                .watch(&root_path, RecursiveMode::Recursive)
+                .is_ok()
+        {
+            self.active_watch = Some(root_path);
+        }
     }
 
     /// 同步最新需要监听的项目列表（自动按 `MAX_WATCHED_PROJECTS` 上限截断）

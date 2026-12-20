@@ -11,12 +11,18 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Window, WindowBounds, actions, div, prelude::*, rgb,
 };
 
+use crate::cli::CliOptions;
 use crate::files::{
     ContentSearchError, ContentSearchOptions, ContentSearchResult, FilePreviewKind,
     GitFileBadgeMap, ProjectFileIndex, SaveOutcome, assert_inside_root, collect_git_badge_map,
     create_workspace_entry, load_file_for_preview, open_with_system_default,
     rename_workspace_entry, reveal_in_explorer, save_file_with_mtime_check,
     search_workspace_content,
+};
+use crate::git::{
+    DiffViewMode, GitChangeGroup, GitWorkingStatus, ParsedFileDiff, create_commit,
+    discard_tracked_files, discard_untracked_files, get_working_file_diff, get_working_status,
+    stage_all, stage_files, unstage_all, unstage_files,
 };
 use crate::logging;
 use crate::model::{
@@ -38,6 +44,7 @@ use crate::ui::files_pane::{
     ContextMenuState, FileDialogMode, FilesLeftPanelMode, FilesWorkspaceState, parent_rel_of,
     render_file_context_menu, render_file_entry_dialog, render_quick_open_overlay,
 };
+use crate::ui::git_pane::{GitSubTab, GitWorkspaceState, SelectedGitChange};
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
 use crate::ui::theme::ThemePalette;
@@ -109,9 +116,13 @@ pub struct ProjectsMgrApp {
     pub code_line_input: Entity<TextInput>,
     pub quick_open_input: Entity<TextInput>,
     pub content_search_input: Entity<TextInput>,
+    pub git_commit_subject_input: Entity<TextInput>,
+    pub git_commit_body_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
+    // Git 管理专题状态（3.1 本地变更与 Diff + 3.2 提交历史 + 3.3 分支与 Merge Chain）
+    pub git_state: GitWorkspaceState,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -132,14 +143,19 @@ pub struct ProjectsMgrApp {
 
 impl ProjectsMgrApp {
     pub fn new(
-        state_dir: Option<PathBuf>,
-        initial_target_dir: Option<PathBuf>,
-        initial_topic: Option<ActiveTopic>,
-        initial_open_file: Option<String>,
-        initial_search_query: Option<String>,
+        opts: CliOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let CliOptions {
+            state_dir,
+            target_dir: initial_target_dir,
+            initial_topic,
+            open_file: initial_open_file,
+            search_query: initial_search_query,
+            git_tab: initial_git_tab,
+            ..
+        } = opts;
         let mut store = match state_dir {
             Some(dir) => ProjectStore::open_in_dir(dir),
             None => ProjectStore::open_default(),
@@ -214,6 +230,14 @@ impl ProjectsMgrApp {
         let content_search_input = cx.new(|cx| {
             TextInput::new("输入关键词或正则进行全工程搜索...", theme, cx)
                 .with_height(28.0)
+        });
+        let git_commit_subject_input = cx.new(|cx| {
+            TextInput::new("提交标题（例如 feat(3.1): 中文提交说明）...", theme, cx)
+                .with_height(28.0)
+        });
+        let git_commit_body_input = cx.new(|cx| {
+            TextInput::new("可选详细正文（支持中文输入）...", theme, cx)
+                .with_height(26.0)
         });
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
@@ -355,6 +379,36 @@ impl ProjectsMgrApp {
         })
         .detach();
 
+        cx.subscribe(&git_commit_subject_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.git_state.commit_subject = text.clone();
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.git_state.commit_subject = text.clone();
+                    this.git_submit_commit(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
+        cx.subscribe(&git_commit_body_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.git_state.commit_body = text.clone();
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.git_state.commit_body = text.clone();
+                    this.git_submit_commit(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -401,7 +455,10 @@ impl ProjectsMgrApp {
             code_line_input,
             quick_open_input,
             content_search_input,
+            git_commit_subject_input,
+            git_commit_body_input,
             files_state: FilesWorkspaceState::default(),
+            git_state: GitWorkspaceState::default(),
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -436,6 +493,13 @@ impl ProjectsMgrApp {
             app.refresh_all_projects(true, cx);
         }
         app.sync_files_workspace_for_active_project(cx);
+        if let Some(gt) = initial_git_tab.as_deref().and_then(GitSubTab::from_cli_arg) {
+            app.git_state.sub_tab = gt;
+        }
+        app.sync_git_workspace_for_active_project(cx);
+        if let Some(watcher) = app.watcher.as_mut() {
+            watcher.set_active_project(app.selected_project.as_deref());
+        }
         if let Some(rel_file) = initial_open_file {
             app.open_file_in_tab(&rel_file, cx);
         }
@@ -1379,6 +1443,15 @@ impl ProjectsMgrApp {
                 self.files_state.close_tab(&rel_path);
                 cx.notify();
             }
+            ConfirmAction::DiscardGitFile { path, untracked } => {
+                self.git_execute_discard_file(path, untracked, cx);
+            }
+            ConfirmAction::DiscardAllGitChanges => {
+                self.git_execute_discard_all(cx);
+            }
+            ConfirmAction::DropGitStash { .. } | ConfirmAction::DeleteGitBranch { .. } => {
+                cx.notify();
+            }
         }
     }
 
@@ -1414,6 +1487,7 @@ impl ProjectsMgrApp {
                         this.refresh_single_project(&path, cx);
                         if active_key.as_deref() == Some(path_compare_key(&path).as_str()) {
                             this.refresh_files_workspace(cx);
+                            this.refresh_git_workspace(cx);
                         }
                     }
                 });
@@ -1448,6 +1522,10 @@ impl ProjectsMgrApp {
             self.selected_project = Some(entry.path);
             self.persist_layout_now();
             self.sync_files_workspace_for_active_project(cx);
+            self.sync_git_workspace_for_active_project(cx);
+            if let Some(watcher) = self.watcher.as_mut() {
+                watcher.set_active_project(self.selected_project.as_deref());
+            }
             cx.notify();
         }
     }
@@ -1456,8 +1534,409 @@ impl ProjectsMgrApp {
         if self.active_topic != topic {
             self.active_topic = topic;
             self.persist_layout_now();
+            if topic == ActiveTopic::Git {
+                self.refresh_git_workspace(cx);
+            }
             cx.notify();
         }
+    }
+
+    // ==================== 步骤 3 Git 管理专题方法 ====================
+
+    pub fn sync_git_workspace_for_active_project(&mut self, cx: &mut Context<Self>) {
+        let active = self.selected_project.clone();
+        self.git_state.sync_project(active.as_deref());
+        self.git_commit_subject_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.git_commit_body_input
+            .update(cx, |input, cx| input.clear(cx));
+        if active.is_some() {
+            self.refresh_git_workspace(cx);
+        }
+    }
+
+    pub fn select_git_sub_tab(&mut self, tab: GitSubTab, cx: &mut Context<Self>) {
+        self.git_state.sub_tab = tab;
+        cx.notify();
+    }
+
+    pub fn refresh_git_workspace(&mut self, cx: &mut Context<Self>) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        self.git_state.loading_status = true;
+        cx.notify();
+
+        let slot: Arc<Mutex<Option<anyhow::Result<GitWorkingStatus>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-status".to_string())
+            .spawn(move || {
+                let res = get_working_status(std::path::Path::new(&root_str));
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if !this
+                    .git_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.git_state.loading_status = false;
+                match outcome {
+                    Ok(st) => {
+                        this.git_state.status = st;
+                        this.git_state.last_error = None;
+                        this.git_state.reconcile_selected_change();
+                        this.load_selected_working_diff(cx);
+                    }
+                    Err(err) => {
+                        this.git_state.last_error = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn git_toggle_group(&mut self, group: GitChangeGroup, cx: &mut Context<Self>) {
+        self.git_state.toggle_group_collapsed(group);
+        cx.notify();
+    }
+
+    pub fn git_select_change(&mut self, path: String, group: GitChangeGroup, cx: &mut Context<Self>) {
+        self.git_state.selected_change = Some(SelectedGitChange { path, group });
+        self.load_selected_working_diff(cx);
+        cx.notify();
+    }
+
+    pub fn git_set_diff_mode(&mut self, mode: DiffViewMode, cx: &mut Context<Self>) {
+        if self.git_state.diff_mode != mode {
+            self.git_state.diff_mode = mode;
+            cx.notify();
+        }
+    }
+
+    pub fn git_toggle_diff_ignore_whitespace(&mut self, cx: &mut Context<Self>) {
+        self.git_state.diff_ignore_whitespace = !self.git_state.diff_ignore_whitespace;
+        self.load_selected_working_diff(cx);
+        cx.notify();
+    }
+
+    pub fn load_selected_working_diff(&mut self, cx: &mut Context<Self>) {
+        self.git_state.diff_generation = self.git_state.diff_generation.wrapping_add(1);
+        let gen_id = self.git_state.diff_generation;
+
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            self.git_state.working_diff = None;
+            self.git_state.loading_diff = false;
+            return;
+        };
+        let Some(sel) = self.git_state.selected_change.clone() else {
+            self.git_state.working_diff = None;
+            self.git_state.loading_diff = false;
+            return;
+        };
+
+        let staged = sel.group == GitChangeGroup::Staged;
+        let untracked = sel.group == GitChangeGroup::Untracked;
+        let ignore_ws = self.git_state.diff_ignore_whitespace;
+        let target_key = path_compare_key(&root_str);
+        self.git_state.loading_diff = true;
+
+        let slot: Arc<Mutex<Option<anyhow::Result<ParsedFileDiff>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-git-diff".to_string())
+            .spawn(move || {
+                let res = get_working_file_diff(
+                    std::path::Path::new(&root_str),
+                    &sel.path,
+                    staged,
+                    untracked,
+                    ignore_ws,
+                );
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.git_state.diff_generation != gen_id {
+                    return;
+                }
+                if !this
+                    .git_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.git_state.loading_diff = false;
+                match outcome {
+                    Ok(diff) => this.git_state.working_diff = Some(diff),
+                    Err(err) => {
+                        this.git_state.working_diff = None;
+                        this.git_state.last_error = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_git_write_op<F>(
+        &mut self,
+        op_name: &'static str,
+        success_toast: Option<String>,
+        work: F,
+        cx: &mut Context<Self>,
+    ) where
+        F: FnOnce(PathBuf) -> anyhow::Result<()> + Send + 'static,
+    {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        if self.git_state.busy_op {
+            return;
+        }
+        self.git_state.busy_op = true;
+        self.git_state.last_error = None;
+        cx.notify();
+
+        let root_for_refresh = root_str.clone();
+        let slot: Arc<Mutex<Option<anyhow::Result<()>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name(format!("projects-mgr-git-{op_name}"))
+            .spawn(move || {
+                let res = work(PathBuf::from(root_str));
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.git_state.busy_op = false;
+                match outcome {
+                    Ok(()) => {
+                        this.monitor.invalidate(&root_for_refresh);
+                        this.refresh_single_project(&root_for_refresh, cx);
+                        this.refresh_git_workspace(cx);
+                        this.refresh_files_workspace(cx);
+                        if let Some(msg) = success_toast {
+                            this.push_toast(ToastKind::Success, msg, None, None, cx);
+                        }
+                    }
+                    Err(err) => {
+                        this.git_state.last_error = Some(err.to_string());
+                        this.push_toast(
+                            ToastKind::Warning,
+                            format!("Git 操作失败：{err}"),
+                            None,
+                            None,
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn git_stage_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        self.run_git_write_op("stage", None, move |root| stage_files(&root, &paths), cx);
+    }
+
+    pub fn git_stage_all(&mut self, cx: &mut Context<Self>) {
+        self.run_git_write_op(
+            "stage-all",
+            Some("已暂存全部本地变更".to_string()),
+            |root| stage_all(&root),
+            cx,
+        );
+    }
+
+    pub fn git_unstage_paths(&mut self, paths: Vec<String>, cx: &mut Context<Self>) {
+        self.run_git_write_op("unstage", None, move |root| unstage_files(&root, &paths), cx);
+    }
+
+    pub fn git_unstage_all(&mut self, cx: &mut Context<Self>) {
+        self.run_git_write_op(
+            "unstage-all",
+            Some("已取消暂存全部文件".to_string()),
+            |root| unstage_all(&root),
+            cx,
+        );
+    }
+
+    pub fn git_prompt_discard_file(&mut self, path: String, untracked: bool, cx: &mut Context<Self>) {
+        let message = if untracked {
+            format!("「{path}」是未跟踪的新文件，放弃操作会直接从磁盘删除该文件且无法恢复，确定继续吗？")
+        } else {
+            format!("确定放弃「{path}」在工作区中的所有未暂存改动吗？此操作无法撤销。")
+        };
+        self.confirm_dialog = Some(ConfirmDialogState {
+            title: if untracked {
+                "确认删除未跟踪文件".to_string()
+            } else {
+                "确认放弃本地修改".to_string()
+            },
+            message,
+            confirm_label: if untracked {
+                "确认删除".to_string()
+            } else {
+                "确认放弃".to_string()
+            },
+            dangerous: true,
+            action: ConfirmAction::DiscardGitFile { path, untracked },
+        });
+        cx.notify();
+    }
+
+    fn git_execute_discard_file(&mut self, path: String, untracked: bool, cx: &mut Context<Self>) {
+        let label = format!("已放弃：{path}");
+        self.run_git_write_op(
+            "discard",
+            Some(label),
+            move |root| {
+                if untracked {
+                    discard_untracked_files(&root, &[path])
+                } else {
+                    discard_tracked_files(&root, &[path])
+                }
+            },
+            cx,
+        );
+    }
+
+    fn git_execute_discard_all(&mut self, cx: &mut Context<Self>) {
+        let tracked: Vec<String> = self
+            .git_state
+            .status
+            .unstaged
+            .iter()
+            .map(|e| e.path.clone())
+            .collect();
+        self.run_git_write_op(
+            "discard-all",
+            Some("已放弃全部未暂存修改".to_string()),
+            move |root| discard_tracked_files(&root, &tracked),
+            cx,
+        );
+    }
+
+    pub fn git_toggle_amend(&mut self, cx: &mut Context<Self>) {
+        self.git_state.amend_mode = !self.git_state.amend_mode;
+        if self.git_state.amend_mode
+            && self.git_state.commit_subject.trim().is_empty()
+            && let Some(last_msg) = self.git_state.status.last_commit_message.clone()
+        {
+            let mut lines = last_msg.lines();
+            let subj = lines.next().unwrap_or("").trim().to_string();
+            let body = lines.collect::<Vec<_>>().join("\n").trim().to_string();
+            self.git_state.commit_subject = subj.clone();
+            self.git_state.commit_body = body.clone();
+            self.git_commit_subject_input
+                .update(cx, |input, cx| input.set_text(subj, cx));
+            self.git_commit_body_input
+                .update(cx, |input, cx| input.set_text(body, cx));
+        }
+        cx.notify();
+    }
+
+    pub fn git_submit_commit(&mut self, cx: &mut Context<Self>) {
+        let subject = self.git_state.commit_subject.trim().to_string();
+        if subject.is_empty() {
+            self.push_toast(ToastKind::Warning, "请先输入提交标题", None, None, cx);
+            return;
+        }
+        let amend = self.git_state.amend_mode;
+        if !amend && self.git_state.status.staged.is_empty() {
+            self.push_toast(
+                ToastKind::Warning,
+                "当前没有已暂存文件，请先暂存或勾选 Amend",
+                None,
+                None,
+                cx,
+            );
+            return;
+        }
+        let body = self.git_state.commit_body.trim().to_string();
+        let full_msg = if body.is_empty() {
+            subject.clone()
+        } else {
+            format!("{subject}\n\n{body}")
+        };
+
+        self.git_state.commit_subject.clear();
+        self.git_state.commit_body.clear();
+        self.git_state.amend_mode = false;
+        self.git_commit_subject_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.git_commit_body_input
+            .update(cx, |input, cx| input.clear(cx));
+
+        let toast = if amend {
+            format!("已修正提交：{subject}")
+        } else {
+            format!("已提交：{subject}")
+        };
+        self.run_git_write_op(
+            "commit",
+            Some(toast),
+            move |root| {
+                create_commit(&root, &full_msg, amend)?;
+                Ok(())
+            },
+            cx,
+        );
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
