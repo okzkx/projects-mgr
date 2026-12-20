@@ -12,7 +12,8 @@ use gpui::{
 };
 
 use crate::ai::{
-    AiConfigStore, AiProfile, AiProviderKind, DetectedCli, SecretRef, detect_local_clis,
+    AiConfigStore, AiProfile, AiProviderKind, ConnectivityResult, DetectedCli, SecretRef,
+    SecretStore, detect_local_clis, test_profile_connectivity,
 };
 use crate::cli::CliOptions;
 use crate::files::{
@@ -178,10 +179,12 @@ pub struct ProjectsMgrApp {
 
     // 步骤 6 大模型 CLI / API 与设置中心状态
     pub ai_config: AiConfigStore,
+    pub secret_store: SecretStore,
     pub detected_clis: Vec<DetectedCli>,
     pub settings_open: bool,
     pub settings_tab: SettingsTab,
     pub settings_new_kind: AiProviderKind,
+    pub settings_secret_use_dpapi: bool,
     pub profile_probe_results: HashMap<String, String>,
 
     // Toast 与二次确认弹窗
@@ -335,6 +338,8 @@ impl ProjectsMgrApp {
         });
         let ai_config = AiConfigStore::open_in_dir(state_dir_for_ai.as_deref())
             .unwrap_or_else(|_| AiConfigStore::open_in_dir(Some(std::env::temp_dir().as_path())).expect("fallback ai config"));
+        let secret_store = SecretStore::open_in_dir(state_dir_for_ai.as_deref())
+            .unwrap_or_else(|_| SecretStore::open_in_dir(Some(std::env::temp_dir().as_path())).expect("fallback secret store"));
         let palette_input = cx.new(|cx| {
             TextInput::new("输入命令、项目名、步骤分段、文件名或提交关键词...", theme, cx)
                 .with_height(30.0)
@@ -712,10 +717,12 @@ impl ProjectsMgrApp {
             palette_query: String::new(),
             palette_selected: 0,
             ai_config,
+            secret_store,
             detected_clis: Vec::new(),
             settings_open: false,
             settings_tab: SettingsTab::AiProviders,
             settings_new_kind: AiProviderKind::LocalCli,
+            settings_secret_use_dpapi: false,
             profile_probe_results: HashMap::new(),
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -2111,6 +2118,64 @@ impl ProjectsMgrApp {
         cx.notify();
     }
 
+    pub fn settings_set_secret_use_dpapi(&mut self, use_dpapi: bool, cx: &mut Context<Self>) {
+        self.settings_secret_use_dpapi = use_dpapi;
+        cx.notify();
+    }
+
+    pub fn settings_test_profile_connectivity(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(profile) = self
+            .ai_config
+            .config()
+            .profiles
+            .iter()
+            .find(|p| p.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let resolved_key = self
+            .secret_store
+            .resolve_secret_ref(&profile.secret_ref)
+            .ok()
+            .flatten();
+        let pid = profile.id.clone();
+        self.profile_probe_results
+            .insert(pid.clone(), "探活中...".to_string());
+        cx.notify();
+
+        let slot: Arc<Mutex<Option<ConnectivityResult>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-ai-probe".to_string())
+            .spawn(move || {
+                let res = test_profile_connectivity(&profile, resolved_key.as_deref());
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let res = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(30))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let prefix = if res.ok { "✓ " } else { "✗ " };
+                this.profile_probe_results
+                    .insert(pid, format!("{prefix}{}", res.summary));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn refresh_local_cli_detection(&mut self, cx: &mut Context<Self>) {
         let slot: Arc<Mutex<Option<Vec<DetectedCli>>>> = Arc::new(Mutex::new(None));
         let worker_slot = Arc::clone(&slot);
@@ -2201,6 +2266,24 @@ impl ProjectsMgrApp {
             "custom-{}",
             chrono::Utc::now().timestamp_millis()
         );
+        let secret_ref = if !self.settings_new_kind.is_http() || secret.is_empty() {
+            SecretRef::None
+        } else if self.settings_secret_use_dpapi {
+            let key_id = format!("key-{id}");
+            if let Err(err) = self.secret_store.set_secret(&key_id, &secret) {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("DPAPI 加密保存 API Key 失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+                return;
+            }
+            SecretRef::DpapiKey(key_id)
+        } else {
+            SecretRef::EnvVar(secret)
+        };
         let profile = match self.settings_new_kind {
             AiProviderKind::LocalCli => AiProfile::new_local_cli(
                 id,
@@ -2217,11 +2300,7 @@ impl ProjectsMgrApp {
                 } else {
                     model
                 },
-                if secret.is_empty() {
-                    SecretRef::None
-                } else {
-                    SecretRef::EnvVar(secret)
-                },
+                secret_ref,
             ),
             AiProviderKind::Anthropic => AiProfile::new_anthropic(
                 id,
@@ -2232,11 +2311,7 @@ impl ProjectsMgrApp {
                 } else {
                     model
                 },
-                if secret.is_empty() {
-                    SecretRef::None
-                } else {
-                    SecretRef::EnvVar(secret)
-                },
+                secret_ref,
             ),
         };
 

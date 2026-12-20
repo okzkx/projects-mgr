@@ -2,9 +2,13 @@
 
 pub mod cli_probe;
 pub mod config;
+pub mod probe;
+pub mod secrets;
 
 pub use cli_probe::{DetectedCli, detect_local_clis};
 pub use config::{
     AiConfigStore, AiProfile, AiProfilesFile, AiProviderKind, CliStreamFormat, SecretRef,
     default_profiles_for_detected_clis,
 };
+pub use probe::{ConnectivityResult, test_profile_connectivity};
+pub use secrets::{SecretStore, redact_secret, scrub_secret_from_text};

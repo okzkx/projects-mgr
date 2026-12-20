@@ -363,6 +363,30 @@ fn render_ai_providers_tab(
                         .child(div().flex_1().child(app.settings_model_input.clone()))
                         .child(div().flex_1().child(app.settings_secret_input.clone())),
                 )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(tab_pill(
+                            "settings-secret-mode-env",
+                            "引用环境变量名",
+                            !app.settings_secret_use_dpapi,
+                            t,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings_set_secret_use_dpapi(false, cx);
+                            }),
+                        ))
+                        .child(tab_pill(
+                            "settings-secret-mode-dpapi",
+                            "Windows DPAPI 本机加密保存",
+                            app.settings_secret_use_dpapi,
+                            t,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings_set_secret_use_dpapi(true, cx);
+                            }),
+                        )),
+                )
             })
             .child(
                 div()
@@ -374,7 +398,11 @@ fn render_ai_providers_tab(
                             .text_size(px(11.0))
                             .text_color(rgb(t.text_muted))
                             .child(if cur_kind.is_http() {
-                                "默认将凭据字段作为环境变量名保存（例如 OPENAI_API_KEY）；6.1.2 补齐 DPAPI 加密选项"
+                                if app.settings_secret_use_dpapi {
+                                    "直接粘贴 API Key，将通过 Windows DPAPI 加密存入 secrets.dat（绝不入仓）"
+                                } else {
+                                    "填写环境变量名（例如 OPENAI_API_KEY），运行时动态读取"
+                                }
                             } else {
                                 "第二栏填写 CLI 命令或绝对路径（默认自动追加 {prompt} 参数模板）"
                             }),
@@ -410,6 +438,7 @@ fn render_profile_row(
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
     let id_default = prof.id.clone();
+    let id_probe = prof.id.clone();
     let id_remove = prof.id.clone();
     let kind_color = match prof.kind {
         AiProviderKind::LocalCli => t.accent_violet,
@@ -507,6 +536,24 @@ fn render_profile_row(
                             .child("设为默认"),
                     )
                 })
+                .child(
+                    div()
+                        .id(("prof-test-conn", idx))
+                        .cursor_pointer()
+                        .px(px(7.0))
+                        .py(px(2.5))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(11.0))
+                        .text_color(rgb(t.accent_emerald))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings_test_profile_connectivity(&id_probe, cx);
+                        }))
+                        .child("测试连通性"),
+                )
                 .child(
                     div()
                         .id(("prof-remove", idx))
