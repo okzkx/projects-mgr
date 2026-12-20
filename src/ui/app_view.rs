@@ -2,14 +2,22 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseMoveEvent,
-    MouseUpEvent, Window, WindowBounds, actions, div, prelude::*, rgb,
+    App, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
+    MouseMoveEvent, MouseUpEvent, Window, WindowBounds, actions, div, prelude::*, rgb,
 };
 
+use crate::files::{
+    ContentSearchError, ContentSearchOptions, ContentSearchResult, FilePreviewKind,
+    GitFileBadgeMap, ProjectFileIndex, SaveOutcome, assert_inside_root, collect_git_badge_map,
+    create_workspace_entry, load_file_for_preview, open_with_system_default,
+    rename_workspace_entry, reveal_in_explorer, save_file_with_mtime_check,
+    search_workspace_content,
+};
 use crate::logging;
 use crate::model::{
     ActiveTopic, ProjectEntry, ProjectSummary, RemovedProjectSnapshot, ScannedProjectCandidate,
@@ -26,6 +34,10 @@ use crate::ui::components::{
     ToastKind, clamp_sidebar_width, render_confirm_dialog, render_toast_stack,
     render_vertical_splitter,
 };
+use crate::ui::files_pane::{
+    ContextMenuState, FileDialogMode, FilesLeftPanelMode, FilesWorkspaceState, parent_rel_of,
+    render_file_context_menu, render_file_entry_dialog, render_quick_open_overlay,
+};
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
 use crate::ui::theme::ThemePalette;
@@ -40,6 +52,10 @@ actions!(
         TopicFiles,
         ToggleSidebar,
         RefreshAll,
+        FindInFile,
+        SaveActiveFile,
+        QuickOpenFile,
+        SearchInProject,
         QuitApp,
     ]
 );
@@ -52,6 +68,10 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("ctrl-3", TopicFiles, None),
         KeyBinding::new("ctrl-b", ToggleSidebar, None),
         KeyBinding::new("ctrl-r", RefreshAll, None),
+        KeyBinding::new("ctrl-f", FindInFile, None),
+        KeyBinding::new("ctrl-s", SaveActiveFile, None),
+        KeyBinding::new("ctrl-p", QuickOpenFile, None),
+        KeyBinding::new("ctrl-shift-f", SearchInProject, None),
         KeyBinding::new("ctrl-q", QuitApp, None),
     ]);
 }
@@ -84,6 +104,14 @@ pub struct ProjectsMgrApp {
     pub search_input: Entity<TextInput>,
     pub single_path_input: Entity<TextInput>,
     pub scan_parent_input: Entity<TextInput>,
+    pub file_entry_input: Entity<TextInput>,
+    pub file_find_input: Entity<TextInput>,
+    pub code_line_input: Entity<TextInput>,
+    pub quick_open_input: Entity<TextInput>,
+    pub content_search_input: Entity<TextInput>,
+
+    // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
+    pub files_state: FilesWorkspaceState,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -107,6 +135,8 @@ impl ProjectsMgrApp {
         state_dir: Option<PathBuf>,
         initial_target_dir: Option<PathBuf>,
         initial_topic: Option<ActiveTopic>,
+        initial_open_file: Option<String>,
+        initial_search_query: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -162,6 +192,29 @@ impl ProjectsMgrApp {
                 .with_height(30.0)
                 .with_monospace(true)
         });
+        let file_entry_input = cx.new(|cx| {
+            TextInput::new("输入文件或文件夹名称...", theme, cx)
+                .with_height(30.0)
+                .with_monospace(true)
+        });
+        let file_find_input = cx.new(|cx| {
+            TextInput::new("页内查找中英文关键词（回车跳下一个）...", theme, cx)
+                .with_height(26.0)
+        });
+        let code_line_input = cx.new(|cx| {
+            TextInput::new("编辑当前行内容（回车跳下一行）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let quick_open_input = cx.new(|cx| {
+            TextInput::new("输入文件名或路径片段（例如 theme / ui readme）...", theme, cx)
+                .with_height(30.0)
+                .with_monospace(true)
+        });
+        let content_search_input = cx.new(|cx| {
+            TextInput::new("输入关键词或正则进行全工程搜索...", theme, cx)
+                .with_height(28.0)
+        });
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
             match event {
@@ -212,6 +265,96 @@ impl ProjectsMgrApp {
         })
         .detach();
 
+        cx.subscribe(&file_entry_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(_) => {
+                    this.files_state.entry_dialog_error = None;
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.submit_file_entry_dialog(cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_file_entry_dialog(cx);
+                }
+            }
+        })
+        .detach();
+
+        cx.subscribe(&file_find_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.files_state.find_query = text.clone();
+                    this.files_state.recompute_in_file_find();
+                    if let Some(first) = this.files_state.find_matches.first() {
+                        let line = first.line_idx + 1;
+                        this.files_state.scroll_to_line(line);
+                    }
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.step_file_find_match(true, cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_file_find_bar(cx);
+                }
+            }
+        })
+        .detach();
+
+        cx.subscribe(&code_line_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    let idx = this.files_state.editing_line_idx;
+                    if let Some(tab) = this.files_state.active_tab_mut()
+                        && tab.edit_mode
+                        && tab.editor_buffer.update_line(idx, text.clone())
+                    {
+                        tab.dirty = true;
+                        tab.sync_text_from_buffer();
+                        cx.notify();
+                    }
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.editor_insert_line_below(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
+        cx.subscribe(&quick_open_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.files_state.quick_open_query = text.clone();
+                    this.files_state.recompute_quick_open();
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.confirm_quick_open_selection(cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_quick_open(cx);
+                }
+            }
+        })
+        .detach();
+
+        cx.subscribe(&content_search_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.files_state.content_search_query = text.clone();
+                    this.trigger_content_search(cx);
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.files_state.content_search_query = text.clone();
+                    this.trigger_content_search(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -253,6 +396,12 @@ impl ProjectsMgrApp {
             search_input,
             single_path_input,
             scan_parent_input,
+            file_entry_input,
+            file_find_input,
+            code_line_input,
+            quick_open_input,
+            content_search_input,
+            files_state: FilesWorkspaceState::default(),
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -286,7 +435,835 @@ impl ProjectsMgrApp {
         if !app.store.projects().is_empty() {
             app.refresh_all_projects(true, cx);
         }
+        app.sync_files_workspace_for_active_project(cx);
+        if let Some(rel_file) = initial_open_file {
+            app.open_file_in_tab(&rel_file, cx);
+        }
+        if let Some(query) = initial_search_query {
+            app.files_state.left_panel_mode = FilesLeftPanelMode::Search;
+            app.files_state.content_search_query = query.clone();
+            app.content_search_input
+                .update(cx, |input, cx| input.set_text(query, cx));
+            app.trigger_content_search(cx);
+        }
         app
+    }
+
+    /// 同步文件专题状态到当前选中项目并后台刷新目录树 Git 状态角标
+    pub fn sync_files_workspace_for_active_project(&mut self, cx: &mut Context<Self>) {
+        let active = self.selected_project.clone();
+        self.files_state.sync_project(active.as_deref());
+        if let Some(root) = active {
+            self.refresh_file_tree_git_badges(&root, cx);
+        }
+    }
+
+    pub fn refresh_files_workspace(&mut self, cx: &mut Context<Self>) {
+        self.files_state.refresh_preserving_expanded();
+        if let Some(root) = self.files_state.project_root.clone() {
+            self.refresh_file_tree_git_badges(&root, cx);
+        }
+        cx.notify();
+    }
+
+    fn refresh_file_tree_git_badges(&mut self, project_root: &str, cx: &mut Context<Self>) {
+        let target_root = project_root.to_string();
+        let target_key = path_compare_key(&target_root);
+        let slot: Arc<Mutex<Option<GitFileBadgeMap>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-file-git-badges".to_string())
+            .spawn(move || {
+                let badges = collect_git_badge_map(std::path::Path::new(&target_root));
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(badges);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let badges = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(b) = guard.take()
+                {
+                    break b;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(30))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .files_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    this.files_state.git_badges = badges;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub fn on_file_tree_click(&mut self, rel_path: &str, is_dir: bool, cx: &mut Context<Self>) {
+        self.files_state.context_menu = None;
+        self.files_state.selected_rel_path = Some(rel_path.to_string());
+        if is_dir {
+            self.files_state.toggle_expand(rel_path);
+            cx.notify();
+        } else {
+            self.open_file_in_tab(rel_path, cx);
+        }
+    }
+
+    /// 打开或激活指定相对路径的文件标签（含大文件与二进制安全分流）
+    pub fn open_file_in_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        if self.files_state.find_tab(rel_path).is_some() {
+            self.files_state.active_tab_rel = Some(rel_path.to_string());
+            self.files_state.selected_rel_path = Some(rel_path.to_string());
+            cx.notify();
+            return;
+        }
+        match load_file_for_preview(std::path::Path::new(&root_str), rel_path) {
+            Ok(loaded) => {
+                let clean_rel = loaded.rel_path.clone();
+                self.files_state.open_or_activate_tab(loaded);
+                self.files_state.selected_rel_path = Some(clean_rel);
+                cx.notify();
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("打开文件失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    /// 打开指定文件并立即滚动高亮到目标 1-based 行号（供全文搜索点击直达及后续跨专题跳转复用）
+    pub fn open_file_at_line(&mut self, rel_path: &str, line_1based: usize, cx: &mut Context<Self>) {
+        self.active_topic = ActiveTopic::Files;
+        self.open_file_in_tab(rel_path, cx);
+        if let Some(tab) = self.files_state.active_tab_mut()
+            && matches!(
+                tab.kind,
+                FilePreviewKind::Markdown | FilePreviewKind::CsvTable
+            )
+        {
+            tab.show_source_mode = true;
+        }
+        self.files_state.scroll_to_line(line_1based);
+        cx.notify();
+    }
+
+    /// 切换文件专题左侧面板模式（工程目录树 vs 全文搜索）
+    pub fn set_files_left_panel_mode(&mut self, mode: FilesLeftPanelMode, cx: &mut Context<Self>) {
+        self.files_state.left_panel_mode = mode;
+        if mode == FilesLeftPanelMode::Search {
+            self.ensure_file_index_loaded(cx);
+        }
+        cx.notify();
+    }
+
+    /// 打开 `Ctrl+P` 快速定位浮层并确保项目文件索引在后台建立
+    pub fn open_quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files_state.project_root.is_none() {
+            self.push_toast(ToastKind::Info, "请先在左侧选择一个项目", None, None, cx);
+            return;
+        }
+        self.active_topic = ActiveTopic::Files;
+        self.files_state.quick_open_visible = true;
+        self.files_state.quick_open_query.clear();
+        self.files_state.quick_open_selected_idx = 0;
+        self.quick_open_input
+            .update(cx, |input, cx| input.clear(cx));
+        let focus = self.quick_open_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.ensure_file_index_loaded(cx);
+        self.files_state.recompute_quick_open();
+        cx.notify();
+    }
+
+    pub fn close_quick_open(&mut self, cx: &mut Context<Self>) {
+        self.files_state.quick_open_visible = false;
+        cx.notify();
+    }
+
+    pub fn move_quick_open_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let len = self.files_state.quick_open_results.len();
+        if len == 0 {
+            return;
+        }
+        let cur = self.files_state.quick_open_selected_idx as isize;
+        let next = (cur + delta).rem_euclid(len as isize) as usize;
+        self.files_state.quick_open_selected_idx = next;
+        cx.notify();
+    }
+
+    pub fn confirm_quick_open_selection(&mut self, cx: &mut Context<Self>) {
+        let selected = self
+            .files_state
+            .quick_open_results
+            .get(self.files_state.quick_open_selected_idx)
+            .map(|m| m.rel_path.clone());
+        if let Some(rel) = selected {
+            self.open_file_from_quick_open(&rel, cx);
+        }
+    }
+
+    pub fn open_file_from_quick_open(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        self.files_state.quick_open_visible = false;
+        self.open_file_in_tab(rel_path, cx);
+    }
+
+    /// 打开 `Ctrl+Shift+F` 全工程全文搜索面板并聚焦输入框
+    pub fn open_content_search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files_state.project_root.is_none() {
+            self.push_toast(ToastKind::Info, "请先在左侧选择一个项目", None, None, cx);
+            return;
+        }
+        self.active_topic = ActiveTopic::Files;
+        self.files_state.left_panel_mode = FilesLeftPanelMode::Search;
+        self.ensure_file_index_loaded(cx);
+        let focus = self.content_search_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub fn toggle_content_search_case_sensitive(&mut self, cx: &mut Context<Self>) {
+        self.files_state.content_search_case_sensitive =
+            !self.files_state.content_search_case_sensitive;
+        self.trigger_content_search(cx);
+    }
+
+    pub fn toggle_content_search_regex(&mut self, cx: &mut Context<Self>) {
+        self.files_state.content_search_use_regex = !self.files_state.content_search_use_regex;
+        self.trigger_content_search(cx);
+    }
+
+    pub fn toggle_content_search_file_group(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        self.files_state.toggle_search_file_collapsed(rel_path);
+        cx.notify();
+    }
+
+    /// 按需在独立 OS 线程建立项目文件名索引（避免阻塞 UI 渲染与受 EcoQoS 节流）
+    pub fn ensure_file_index_loaded(&mut self, cx: &mut Context<Self>) {
+        if self.files_state.file_index.is_some() || self.files_state.is_indexing_files {
+            return;
+        }
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        self.files_state.is_indexing_files = true;
+
+        let slot: Arc<Mutex<Option<Option<Arc<ProjectFileIndex>>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-file-index".to_string())
+            .spawn(move || {
+                let built = ProjectFileIndex::build(std::path::Path::new(&root_str), None)
+                    .ok()
+                    .map(Arc::new);
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(built);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let built = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(res) = guard.take()
+                {
+                    break res;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .files_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    this.files_state.is_indexing_files = false;
+                    this.files_state.file_index = built;
+                    this.files_state.recompute_quick_open();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 触发可取消的并发全工程内容检索（新查询自动取消旧查询，防止乱序回写）
+    pub fn trigger_content_search(&mut self, cx: &mut Context<Self>) {
+        if let Some(prev_cancel) = self.files_state.content_search_cancel.take() {
+            prev_cancel.store(true, Ordering::Relaxed);
+        }
+        self.files_state.content_search_generation =
+            self.files_state.content_search_generation.wrapping_add(1);
+        let search_gen = self.files_state.content_search_generation;
+
+        let query = self.files_state.content_search_query.clone();
+        if query.is_empty() {
+            self.files_state.content_search_running = false;
+            self.files_state.content_search_error = None;
+            self.files_state.content_search_result = ContentSearchResult::default();
+            cx.notify();
+            return;
+        }
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+
+        let target_key = path_compare_key(&root_str);
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        self.files_state.content_search_cancel = Some(Arc::clone(&cancel_flag));
+        self.files_state.content_search_running = true;
+        self.files_state.content_search_error = None;
+        cx.notify();
+
+        let mut options = ContentSearchOptions::new(query);
+        options.case_sensitive = self.files_state.content_search_case_sensitive;
+        options.use_regex = self.files_state.content_search_use_regex;
+        let cached_index = self.files_state.file_index.clone();
+
+        let slot: Arc<Mutex<Option<Result<ContentSearchResult, ContentSearchError>>>> =
+            Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-content-search".to_string())
+            .spawn(move || {
+                let slice = cached_index.as_deref().map(|i| i.entries());
+                let result = search_workspace_content(
+                    std::path::Path::new(&root_str),
+                    slice,
+                    &options,
+                    Some(&cancel_flag),
+                );
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(result);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(res) = guard.take()
+                {
+                    break res;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.files_state.content_search_generation != search_gen {
+                    return;
+                }
+                if !this
+                    .files_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.files_state.content_search_running = false;
+                match outcome {
+                    Ok(res) if !res.cancelled => {
+                        this.files_state.content_search_error = None;
+                        this.files_state.content_search_result = res;
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        this.files_state.content_search_error = Some(err.to_string());
+                        this.files_state.content_search_result = ContentSearchResult::default();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn activate_file_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        if self.files_state.find_tab(rel_path).is_some() {
+            self.files_state.active_tab_rel = Some(rel_path.to_string());
+            self.files_state.selected_rel_path = Some(rel_path.to_string());
+            self.files_state.recompute_in_file_find();
+            self.sync_editor_line_input(cx);
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_active_tab_word_wrap(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.word_wrap = !tab.word_wrap;
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_active_tab_source_mode(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.show_source_mode = !tab.show_source_mode;
+            if !tab.show_source_mode {
+                tab.edit_mode = false;
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_markdown_toc(&mut self, cx: &mut Context<Self>) {
+        self.files_state.show_md_toc = !self.files_state.show_md_toc;
+        cx.notify();
+    }
+
+    pub fn set_active_image_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.image_zoom = zoom;
+            cx.notify();
+        }
+    }
+
+    pub fn copy_code_snippet(&mut self, code: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(code));
+        self.push_toast(ToastKind::Success, "已复制代码块到剪贴板", None, None, cx);
+    }
+
+    pub fn toggle_file_find_bar(&mut self, cx: &mut Context<Self>) {
+        self.files_state.find_bar_open = !self.files_state.find_bar_open;
+        if self.files_state.find_bar_open {
+            self.files_state.recompute_in_file_find();
+        }
+        cx.notify();
+    }
+
+    pub fn close_file_find_bar(&mut self, cx: &mut Context<Self>) {
+        self.files_state.find_bar_open = false;
+        self.files_state.find_matches.clear();
+        cx.notify();
+    }
+
+    pub fn step_file_find_match(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let total = self.files_state.find_matches.len();
+        if total == 0 {
+            return;
+        }
+        if forward {
+            self.files_state.find_current_idx = (self.files_state.find_current_idx + 1) % total;
+        } else {
+            self.files_state.find_current_idx =
+                (self.files_state.find_current_idx + total - 1) % total;
+        }
+        let target_line = self.files_state.find_matches[self.files_state.find_current_idx].line_idx + 1;
+        self.files_state.scroll_to_line(target_line);
+        cx.notify();
+    }
+
+    pub fn toggle_active_tab_edit_mode(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            if tab.truncated {
+                return;
+            }
+            tab.edit_mode = !tab.edit_mode;
+            if tab.edit_mode {
+                tab.show_source_mode = true;
+                self.files_state.editing_line_idx = tab
+                    .highlight_line
+                    .map(|l| l.saturating_sub(1))
+                    .unwrap_or(0)
+                    .min(tab.editor_buffer.lines.len().saturating_sub(1));
+            }
+        }
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    fn sync_editor_line_input(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        let line_text = self
+            .files_state
+            .active_tab()
+            .and_then(|t| t.editor_buffer.lines.get(idx))
+            .cloned()
+            .unwrap_or_default();
+        self.code_line_input
+            .update(cx, |input, cx| input.set_text(line_text, cx));
+    }
+
+    pub fn editor_select_line(&mut self, line_idx: usize, cx: &mut Context<Self>) {
+        self.files_state.editing_line_idx = line_idx;
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn editor_indent_current_line(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        if let Some(tab) = self.files_state.active_tab_mut()
+            && tab.editor_buffer.indent_line(idx)
+        {
+            tab.dirty = true;
+            tab.sync_text_from_buffer();
+        }
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn editor_insert_line_below(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        let mut next_idx = idx;
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            next_idx = tab.editor_buffer.insert_line_after(idx, String::new());
+            tab.dirty = true;
+            tab.sync_text_from_buffer();
+        }
+        self.files_state.editing_line_idx = next_idx;
+        self.sync_editor_line_input(cx);
+        self.files_state.scroll_to_line(next_idx + 1);
+        cx.notify();
+    }
+
+    pub fn editor_delete_current_line(&mut self, cx: &mut Context<Self>) {
+        let idx = self.files_state.editing_line_idx;
+        let mut next_idx = idx;
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            next_idx = tab.editor_buffer.delete_line(idx);
+            tab.dirty = true;
+            tab.sync_text_from_buffer();
+        }
+        self.files_state.editing_line_idx = next_idx;
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn editor_undo_active_tab(&mut self, cx: &mut Context<Self>) {
+        let mut max_line_idx = None;
+        if let Some(tab) = self.files_state.active_tab_mut()
+            && tab.editor_buffer.undo()
+        {
+            tab.sync_text_from_buffer();
+            max_line_idx = Some(tab.editor_buffer.lines.len().saturating_sub(1));
+        }
+        if let Some(max_idx) = max_line_idx {
+            self.files_state.editing_line_idx = self.files_state.editing_line_idx.min(max_idx);
+        }
+        self.sync_editor_line_input(cx);
+        cx.notify();
+    }
+
+    pub fn save_active_tab(&mut self, force_overwrite: bool, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        let Some((rel_path, content, expected_mtime, name)) = self.files_state.active_tab().map(|t| {
+            (
+                t.rel_path.clone(),
+                t.editor_buffer.to_text(),
+                t.mtime_ms,
+                t.name.clone(),
+            )
+        }) else {
+            return;
+        };
+
+        match save_file_with_mtime_check(
+            std::path::Path::new(&root_str),
+            &rel_path,
+            &content,
+            expected_mtime,
+            force_overwrite,
+        ) {
+            Ok(SaveOutcome::Saved { new_mtime_ms }) => {
+                if let Some(tab) = self.files_state.active_tab_mut() {
+                    tab.mtime_ms = new_mtime_ms;
+                    tab.dirty = false;
+                    tab.external_conflict_mtime = None;
+                    tab.sync_text_from_buffer();
+                }
+                self.refresh_file_tree_git_badges(&root_str, cx);
+                self.push_toast(
+                    ToastKind::Success,
+                    format!("已保存文件「{name}」"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+            Ok(SaveOutcome::Conflict { disk_mtime_ms }) => {
+                if let Some(tab) = self.files_state.active_tab_mut() {
+                    tab.external_conflict_mtime = Some(disk_mtime_ms);
+                }
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("「{name}」在外部已被改动，已拦截静默覆盖"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("保存失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn reload_active_tab_from_disk(&mut self, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        let Some(rel_path) = self.files_state.active_tab_rel.clone() else {
+            return;
+        };
+        match load_file_for_preview(std::path::Path::new(&root_str), &rel_path) {
+            Ok(loaded) => {
+                if let Some(tab) = self.files_state.active_tab_mut() {
+                    *tab = crate::ui::files_pane::OpenFileTab::from_loaded(loaded);
+                }
+                self.sync_editor_line_input(cx);
+                self.push_toast(ToastKind::Info, "已从磁盘重新加载最新内容", None, None, cx);
+            }
+            Err(err) => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("重新加载失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
+    pub fn request_close_file_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.find_tab(rel_path).cloned()
+            && tab.dirty
+        {
+            self.confirm_dialog = Some(ConfirmDialogState {
+                title: "放弃未保存修改并关闭标签？".to_string(),
+                message: format!(
+                    "文件「{}」有尚未保存的改动，直接关闭将丢失本次编辑内容，确定关闭吗？",
+                    tab.name
+                ),
+                confirm_label: "放弃并关闭".to_string(),
+                dangerous: true,
+                action: ConfirmAction::CloseDirtyTab(tab.rel_path),
+            });
+            cx.notify();
+            return;
+        }
+        self.files_state.close_tab(rel_path);
+        cx.notify();
+    }
+
+    pub fn close_other_file_tabs(&mut self, keep_rel: &str, cx: &mut Context<Self>) {
+        self.files_state.close_other_tabs(keep_rel);
+        cx.notify();
+    }
+
+    pub fn open_path_in_system_default(&mut self, abs_path: &std::path::Path, cx: &mut Context<Self>) {
+        match open_with_system_default(abs_path) {
+            Ok(()) => self.push_toast(ToastKind::Info, "已调用系统默认程序打开", None, None, cx),
+            Err(err) => self.push_toast(
+                ToastKind::Warning,
+                format!("打开失败：{err}"),
+                None,
+                None,
+                cx,
+            ),
+        }
+    }
+
+    pub fn files_collapse_all(&mut self, cx: &mut Context<Self>) {
+        self.files_state.collapse_all();
+        cx.notify();
+    }
+
+    pub fn files_toggle_hidden(&mut self, cx: &mut Context<Self>) {
+        self.files_state.toggle_show_hidden();
+        cx.notify();
+    }
+
+    pub fn open_file_context_menu(&mut self, menu: ContextMenuState, cx: &mut Context<Self>) {
+        self.files_state.selected_rel_path = Some(menu.target_rel.clone());
+        self.files_state.context_menu = Some(menu);
+        cx.notify();
+    }
+
+    pub fn close_file_context_menu(&mut self, cx: &mut Context<Self>) {
+        if self.files_state.context_menu.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub fn open_create_file_dialog(
+        &mut self,
+        parent_override: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let parent_rel =
+            parent_override.unwrap_or_else(|| self.files_state.active_create_parent_rel());
+        self.files_state.entry_dialog = Some(FileDialogMode::CreateFile { parent_rel });
+        self.files_state.entry_dialog_error = None;
+        self.file_entry_input.update(cx, |input, cx| input.clear(cx));
+        cx.notify();
+    }
+
+    pub fn open_create_folder_dialog(
+        &mut self,
+        parent_override: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let parent_rel =
+            parent_override.unwrap_or_else(|| self.files_state.active_create_parent_rel());
+        self.files_state.entry_dialog = Some(FileDialogMode::CreateFolder { parent_rel });
+        self.files_state.entry_dialog_error = None;
+        self.file_entry_input.update(cx, |input, cx| input.clear(cx));
+        cx.notify();
+    }
+
+    pub fn open_rename_dialog(&mut self, old_rel: &str, cx: &mut Context<Self>) {
+        let current_name = old_rel
+            .rsplit_once('/')
+            .map(|(_, n)| n)
+            .unwrap_or(old_rel)
+            .to_string();
+        self.files_state.entry_dialog = Some(FileDialogMode::Rename {
+            old_rel: old_rel.to_string(),
+            current_name: current_name.clone(),
+        });
+        self.files_state.entry_dialog_error = None;
+        self.file_entry_input
+            .update(cx, |input, cx| input.set_text(current_name, cx));
+        cx.notify();
+    }
+
+    pub fn close_file_entry_dialog(&mut self, cx: &mut Context<Self>) {
+        self.files_state.entry_dialog = None;
+        self.files_state.entry_dialog_error = None;
+        cx.notify();
+    }
+
+    pub fn submit_file_entry_dialog(&mut self, cx: &mut Context<Self>) {
+        let Some(mode) = self.files_state.entry_dialog.clone() else {
+            return;
+        };
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        let root = std::path::Path::new(&root_str);
+        let raw_name = self.file_entry_input.read(cx).text().trim().to_string();
+
+        let result = match &mode {
+            FileDialogMode::CreateFile { parent_rel } => {
+                create_workspace_entry(root, parent_rel, &raw_name, false).map(|_| {
+                    let new_rel = if parent_rel.is_empty() {
+                        raw_name.clone()
+                    } else {
+                        format!("{parent_rel}/{raw_name}")
+                    };
+                    (parent_rel.clone(), new_rel, format!("已新建文件：{raw_name}"))
+                })
+            }
+            FileDialogMode::CreateFolder { parent_rel } => {
+                create_workspace_entry(root, parent_rel, &raw_name, true).map(|_| {
+                    let new_rel = if parent_rel.is_empty() {
+                        raw_name.clone()
+                    } else {
+                        format!("{parent_rel}/{raw_name}")
+                    };
+                    (parent_rel.clone(), new_rel, format!("已新建文件夹：{raw_name}"))
+                })
+            }
+            FileDialogMode::Rename { old_rel, .. } => {
+                rename_workspace_entry(root, old_rel, &raw_name).map(|_| {
+                    let parent = parent_rel_of(old_rel);
+                    let new_rel = if parent.is_empty() {
+                        raw_name.clone()
+                    } else {
+                        format!("{parent}/{raw_name}")
+                    };
+                    (parent, new_rel, format!("已重命名为：{raw_name}"))
+                })
+            }
+        };
+
+        match result {
+            Ok((parent_rel, new_rel, toast_msg)) => {
+                self.files_state.entry_dialog = None;
+                self.files_state.entry_dialog_error = None;
+                self.files_state.ensure_expanded(&parent_rel);
+                self.files_state.refresh_preserving_expanded();
+                self.files_state.selected_rel_path = Some(new_rel);
+                self.refresh_file_tree_git_badges(&root_str, cx);
+                self.push_toast(ToastKind::Success, toast_msg, None, None, cx);
+            }
+            Err(err) => {
+                self.files_state.entry_dialog_error = Some(err.to_string());
+                cx.notify();
+            }
+        }
+    }
+
+    pub fn copy_file_rel_path(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(rel_path.to_string()));
+        self.push_toast(
+            ToastKind::Info,
+            format!("已复制相对路径：{rel_path}"),
+            None,
+            None,
+            cx,
+        );
+    }
+
+    pub fn copy_file_abs_path(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.as_deref() else {
+            return;
+        };
+        if let Ok(abs) = assert_inside_root(std::path::Path::new(root_str), rel_path) {
+            let clean = crate::model::normalize_project_path(&abs.to_string_lossy());
+            cx.write_to_clipboard(ClipboardItem::new_string(clean.clone()));
+            self.push_toast(
+                ToastKind::Info,
+                format!("已复制绝对路径：{clean}"),
+                None,
+                None,
+                cx,
+            );
+        }
+    }
+
+    pub fn reveal_file_in_explorer(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        let Some(root_str) = self.files_state.project_root.as_deref() else {
+            return;
+        };
+        match assert_inside_root(std::path::Path::new(root_str), rel_path)
+            .and_then(|abs| reveal_in_explorer(&abs))
+        {
+            Ok(()) => self.push_toast(ToastKind::Info, "已在资源管理器中定位", None, None, cx),
+            Err(err) => {
+                self.push_toast(ToastKind::Warning, format!("定位失败：{err}"), None, None, cx)
+            }
+        }
     }
 
     /// 采集当前窗口位置与尺寸到内存布局结构，若有变化则返回 true
@@ -398,6 +1375,10 @@ impl ProjectsMgrApp {
         self.confirm_dialog = None;
         match action {
             ConfirmAction::RemovePinnedProject(path) => self.execute_remove_project(&path, cx),
+            ConfirmAction::CloseDirtyTab(rel_path) => {
+                self.files_state.close_tab(&rel_path);
+                cx.notify();
+            }
         }
     }
 
@@ -427,9 +1408,13 @@ impl ProjectsMgrApp {
                     continue;
                 }
                 let updated = this.update(cx, |this, cx| {
+                    let active_key = this.files_state.project_root.as_deref().map(path_compare_key);
                     for path in dirty_paths {
                         this.monitor.invalidate(&path);
                         this.refresh_single_project(&path, cx);
+                        if active_key.as_deref() == Some(path_compare_key(&path).as_str()) {
+                            this.refresh_files_workspace(cx);
+                        }
                     }
                 });
                 if updated.is_err() {
@@ -462,6 +1447,7 @@ impl ProjectsMgrApp {
             let _ = self.store.touch_last_opened(&entry.path);
             self.selected_project = Some(entry.path);
             self.persist_layout_now();
+            self.sync_files_workspace_for_active_project(cx);
             cx.notify();
         }
     }
@@ -989,6 +1975,43 @@ impl ProjectsMgrApp {
         self.refresh_all_projects(true, cx);
     }
 
+    fn on_find_in_file(&mut self, _: &FindInFile, _: &mut Window, cx: &mut Context<Self>) {
+        if self.active_topic == ActiveTopic::Files && self.files_state.active_tab().is_some() {
+            self.files_state.find_bar_open = true;
+            self.files_state.recompute_in_file_find();
+            cx.notify();
+        }
+    }
+
+    fn on_save_active_file(&mut self, _: &SaveActiveFile, _: &mut Window, cx: &mut Context<Self>) {
+        if self.active_topic == ActiveTopic::Files
+            && self
+                .files_state
+                .active_tab()
+                .is_some_and(|t| t.dirty || t.edit_mode)
+        {
+            self.save_active_tab(false, cx);
+        }
+    }
+
+    fn on_quick_open_file(
+        &mut self,
+        _: &QuickOpenFile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_quick_open(window, cx);
+    }
+
+    fn on_search_in_project(
+        &mut self,
+        _: &SearchInProject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_content_search_panel(window, cx);
+    }
+
     fn on_quit(&mut self, _: &QuitApp, _: &mut Window, cx: &mut Context<Self>) {
         cx.quit();
     }
@@ -1054,6 +2077,21 @@ impl Render for ProjectsMgrApp {
                 |this, cx| this.cancel_confirm_dialog(cx),
             )
         });
+        let file_ctx_menu = self
+            .files_state
+            .context_menu
+            .as_ref()
+            .map(|menu| render_file_context_menu(menu, t, cx));
+        let file_entry_dialog = self
+            .files_state
+            .entry_dialog
+            .clone()
+            .map(|mode| render_file_entry_dialog(self, &mode, cx));
+        let quick_open_overlay = if self.files_state.quick_open_visible {
+            Some(render_quick_open_overlay(self, cx))
+        } else {
+            None
+        };
         let toast_layer = render_toast_stack(
             &self.toasts,
             t,
@@ -1079,6 +2117,10 @@ impl Render for ProjectsMgrApp {
             .on_action(cx.listener(Self::on_topic_files))
             .on_action(cx.listener(Self::on_toggle_sidebar))
             .on_action(cx.listener(Self::on_refresh_all))
+            .on_action(cx.listener(Self::on_find_in_file))
+            .on_action(cx.listener(Self::on_save_active_file))
+            .on_action(cx.listener(Self::on_quick_open_file))
+            .on_action(cx.listener(Self::on_search_in_project))
             .on_action(cx.listener(Self::on_quit))
             .child(topbar)
             .child(
@@ -1094,6 +2136,9 @@ impl Render for ProjectsMgrApp {
             )
             .child(statusbar)
             .when_some(modal, |el, m| el.child(m))
+            .when_some(file_ctx_menu, |el, m| el.child(m))
+            .when_some(file_entry_dialog, |el, d| el.child(d))
+            .when_some(quick_open_overlay, |el, qo| el.child(qo))
             .when_some(confirm, |el, c| el.child(c))
             .when_some(toast_layer, |el, tl| el.child(tl))
     }
