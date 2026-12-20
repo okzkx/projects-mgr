@@ -440,7 +440,12 @@ pub fn render_project_card(
                                 .text_color(rgb(t.accent_violet))
                                 .child(SharedString::from(label)),
                         )
-                        .child(micro_bar(ratio, t.accent_emerald, t.bg_track, 52.0))
+                        .child(micro_bar(
+                            ratio,
+                            t.accent_emerald,
+                            if is_selected { t.border_subtle } else { t.bg_track },
+                            52.0,
+                        ))
                         .child(
                             div()
                                 .text_size(px(10.0))
