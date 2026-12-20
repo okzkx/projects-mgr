@@ -1,0 +1,291 @@
+//! 文件专题工作区状态管理：按需懒加载目录缓存、展开记忆保持、右键菜单与新建/重命名对话框状态。
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use crate::files::{
+    DirEntryNode, GitFileBadgeMap, list_directory,
+};
+use crate::model::{normalize_project_path, path_compare_key};
+
+/// 展平后的单个可见目录树行（供虚拟滚动列表等高渲染）
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlatTreeRow {
+    pub node: DirEntryNode,
+    pub depth: usize,
+    pub is_expanded: bool,
+}
+
+/// 右键菜单浮层状态
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContextMenuState {
+    pub target_rel: String,
+    pub is_dir: bool,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// 新建/重命名小弹窗模式
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileDialogMode {
+    CreateFile { parent_rel: String },
+    CreateFolder { parent_rel: String },
+    Rename { old_rel: String, current_name: String },
+}
+
+impl FileDialogMode {
+    pub fn title(&self) -> &'static str {
+        match self {
+            Self::CreateFile { .. } => "新建文件",
+            Self::CreateFolder { .. } => "新建文件夹",
+            Self::Rename { .. } => "重命名",
+        }
+    }
+
+    pub fn placeholder(&self) -> &'static str {
+        match self {
+            Self::CreateFile { .. } => "输入文件名，例如 notes.md",
+            Self::CreateFolder { .. } => "输入文件夹名，例如 utils",
+            Self::Rename { .. } => "输入新的文件或文件夹名称",
+        }
+    }
+}
+
+/// 单个项目的文件专题 UI 状态
+#[derive(Debug, Clone)]
+pub struct FilesWorkspaceState {
+    pub project_root: Option<String>,
+    pub expanded_dirs: HashSet<String>,
+    pub dir_cache: HashMap<String, Vec<DirEntryNode>>,
+    pub flat_rows: Vec<FlatTreeRow>,
+    pub show_hidden: bool,
+    pub git_badges: GitFileBadgeMap,
+    pub selected_rel_path: Option<String>,
+    pub context_menu: Option<ContextMenuState>,
+    pub entry_dialog: Option<FileDialogMode>,
+    pub entry_dialog_error: Option<String>,
+    pub tree_width: f32,
+}
+
+impl Default for FilesWorkspaceState {
+    fn default() -> Self {
+        Self {
+            project_root: None,
+            expanded_dirs: HashSet::new(),
+            dir_cache: HashMap::new(),
+            flat_rows: Vec::new(),
+            show_hidden: false,
+            git_badges: GitFileBadgeMap::default(),
+            selected_rel_path: None,
+            context_menu: None,
+            entry_dialog: None,
+            entry_dialog_error: None,
+            tree_width: 268.0,
+        }
+    }
+}
+
+impl FilesWorkspaceState {
+    /// 切换当前项目时初始化根目录单层缓存；若是同一项目则不重置已展开节点
+    pub fn sync_project(&mut self, project_path: Option<&str>) -> bool {
+        let next_norm = project_path
+            .map(normalize_project_path)
+            .filter(|p| !p.is_empty());
+        let same = match (self.project_root.as_deref(), next_norm.as_deref()) {
+            (Some(a), Some(b)) => path_compare_key(a) == path_compare_key(b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return false;
+        }
+
+        self.project_root = next_norm;
+        self.expanded_dirs.clear();
+        self.dir_cache.clear();
+        self.flat_rows.clear();
+        self.git_badges = GitFileBadgeMap::default();
+        self.selected_rel_path = None;
+        self.context_menu = None;
+        self.entry_dialog = None;
+        self.entry_dialog_error = None;
+
+        if self.project_root.is_some() {
+            self.load_dir_into_cache("");
+            self.rebuild_flat_rows();
+        }
+        true
+    }
+
+    /// 懒加载展开或收起指定目录
+    pub fn toggle_expand(&mut self, rel_dir: &str) {
+        if self.expanded_dirs.contains(rel_dir) {
+            self.expanded_dirs.remove(rel_dir);
+        } else {
+            if !self.dir_cache.contains_key(rel_dir) {
+                self.load_dir_into_cache(rel_dir);
+            }
+            self.expanded_dirs.insert(rel_dir.to_string());
+        }
+        self.rebuild_flat_rows();
+    }
+
+    /// 确保目标目录处于展开态（如右键在该目录下新建子项后自动展开）
+    pub fn ensure_expanded(&mut self, rel_dir: &str) {
+        if rel_dir.is_empty() {
+            self.load_dir_into_cache("");
+        } else {
+            self.load_dir_into_cache(rel_dir);
+            self.expanded_dirs.insert(rel_dir.to_string());
+        }
+        self.rebuild_flat_rows();
+    }
+
+    /// 折叠全部已展开目录
+    pub fn collapse_all(&mut self) {
+        self.expanded_dirs.clear();
+        self.rebuild_flat_rows();
+    }
+
+    /// 切换是否显示点开头隐藏文件与目录，并刷新所有已展开层级
+    pub fn toggle_show_hidden(&mut self) {
+        self.show_hidden = !self.show_hidden;
+        self.refresh_preserving_expanded();
+    }
+
+    /// 刷新根目录与所有已展开目录缓存，严格保持用户展开分支不丢失
+    pub fn refresh_preserving_expanded(&mut self) {
+        let Some(root_str) = self.project_root.clone() else {
+            return;
+        };
+        let root = Path::new(&root_str);
+        if !root.is_dir() {
+            self.dir_cache.clear();
+            self.flat_rows.clear();
+            return;
+        }
+
+        let mut dirs_to_reload: Vec<String> = vec![String::new()];
+        dirs_to_reload.extend(self.expanded_dirs.iter().cloned());
+
+        let mut next_cache = HashMap::new();
+        let mut surviving_expanded = HashSet::new();
+
+        for rel in dirs_to_reload {
+            if let Ok(children) = list_directory(root, &rel, self.show_hidden) {
+                next_cache.insert(rel.clone(), children);
+                if !rel.is_empty() {
+                    surviving_expanded.insert(rel);
+                }
+            }
+        }
+
+        self.dir_cache = next_cache;
+        self.expanded_dirs = surviving_expanded;
+        self.rebuild_flat_rows();
+    }
+
+    /// 获取当前新建操作应落入的目标父目录（选中目录则落入该目录，选中文件则落入其所在父目录）
+    pub fn active_create_parent_rel(&self) -> String {
+        let Some(selected) = self.selected_rel_path.as_deref() else {
+            return String::new();
+        };
+        if let Some(row) = self
+            .flat_rows
+            .iter()
+            .find(|r| r.node.rel_path == selected)
+        {
+            if row.node.is_dir {
+                return row.node.rel_path.clone();
+            }
+            return parent_rel_of(&row.node.rel_path);
+        }
+        String::new()
+    }
+
+    fn load_dir_into_cache(&mut self, rel_dir: &str) {
+        let Some(root_str) = self.project_root.as_deref() else {
+            return;
+        };
+        let root = Path::new(root_str);
+        if let Ok(entries) = list_directory(root, rel_dir, self.show_hidden) {
+            self.dir_cache.insert(rel_dir.to_string(), entries);
+        }
+    }
+
+    pub fn rebuild_flat_rows(&mut self) {
+        let mut out = Vec::new();
+        self.append_visible_children("", 0, &mut out);
+        self.flat_rows = out;
+    }
+
+    fn append_visible_children(&self, parent_rel: &str, depth: usize, out: &mut Vec<FlatTreeRow>) {
+        let Some(children) = self.dir_cache.get(parent_rel) else {
+            return;
+        };
+        for child in children {
+            let is_expanded = child.is_dir && self.expanded_dirs.contains(&child.rel_path);
+            out.push(FlatTreeRow {
+                node: child.clone(),
+                depth,
+                is_expanded,
+            });
+            if is_expanded {
+                self.append_visible_children(&child.rel_path, depth + 1, out);
+            }
+        }
+    }
+}
+
+pub fn parent_rel_of(rel_path: &str) -> String {
+    match rel_path.rsplit_once('/') {
+        Some((parent, _)) => parent.to_string(),
+        None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use tempfile::TempDir;
+
+    #[test]
+    fn lazy_expands_and_preserves_expanded_dirs_on_external_refresh() {
+        let tmp = TempDir::new().unwrap();
+        fs::create_dir_all(tmp.path().join("src").join("ui")).unwrap();
+        fs::write(tmp.path().join("src").join("lib.rs"), "").unwrap();
+        fs::write(tmp.path().join("src").join("ui").join("mod.rs"), "").unwrap();
+        fs::write(tmp.path().join("Cargo.toml"), "").unwrap();
+
+        let mut state = FilesWorkspaceState::default();
+        assert!(state.sync_project(Some(&tmp.path().to_string_lossy())));
+        // 初始只加载顶层 2 项（src 与 Cargo.toml），不会预先扫描 src/ui
+        assert_eq!(state.flat_rows.len(), 2);
+        assert!(!state.dir_cache.contains_key("src"));
+
+        // 展开 src，再展开 src/ui
+        state.toggle_expand("src");
+        state.toggle_expand("src/ui");
+        assert_eq!(state.flat_rows.len(), 5);
+        assert!(state.expanded_dirs.contains("src"));
+        assert!(state.expanded_dirs.contains("src/ui"));
+
+        // 模拟外部新增文件并触发静默刷新，展开状态必须保持不合拢
+        fs::write(tmp.path().join("src").join("ui").join("theme.rs"), "").unwrap();
+        state.refresh_preserving_expanded();
+        assert!(state.expanded_dirs.contains("src"));
+        assert!(state.expanded_dirs.contains("src/ui"));
+        assert_eq!(state.flat_rows.len(), 6);
+        assert!(
+            state
+                .flat_rows
+                .iter()
+                .any(|r| r.node.rel_path == "src/ui/theme.rs" && r.depth == 2)
+        );
+
+        // 全部折叠
+        state.collapse_all();
+        assert_eq!(state.flat_rows.len(), 2);
+    }
+}

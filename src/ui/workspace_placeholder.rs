@@ -4,6 +4,7 @@ use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, rgb};
 
 use crate::model::{ActiveTopic, ProjectEntry, ProjectSummary};
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::files_pane::render_files_pane;
 use crate::ui::theme::{badge_pill, color_alpha, metrics, micro_bar};
 
 pub fn render_workspace_area(
@@ -15,10 +16,24 @@ pub fn render_workspace_area(
     let t = app.theme;
     let topic_bar = render_topic_tab_bar(app, cx);
 
-    let body = if let Some(proj) = active_project {
-        render_project_topic_placeholder(app, proj, active_summary, cx)
-    } else {
-        render_empty_welcome(app, cx)
+    let content_area: AnyElement = match (active_project, app.active_topic) {
+        (Some(proj), ActiveTopic::Files) => render_files_pane(app, proj, cx),
+        (Some(proj), _) => div()
+            .id("workspace-placeholder-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(20.0))
+            .child(render_project_topic_placeholder(app, proj, active_summary, cx))
+            .into_any_element(),
+        (None, _) => div()
+            .id("workspace-placeholder-scroll")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(20.0))
+            .child(render_empty_welcome(app, cx))
+            .into_any_element(),
     };
 
     div()
@@ -30,15 +45,7 @@ pub fn render_workspace_area(
         .flex_col()
         .bg(rgb(t.bg_canvas))
         .child(topic_bar)
-        .child(
-            div()
-                .id("workspace-placeholder-scroll")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .p(px(20.0))
-                .child(body),
-        )
+        .child(content_area)
         .into_any_element()
 }
 
