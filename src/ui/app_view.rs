@@ -148,8 +148,11 @@ pub struct ProjectsMgrApp {
     pub git_state: GitWorkspaceState,
     // 开发步骤专题状态（4.1 严格单路径解析 + 4.2 路线图与阅读器 + 4.3 登记处与笔记库）
     pub steps_state: StepsWorkspaceState,
-    // 应用级统一导航历史栈（5.1.1）
+    // 应用级统一导航历史栈（5.1.1）与轻量主副分屏对照状态（5.2.3）
     pub nav_history: NavigationHistory,
+    pub split_files_open: bool,
+    pub split_right_width: f32,
+    pub is_resizing_split: bool,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -621,6 +624,9 @@ impl ProjectsMgrApp {
             git_state: GitWorkspaceState::default(),
             steps_state: StepsWorkspaceState::default(),
             nav_history: NavigationHistory::default(),
+            split_files_open: false,
+            split_right_width: 480.0,
+            is_resizing_split: false,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -1863,10 +1869,14 @@ impl ProjectsMgrApp {
                 project_path,
                 rel_path,
                 line,
-                open_in_split: _,
+                open_in_split,
             } => {
                 self.ensure_project_selected_for_nav(&project_path, cx);
-                self.select_topic_inner(ActiveTopic::Files, false, cx);
+                if open_in_split && self.active_topic != ActiveTopic::Files {
+                    self.split_files_open = true;
+                } else {
+                    self.select_topic_inner(ActiveTopic::Files, false, cx);
+                }
                 if let Some(ln) = line {
                     self.open_file_at_line(&rel_path, ln, cx);
                 } else {
@@ -2166,7 +2176,7 @@ impl ProjectsMgrApp {
                         project_path: root_str,
                         rel_path,
                         line,
-                        open_in_split: false,
+                        open_in_split: self.split_files_open,
                     },
                     cx,
                 );
@@ -3427,10 +3437,25 @@ impl ProjectsMgrApp {
         cx.notify();
     }
 
+    pub fn toggle_split_files(&mut self, cx: &mut Context<Self>) {
+        self.split_files_open = !self.split_files_open;
+        cx.notify();
+    }
+
+    pub fn close_split_files(&mut self, cx: &mut Context<Self>) {
+        self.split_files_open = false;
+        cx.notify();
+    }
+
+    pub fn start_split_resize(&mut self, cx: &mut Context<Self>) {
+        self.is_resizing_split = true;
+        cx.notify();
+    }
+
     fn on_root_mouse_move(
         &mut self,
         event: &MouseMoveEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.is_resizing_sidebar {
@@ -3438,6 +3463,14 @@ impl ProjectsMgrApp {
             let clamped = clamp_sidebar_width(x_px);
             if (clamped - self.sidebar_width).abs() >= 1.0 {
                 self.sidebar_width = clamped;
+                cx.notify();
+            }
+        } else if self.is_resizing_split {
+            let x_px: f32 = event.position.x.into();
+            let win_w: f32 = window.bounds().size.width.into();
+            let desired = (win_w - x_px).clamp(300.0, 860.0);
+            if (desired - self.split_right_width).abs() >= 1.0 {
+                self.split_right_width = desired;
                 cx.notify();
             }
         }
@@ -3452,6 +3485,10 @@ impl ProjectsMgrApp {
         if self.is_resizing_sidebar {
             self.is_resizing_sidebar = false;
             self.persist_layout_now();
+            cx.notify();
+        }
+        if self.is_resizing_split {
+            self.is_resizing_split = false;
             cx.notify();
         }
     }
@@ -3940,7 +3977,7 @@ impl ProjectsMgrApp {
     }
 
     fn on_save_active_file(&mut self, _: &SaveActiveFile, _: &mut Window, cx: &mut Context<Self>) {
-        if self.active_topic == ActiveTopic::Files
+        if (self.active_topic == ActiveTopic::Files || self.split_files_open)
             && self
                 .files_state
                 .active_tab()

@@ -482,7 +482,7 @@ fn render_fix_card(
                                         project_path: proj_nav.clone(),
                                         rel_path: rel,
                                         line,
-                                        open_in_split: false,
+                                        open_in_split: this.split_files_open,
                                     },
                                     cx,
                                 );
