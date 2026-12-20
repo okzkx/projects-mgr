@@ -1,4 +1,4 @@
-//! 左侧多项目全局监控侧栏：搜索、状态筛选胶囊、多维排序、置顶移除撤销与高密度聚合卡片。
+//! 左侧多项目全局监控侧栏：IME 搜索框、状态筛选胶囊、多维排序、虚拟滚动高密度卡片。
 
 use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, rgb};
 
@@ -7,6 +7,7 @@ use crate::model::{
     filter_and_sort_projects, path_compare_key,
 };
 use crate::ui::app_view::ProjectsMgrApp;
+use crate::ui::components::virtual_list;
 use crate::ui::theme::{badge_pill, color_alpha, metrics, micro_bar};
 
 pub fn render_sidebar(app: &ProjectsMgrApp, cx: &mut Context<ProjectsMgrApp>) -> AnyElement {
@@ -22,7 +23,7 @@ pub fn render_sidebar(app: &ProjectsMgrApp, cx: &mut Context<ProjectsMgrApp>) ->
     );
     let selected_key = app.selected_project.as_deref().map(path_compare_key);
 
-    // 顶部标题 + 排序切换
+    // 排序切换
     let mut sort_bar = div().flex().items_center().gap(px(4.0)).flex_wrap();
     for (idx, sort_mode) in SidebarSort::ALL.into_iter().enumerate() {
         let active = app.sidebar_sort == sort_mode;
@@ -95,64 +96,20 @@ pub fn render_sidebar(app: &ProjectsMgrApp, cx: &mut Context<ProjectsMgrApp>) ->
         );
     }
 
-    // 搜索区域（1.3.1 替换为完整 IME TextInput，此处提供剪贴板粘贴筛选与清空）
+    // 支持中文输入法与剪贴板的通用单行搜索框
     let search_bar = div()
         .w_full()
         .flex()
         .items_center()
         .gap(px(4.0))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h(px(26.0))
-                .px(px(8.0))
-                .rounded(px(metrics::RADIUS_SM))
-                .bg(rgb(t.bg_input))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .flex()
-                .items_center()
-                .justify_between()
-                .text_size(px(metrics::FONT_SM))
-                .text_color(if app.sidebar_query.is_empty() {
-                    rgb(t.text_muted)
-                } else {
-                    rgb(t.text_primary)
-                })
-                .child(SharedString::from(if app.sidebar_query.is_empty() {
-                    "筛选项目 / 分支 / 路径（支持粘贴）".to_string()
-                } else {
-                    app.sidebar_query.clone()
-                })),
-        )
-        .child(
-            div()
-                .id("sidebar-search-paste")
-                .cursor_pointer()
-                .px(px(6.0))
-                .h(px(26.0))
-                .rounded(px(metrics::RADIUS_SM))
-                .bg(rgb(t.bg_card))
-                .hover(|s| s.bg(rgb(t.bg_card_hover)))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .flex()
-                .items_center()
-                .text_size(px(metrics::FONT_XS))
-                .text_color(rgb(t.text_secondary))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.paste_sidebar_query_from_clipboard(cx);
-                }))
-                .child("粘贴"),
-        )
+        .child(div().flex_1().min_w_0().child(app.search_input.clone()))
         .when(!app.sidebar_query.is_empty(), |el| {
             el.child(
                 div()
                     .id("sidebar-search-clear")
                     .cursor_pointer()
                     .px(px(6.0))
-                    .h(px(26.0))
+                    .h(px(28.0))
                     .rounded(px(metrics::RADIUS_SM))
                     .bg(rgb(t.bg_card))
                     .hover(|s| s.bg(rgb(t.bg_card_hover)))
@@ -163,97 +120,82 @@ pub fn render_sidebar(app: &ProjectsMgrApp, cx: &mut Context<ProjectsMgrApp>) ->
                     .text_size(px(metrics::FONT_XS))
                     .text_color(rgb(t.accent_rose))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.set_sidebar_query(String::new(), cx);
+                        this.clear_sidebar_query(cx);
                     }))
                     .child("清空"),
             )
         });
 
-    // 项目卡片列表
-    let mut list = div()
-        .id("sidebar-projects-scroll")
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .p(px(8.0))
-        .flex()
-        .flex_col()
-        .gap(px(6.0));
-
-    if visible_indices.is_empty() {
+    // 项目卡片虚拟滚动列表（固定 84px 行高，支撑 20+ 乃至百级项目流畅滚动）
+    let list_body: AnyElement = if visible_indices.is_empty() {
         let empty_msg = if projects.is_empty() {
             "暂无监控项目，点击顶栏「+ 添加项目」或「导入旧插件」开始管理。"
         } else {
             "当前筛选条件下暂无匹配项目，可切换筛选胶囊或清空关键词。"
         };
-        list = list.child(
-            div()
-                .p(px(12.0))
-                .rounded(px(metrics::RADIUS_MD))
-                .bg(rgb(t.bg_card))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .text_size(px(metrics::FONT_SM))
-                .text_color(rgb(t.text_muted))
-                .child(empty_msg),
-        );
-    } else {
-        for (row_idx, proj_idx) in visible_indices.into_iter().enumerate() {
-            let proj = &projects[proj_idx];
-            let pkey = path_compare_key(&proj.path);
-            let summary = app.summaries.get(&pkey);
-            let parent_hint = app.parent_hints.get(&pkey).map(String::as_str);
-            let is_selected = selected_key.as_deref() == Some(pkey.as_str());
-            list = list.child(render_project_card(
-                app,
-                row_idx,
-                proj,
-                summary,
-                parent_hint,
-                is_selected,
-                cx,
-            ));
-        }
-    }
-
-    // 底部移除撤销提示条（1.3.1 升级为悬浮 Toast 队列）
-    let undo_banner = app.last_removed.as_ref().map(|snap| {
-        let name = snap.entry.name.clone();
         div()
-            .mx(px(8.0))
-            .mb(px(8.0))
-            .px(px(10.0))
-            .py(px(6.0))
-            .rounded(px(metrics::RADIUS_MD))
-            .bg(rgb(t.bg_panel))
-            .border_1()
-            .border_color(rgb(t.accent_amber))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(6.0))
+            .flex_1()
+            .min_h_0()
+            .p(px(8.0))
             .child(
                 div()
-                    .text_size(px(metrics::FONT_XS))
-                    .text_color(rgb(t.text_primary))
-                    .child(SharedString::from(format!("已移除「{name}」"))),
+                    .p(px(12.0))
+                    .rounded(px(metrics::RADIUS_MD))
+                    .bg(rgb(t.bg_card))
+                    .border_1()
+                    .border_color(rgb(t.border_subtle))
+                    .text_size(px(metrics::FONT_SM))
+                    .text_color(rgb(t.text_muted))
+                    .child(empty_msg),
             )
-            .child(
-                div()
-                    .id("sidebar-undo-remove")
-                    .cursor_pointer()
-                    .px(px(7.0))
-                    .py(px(2.0))
-                    .rounded(px(metrics::RADIUS_SM))
-                    .bg(rgb(t.accent_primary))
-                    .text_size(px(metrics::FONT_XS))
-                    .text_color(rgb(t.text_on_accent))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.undo_last_remove(cx);
-                    }))
-                    .child("撤销"),
-            )
-    });
+            .into_any_element()
+    } else {
+        let indices_for_list = visible_indices.clone();
+        let selected_for_list = selected_key.clone();
+        let count = indices_for_list.len();
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .py(px(4.0))
+            .child(virtual_list(
+                "sidebar-projects-vlist",
+                count,
+                cx,
+                move |this, range, _window, cx| {
+                    let mut rows = Vec::with_capacity(range.len());
+                    for row_idx in range {
+                        let proj_idx = indices_for_list[row_idx];
+                        let Some(proj) = this.store.projects().get(proj_idx).cloned() else {
+                            continue;
+                        };
+                        let pkey = path_compare_key(&proj.path);
+                        let summary = this.summaries.get(&pkey).cloned();
+                        let parent_hint = this.parent_hints.get(&pkey).cloned();
+                        let is_selected = selected_for_list.as_deref() == Some(pkey.as_str());
+                        rows.push(
+                            div()
+                                .id(("sidebar-vrow", row_idx))
+                                .w_full()
+                                .h(px(84.0))
+                                .px(px(8.0))
+                                .py(px(3.0))
+                                .child(render_project_card(
+                                    this,
+                                    row_idx,
+                                    &proj,
+                                    summary.as_ref(),
+                                    parent_hint.as_deref(),
+                                    is_selected,
+                                    cx,
+                                )),
+                        );
+                    }
+                    rows
+                },
+            ))
+            .into_any_element()
+    };
 
     div()
         .w(px(app.sidebar_width))
@@ -263,8 +205,6 @@ pub fn render_sidebar(app: &ProjectsMgrApp, cx: &mut Context<ProjectsMgrApp>) ->
         .flex()
         .flex_col()
         .bg(rgb(t.bg_sidebar))
-        .border_r_1()
-        .border_color(rgb(t.border_subtle))
         .child(
             div()
                 .p(px(8.0))
@@ -311,8 +251,7 @@ pub fn render_sidebar(app: &ProjectsMgrApp, cx: &mut Context<ProjectsMgrApp>) ->
                 .child(filter_row)
                 .child(sort_bar),
         )
-        .child(list)
-        .when_some(undo_banner, |el, banner| el.child(banner))
+        .child(list_body)
         .into_any_element()
 }
 
@@ -331,7 +270,6 @@ pub fn render_project_card(
     let refresh_path = proj.path.clone();
     let remove_path = proj.path.clone();
 
-    // 头部行：置顶星标 + 项目名 + 重名父目录提示 + 单项刷新/移除按钮
     let header = div()
         .w_full()
         .flex()
@@ -423,13 +361,12 @@ pub fn render_project_card(
                 ),
         );
 
-    // 第一信息行：Git 分支 + 脏改动拆解 + 远端领先落后
     let mut git_row = div()
         .w_full()
         .flex()
         .items_center()
-        .flex_wrap()
-        .gap(px(4.0));
+        .gap(px(4.0))
+        .overflow_hidden();
 
     match summary {
         None => {
@@ -477,7 +414,6 @@ pub fn render_project_card(
         }
     }
 
-    // 第二信息行：.agents/steps 进度条 + 开放待修复数
     let steps_row = match summary {
         Some(s) if s.exists && s.steps.has_steps_dir => {
             let ratio = s.steps.progress_ratio();
@@ -504,7 +440,12 @@ pub fn render_project_card(
                                 .text_color(rgb(t.accent_violet))
                                 .child(SharedString::from(label)),
                         )
-                        .child(micro_bar(ratio, t.accent_emerald, t.bg_track, 54.0))
+                        .child(micro_bar(
+                            ratio,
+                            t.accent_emerald,
+                            if is_selected { t.border_subtle } else { t.bg_track },
+                            52.0,
+                        ))
                         .child(
                             div()
                                 .text_size(px(10.0))
@@ -532,9 +473,9 @@ pub fn render_project_card(
     div()
         .id(("sidebar-project-card", row_idx))
         .cursor_pointer()
-        .w_full()
+        .size_full()
         .px(px(9.0))
-        .py(px(7.0))
+        .py(px(6.0))
         .rounded(px(metrics::RADIUS_MD))
         .bg(if is_selected {
             rgb(t.bg_card_active)
@@ -556,7 +497,7 @@ pub fn render_project_card(
         })
         .flex()
         .flex_col()
-        .gap(px(4.0))
+        .justify_between()
         .on_click(cx.listener(move |this, _, _, cx| {
             this.select_project(&select_path, cx);
         }))

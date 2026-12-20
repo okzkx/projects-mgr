@@ -1,4 +1,4 @@
-//! 主工作台根视图 ProjectsMgrApp：协调默认米黄色主题、多项目清册、后台并发刷新、防抖监听与侧栏/弹窗交互。
+//! 主工作台根视图 ProjectsMgrApp：协调默认米黄色主题、公共桌面组件（IME 输入框/虚拟列表/拖拽分割线/Toast/确认弹窗）、多项目监控与防抖监听。
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    App, Context, FocusHandle, Focusable, KeyBinding, Window, actions, div, prelude::*, rgb,
+    App, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton, MouseMoveEvent,
+    MouseUpEvent, Window, WindowBounds, actions, div, prelude::*, rgb,
 };
 
 use crate::logging;
@@ -14,17 +15,20 @@ use crate::model::{
     ActiveTopic, ProjectEntry, ProjectSummary, RemovedProjectSnapshot, ScannedProjectCandidate,
     SidebarFilter, SidebarSort, compute_parent_hints, path_compare_key,
 };
-use crate::monitor::{
-    DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent,
-};
+use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
 use crate::storage::{
-    LegacyImportPreview, ProjectStore, import_from_legacy_plugins, preview_legacy_plugins,
-    scan_parent_directory,
+    LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
+    preview_legacy_plugins, scan_parent_directory,
 };
 use crate::ui::add_project_modal::{AddModalTab, render_add_project_modal};
+use crate::ui::components::{
+    ConfirmAction, ConfirmDialogState, TextInput, TextInputEvent, ToastAction, ToastItem,
+    ToastKind, clamp_sidebar_width, render_confirm_dialog, render_toast_stack,
+    render_vertical_splitter,
+};
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
-use crate::ui::theme::{ThemePalette, metrics};
+use crate::ui::theme::ThemePalette;
 use crate::ui::topbar::render_topbar;
 use crate::ui::workspace_placeholder::render_workspace_area;
 
@@ -57,6 +61,9 @@ pub struct ProjectsMgrApp {
     pub focus_handle: FocusHandle,
     pub theme: ThemePalette,
     pub store: ProjectStore,
+    pub ui_state_store: UiStateStore,
+    pub layout_state: UiLayoutState,
+    layout_save_scheduled: bool,
     pub monitor: Arc<MonitorEngine>,
     pub watcher: Option<ProjectWatcher>,
     pub summaries: HashMap<String, ProjectSummary>,
@@ -65,12 +72,23 @@ pub struct ProjectsMgrApp {
     pub active_topic: ActiveTopic,
     pub sidebar_collapsed: bool,
     pub sidebar_width: f32,
+    pub is_resizing_sidebar: bool,
     pub sidebar_query: String,
     pub sidebar_filter: SidebarFilter,
     pub sidebar_sort: SidebarSort,
     pub last_removed: Option<RemovedProjectSnapshot>,
     pub is_refreshing: bool,
     pub status_notice: String,
+
+    // 可复用中文 IME 单行输入框实例
+    pub search_input: Entity<TextInput>,
+    pub single_path_input: Entity<TextInput>,
+    pub scan_parent_input: Entity<TextInput>,
+
+    // Toast 与二次确认弹窗
+    pub toasts: Vec<ToastItem>,
+    next_toast_id: u64,
+    pub confirm_dialog: Option<ConfirmDialogState>,
 
     // 添加项目三模式弹窗状态
     pub add_modal_open: bool,
@@ -89,6 +107,7 @@ impl ProjectsMgrApp {
         state_dir: Option<PathBuf>,
         initial_target_dir: Option<PathBuf>,
         initial_topic: Option<ActiveTopic>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut store = match state_dir {
@@ -101,7 +120,15 @@ impl ProjectsMgrApp {
                 .expect("无法初始化回退清册目录")
         });
 
-        let mut selected_project = store.last_project().map(ToOwned::to_owned);
+        let ui_state_store = UiStateStore::in_data_dir(store.data_dir());
+        let mut layout_state = ui_state_store.load();
+
+        let mut selected_project = layout_state
+            .last_selected_project
+            .clone()
+            .filter(|p| store.find_by_path(p).is_some())
+            .or_else(|| store.last_project().map(ToOwned::to_owned));
+
         if let Some(target) = initial_target_dir
             && target.is_dir()
             && let Ok((entry, _)) = store.add_project(&target.to_string_lossy())
@@ -113,6 +140,78 @@ impl ProjectsMgrApp {
             selected_project = store.projects().first().map(|p| p.path.clone());
         }
 
+        let active_topic = initial_topic.unwrap_or(layout_state.active_topic);
+        layout_state.active_topic = active_topic;
+        layout_state.last_selected_project = selected_project.clone();
+        let sidebar_collapsed = layout_state.sidebar_collapsed;
+        let sidebar_width = clamp_sidebar_width(layout_state.sidebar_width);
+        let _ = ui_state_store.save(&layout_state);
+
+        let theme = ThemePalette::default();
+        let search_input = cx.new(|cx| {
+            TextInput::new("搜索项目名 / 分支 / 路径（支持中文输入）...", theme, cx)
+                .with_height(28.0)
+        });
+        let single_path_input = cx.new(|cx| {
+            TextInput::new(r"例如：D:\Workspace\GithubSelf\projects-mgr", theme, cx)
+                .with_height(30.0)
+                .with_monospace(true)
+        });
+        let scan_parent_input = cx.new(|cx| {
+            TextInput::new(r"例如：D:\Workspace\GithubSelf", theme, cx)
+                .with_height(30.0)
+                .with_monospace(true)
+        });
+
+        cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) | TextInputEvent::Submitted(text) => {
+                    this.sidebar_query = text.clone();
+                    cx.notify();
+                }
+                TextInputEvent::Cancelled => {
+                    this.clear_sidebar_query(cx);
+                }
+            }
+        })
+        .detach();
+
+        cx.subscribe(&single_path_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.single_path_draft = text.clone();
+                    this.modal_feedback = None;
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.single_path_draft = text.clone();
+                    this.submit_single_path_add(cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_add_modal(cx);
+                }
+            }
+        })
+        .detach();
+
+        cx.subscribe(&scan_parent_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.scan_parent_draft = text.clone();
+                    this.modal_feedback = None;
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.scan_parent_draft = text.clone();
+                    this.start_batch_directory_scan(cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_add_modal(cx);
+                }
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -121,29 +220,42 @@ impl ProjectsMgrApp {
                 (Some(w), Some(rx))
             }
             Err(err) => {
-                logging::warn("watcher", format!("初始化文件防抖监听失败（不影响手动刷新）: {err}"));
+                logging::warn(
+                    "watcher",
+                    format!("初始化文件防抖监听失败（不影响手动刷新）: {err}"),
+                );
                 (None, None)
             }
         };
 
         let mut app = Self {
             focus_handle: cx.focus_handle(),
-            theme: ThemePalette::default(),
+            theme,
             store,
+            ui_state_store,
+            layout_state,
+            layout_save_scheduled: false,
             monitor: Arc::new(MonitorEngine::new()),
             watcher,
             summaries: HashMap::new(),
             parent_hints,
             selected_project,
-            active_topic: initial_topic.unwrap_or_default(),
-            sidebar_collapsed: false,
-            sidebar_width: metrics::DEFAULT_SIDEBAR_WIDTH,
+            active_topic,
+            sidebar_collapsed,
+            sidebar_width,
+            is_resizing_sidebar: false,
             sidebar_query: String::new(),
             sidebar_filter: SidebarFilter::All,
             sidebar_sort: SidebarSort::Default,
             last_removed: None,
             is_refreshing: false,
             status_notice: "就绪".to_string(),
+            search_input,
+            single_path_input,
+            scan_parent_input,
+            toasts: Vec::new(),
+            next_toast_id: 1,
+            confirm_dialog: None,
             add_modal_open: false,
             add_modal_tab: AddModalTab::SinglePath,
             single_path_draft: String::new(),
@@ -159,10 +271,139 @@ impl ProjectsMgrApp {
             app.spawn_watch_listener(rx, cx);
         }
 
+        // 关闭窗口前确保最后一次窗口尺寸与位置立即落盘
+        let app_entity = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            if let Some(entity) = app_entity.upgrade() {
+                entity.update(cx, |this, _cx| {
+                    this.capture_window_bounds(window);
+                    this.persist_layout_now();
+                });
+            }
+            true
+        });
+
         if !app.store.projects().is_empty() {
             app.refresh_all_projects(true, cx);
         }
         app
+    }
+
+    /// 采集当前窗口位置与尺寸到内存布局结构，若有变化则返回 true
+    pub fn capture_window_bounds(&mut self, window: &Window) -> bool {
+        let (bounds, maximized) = match window.window_bounds() {
+            WindowBounds::Windowed(b) => (b, false),
+            WindowBounds::Maximized(b) => (b, true),
+            WindowBounds::Fullscreen(b) => (b, true),
+        };
+        let x: f32 = bounds.origin.x.into();
+        let y: f32 = bounds.origin.y.into();
+        let w: f32 = bounds.size.width.into();
+        let h: f32 = bounds.size.height.into();
+        if w < 200.0 || h < 200.0 {
+            return false;
+        }
+        let changed = self.layout_state.window_x.map(|v| (v - x).abs() >= 1.0).unwrap_or(true)
+            || self.layout_state.window_y.map(|v| (v - y).abs() >= 1.0).unwrap_or(true)
+            || (self.layout_state.window_width - w).abs() >= 1.0
+            || (self.layout_state.window_height - h).abs() >= 1.0
+            || self.layout_state.maximized != maximized;
+        if changed {
+            self.layout_state.window_x = Some(x);
+            self.layout_state.window_y = Some(y);
+            self.layout_state.window_width = w;
+            self.layout_state.window_height = h;
+            self.layout_state.maximized = maximized;
+        }
+        changed
+    }
+
+    pub fn persist_layout_now(&mut self) {
+        self.layout_state.sidebar_collapsed = self.sidebar_collapsed;
+        self.layout_state.sidebar_width = self.sidebar_width;
+        self.layout_state.last_selected_project = self.selected_project.clone();
+        self.layout_state.active_topic = self.active_topic;
+        if let Err(err) = self.ui_state_store.save(&self.layout_state) {
+            logging::warn("ui_state", format!("保存窗口布局状态失败: {err}"));
+        }
+    }
+
+    fn schedule_layout_save(&mut self, cx: &mut Context<Self>) {
+        if self.layout_save_scheduled {
+            return;
+        }
+        self.layout_save_scheduled = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(400))
+                .await;
+            let _ = this.update(cx, |this, _cx| {
+                this.layout_save_scheduled = false;
+                this.persist_layout_now();
+            });
+        })
+        .detach();
+    }
+
+    pub fn push_toast(
+        &mut self,
+        kind: ToastKind,
+        message: impl Into<String>,
+        action_label: Option<&str>,
+        action: Option<ToastAction>,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self.next_toast_id;
+        self.next_toast_id += 1;
+        self.toasts.push(ToastItem {
+            id,
+            kind,
+            message: message.into(),
+            action_label: action_label.map(ToOwned::to_owned),
+            action,
+        });
+        // 最多同时展示 3 条 Toast，避免遮挡工作区
+        if self.toasts.len() > 3 {
+            let overflow = self.toasts.len() - 3;
+            self.toasts.drain(0..overflow);
+        }
+        cx.notify();
+
+        // 5 秒后自动消失
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let _ = this.update(cx, |this, cx| {
+                this.dismiss_toast(id, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub fn dismiss_toast(&mut self, id: u64, cx: &mut Context<Self>) {
+        let before = self.toasts.len();
+        self.toasts.retain(|t| t.id != id);
+        if self.toasts.len() != before {
+            cx.notify();
+        }
+    }
+
+    pub fn handle_toast_action(&mut self, id: u64, action: ToastAction, cx: &mut Context<Self>) {
+        self.dismiss_toast(id, cx);
+        match action {
+            ToastAction::UndoRemoveProject => self.undo_last_remove(cx),
+        }
+    }
+
+    pub fn handle_confirm_action(&mut self, action: ConfirmAction, cx: &mut Context<Self>) {
+        self.confirm_dialog = None;
+        match action {
+            ConfirmAction::RemovePinnedProject(path) => self.execute_remove_project(&path, cx),
+        }
+    }
+
+    pub fn cancel_confirm_dialog(&mut self, cx: &mut Context<Self>) {
+        self.confirm_dialog = None;
+        cx.notify();
     }
 
     fn spawn_watch_listener(
@@ -220,6 +461,7 @@ impl ProjectsMgrApp {
         if let Some(entry) = self.store.find_by_path(path).cloned() {
             let _ = self.store.touch_last_opened(&entry.path);
             self.selected_project = Some(entry.path);
+            self.persist_layout_now();
             cx.notify();
         }
     }
@@ -227,13 +469,49 @@ impl ProjectsMgrApp {
     pub fn select_topic(&mut self, topic: ActiveTopic, cx: &mut Context<Self>) {
         if self.active_topic != topic {
             self.active_topic = topic;
+            self.persist_layout_now();
             cx.notify();
         }
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.persist_layout_now();
         cx.notify();
+    }
+
+    pub fn start_sidebar_resize(&mut self, cx: &mut Context<Self>) {
+        self.is_resizing_sidebar = true;
+        cx.notify();
+    }
+
+    fn on_root_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_resizing_sidebar {
+            let x_px: f32 = event.position.x.into();
+            let clamped = clamp_sidebar_width(x_px);
+            if (clamped - self.sidebar_width).abs() >= 1.0 {
+                self.sidebar_width = clamped;
+                cx.notify();
+            }
+        }
+    }
+
+    fn on_root_mouse_up(
+        &mut self,
+        _event: &MouseUpEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_resizing_sidebar {
+            self.is_resizing_sidebar = false;
+            self.persist_layout_now();
+            cx.notify();
+        }
     }
 
     pub fn set_sidebar_filter(&mut self, filter: SidebarFilter, cx: &mut Context<Self>) {
@@ -246,26 +524,38 @@ impl ProjectsMgrApp {
         cx.notify();
     }
 
-    pub fn set_sidebar_query(&mut self, query: String, cx: &mut Context<Self>) {
-        self.sidebar_query = query;
+    pub fn clear_sidebar_query(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_query.clear();
+        self.search_input.update(cx, |input, cx| input.clear(cx));
         cx.notify();
-    }
-
-    pub fn paste_sidebar_query_from_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.sidebar_query = text.trim().to_string();
-            cx.notify();
-        }
     }
 
     pub fn toggle_pin_project(&mut self, path: &str, cx: &mut Context<Self>) {
         if let Ok(Some(pinned)) = self.store.toggle_pin(path) {
-            self.status_notice = if pinned { "已置顶项目" } else { "已取消置顶" }.to_string();
-            cx.notify();
+            let msg = if pinned { "已置顶项目" } else { "已取消置顶" };
+            self.status_notice = msg.to_string();
+            self.push_toast(ToastKind::Info, msg, None, None, cx);
         }
     }
 
+    /// 移除项目：若为已置顶项目先弹出二次确认，普通项目直接移除并给撤销 Toast
     pub fn request_remove_project(&mut self, path: &str, cx: &mut Context<Self>) {
+        if let Some(entry) = self.store.find_by_path(path).cloned()
+            && entry.pinned
+        {
+            self.confirm_dialog = Some(ConfirmDialogState {
+                title: "确认移除已置顶项目".to_string(),
+                message: format!(
+                    "「{}」当前处于置顶状态。移除只会把它从监控清册取消，不会删除磁盘上的任何文件，确定继续吗？",
+                    entry.name
+                ),
+                confirm_label: "确认移除".to_string(),
+                dangerous: true,
+                action: ConfirmAction::RemovePinnedProject(entry.path),
+            });
+            cx.notify();
+            return;
+        }
         self.execute_remove_project(path, cx);
     }
 
@@ -282,8 +572,14 @@ impl ProjectsMgrApp {
             self.parent_hints = compute_parent_hints(self.store.projects());
             self.sync_watcher_roots();
             self.last_removed = Some(snap);
-            self.status_notice = format!("已移除「{name}」（可撤销）");
-            cx.notify();
+            self.status_notice = format!("已移除「{name}」");
+            self.push_toast(
+                ToastKind::Warning,
+                format!("已从监控清册移除「{name}」"),
+                Some("撤销"),
+                Some(ToastAction::UndoRemoveProject),
+                cx,
+            );
         }
     }
 
@@ -301,6 +597,13 @@ impl ProjectsMgrApp {
             self.parent_hints = compute_parent_hints(self.store.projects());
             self.sync_watcher_roots();
             self.status_notice = format!("已恢复项目「{name}」");
+            self.push_toast(
+                ToastKind::Success,
+                format!("已恢复项目「{name}」"),
+                None,
+                None,
+                cx,
+            );
             self.refresh_single_project(&path, cx);
         }
     }
@@ -327,17 +630,12 @@ impl ProjectsMgrApp {
         cx.notify();
     }
 
-    pub fn paste_single_path_from_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.single_path_draft = text.trim().to_string();
-            self.modal_feedback = None;
-            cx.notify();
-        }
-    }
-
     pub fn fill_single_path_with_cwd(&mut self, cx: &mut Context<Self>) {
         if let Ok(cwd) = std::env::current_dir() {
-            self.single_path_draft = cwd.to_string_lossy().to_string();
+            let text = cwd.to_string_lossy().to_string();
+            self.single_path_draft = text.clone();
+            self.single_path_input
+                .update(cx, |input, cx| input.set_text(text, cx));
             self.modal_feedback = None;
             cx.notify();
         }
@@ -356,13 +654,17 @@ impl ProjectsMgrApp {
                 self.selected_project = Some(entry.path.clone());
                 self.parent_hints = compute_parent_hints(self.store.projects());
                 self.sync_watcher_roots();
-                self.status_notice = if is_new {
+                let msg = if is_new {
                     format!("已添加项目「{}」", entry.name)
                 } else {
                     format!("项目「{}」已在清册中，已定位选中", entry.name)
                 };
+                self.status_notice = msg.clone();
                 self.single_path_draft.clear();
+                self.single_path_input
+                    .update(cx, |input, cx| input.clear(cx));
                 self.add_modal_open = false;
+                self.push_toast(ToastKind::Success, msg, None, None, cx);
                 self.refresh_single_project(&entry.path, cx);
             }
             Err(err) => {
@@ -372,18 +674,13 @@ impl ProjectsMgrApp {
         }
     }
 
-    pub fn paste_scan_parent_from_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.scan_parent_draft = text.trim().to_string();
-            self.modal_feedback = None;
-            cx.notify();
-        }
-    }
-
     pub fn fill_scan_parent_with_cwd_parent(&mut self, cx: &mut Context<Self>) {
         if let Ok(cwd) = std::env::current_dir() {
             let parent = cwd.parent().unwrap_or(&cwd);
-            self.scan_parent_draft = parent.to_string_lossy().to_string();
+            let text = parent.to_string_lossy().to_string();
+            self.scan_parent_draft = text.clone();
+            self.scan_parent_input
+                .update(cx, |input, cx| input.set_text(text, cx));
             self.modal_feedback = None;
             cx.notify();
         }
@@ -437,7 +734,6 @@ impl ProjectsMgrApp {
                 match res {
                     Ok(candidates) => {
                         let unadded = candidates.iter().filter(|c| !c.already_added).count();
-                        // 默认勾选所有尚未加入的 Git 或 .agents/steps 工程
                         for c in &candidates {
                             if !c.already_added && (c.is_git_repo || c.has_steps_dir) {
                                 this.scan_selected_keys.insert(path_compare_key(&c.path));
@@ -486,7 +782,9 @@ impl ProjectsMgrApp {
         let chosen: Vec<ProjectEntry> = self
             .scan_candidates
             .iter()
-            .filter(|c| !c.already_added && self.scan_selected_keys.contains(&path_compare_key(&c.path)))
+            .filter(|c| {
+                !c.already_added && self.scan_selected_keys.contains(&path_compare_key(&c.path))
+            })
             .map(|c| ProjectEntry {
                 path: c.path.clone(),
                 name: c.name.clone(),
@@ -510,8 +808,10 @@ impl ProjectsMgrApp {
                     self.selected_project = self.store.projects().first().map(|p| p.path.clone());
                 }
                 self.sync_watcher_roots();
-                self.status_notice = format!("已批量加入 {added} 个项目");
+                let msg = format!("已批量加入 {added} 个项目");
+                self.status_notice = msg.clone();
                 self.add_modal_open = false;
+                self.push_toast(ToastKind::Success, msg, None, None, cx);
                 self.refresh_all_projects(true, cx);
             }
             Err(err) => {
@@ -536,11 +836,13 @@ impl ProjectsMgrApp {
                 self.selected_project = Some(entry.path.clone());
                 self.parent_hints = compute_parent_hints(self.store.projects());
                 self.sync_watcher_roots();
-                self.status_notice = if is_new {
+                let msg = if is_new {
                     format!("已添加项目「{}」", entry.name)
                 } else {
                     format!("已定位到项目「{}」", entry.name)
                 };
+                self.status_notice = msg.clone();
+                self.push_toast(ToastKind::Success, msg, None, None, cx);
                 self.refresh_all_projects(true, cx);
             }
             Err(err) => {
@@ -558,7 +860,7 @@ impl ProjectsMgrApp {
                     self.selected_project = self.store.projects().first().map(|p| p.path.clone());
                 }
                 self.sync_watcher_roots();
-                self.status_notice = if report.sources_found.is_empty() {
+                let msg = if report.sources_found.is_empty() {
                     "本机未发现 agy-projects / agy-steps 旧清单".to_string()
                 } else {
                     format!(
@@ -568,6 +870,8 @@ impl ProjectsMgrApp {
                         report.skipped_duplicate
                     )
                 };
+                self.status_notice = msg.clone();
+                self.push_toast(ToastKind::Success, msg, None, None, cx);
                 self.refresh_all_projects(true, cx);
             }
             Err(err) => {
@@ -612,7 +916,6 @@ impl ProjectsMgrApp {
         .detach();
     }
 
-    /// 后台标准 OS 线程并发刷新所有项目摘要，避免阻塞 UI 或触发 GPUI Windows EcoQoS 降频
     pub fn refresh_all_projects(&mut self, force: bool, cx: &mut Context<Self>) {
         let paths: Vec<String> = self.store.projects().iter().map(|p| p.path.clone()).collect();
         if paths.is_empty() {
@@ -698,7 +1001,10 @@ impl Focusable for ProjectsMgrApp {
 }
 
 impl Render for ProjectsMgrApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.capture_window_bounds(window) {
+            self.schedule_layout_save(cx);
+        }
         let t = self.theme;
         let active_entry = self.active_project_entry().cloned();
         let active_summary = self.active_project_summary().cloned();
@@ -714,8 +1020,16 @@ impl Render for ProjectsMgrApp {
             parent_hint.as_deref(),
             cx,
         );
-        let sidebar = if !self.sidebar_collapsed {
-            Some(render_sidebar(self, cx))
+        let sidebar_and_splitter = if !self.sidebar_collapsed {
+            let sidebar = render_sidebar(self, cx);
+            let splitter = render_vertical_splitter(
+                "sidebar-resize-splitter",
+                t,
+                self.is_resizing_sidebar,
+                cx,
+                |this, cx| this.start_sidebar_resize(cx),
+            );
+            Some((sidebar, splitter))
         } else {
             None
         };
@@ -731,6 +1045,22 @@ impl Render for ProjectsMgrApp {
         } else {
             None
         };
+        let confirm = self.confirm_dialog.as_ref().map(|state| {
+            render_confirm_dialog(
+                state,
+                t,
+                cx,
+                |this, action, cx| this.handle_confirm_action(action, cx),
+                |this, cx| this.cancel_confirm_dialog(cx),
+            )
+        });
+        let toast_layer = render_toast_stack(
+            &self.toasts,
+            t,
+            cx,
+            |this, id, action, cx| this.handle_toast_action(id, action, cx),
+            |this, id, cx| this.dismiss_toast(id, cx),
+        );
 
         div()
             .relative()
@@ -741,6 +1071,9 @@ impl Render for ProjectsMgrApp {
             .text_color(rgb(t.text_primary))
             .font_family(t.font_ui)
             .track_focus(&self.focus_handle)
+            .on_mouse_move(cx.listener(Self::on_root_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_root_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_root_mouse_up))
             .on_action(cx.listener(Self::on_topic_steps))
             .on_action(cx.listener(Self::on_topic_git))
             .on_action(cx.listener(Self::on_topic_files))
@@ -754,10 +1087,14 @@ impl Render for ProjectsMgrApp {
                     .min_h_0()
                     .w_full()
                     .flex()
-                    .when_some(sidebar, |el, s| el.child(s))
+                    .when_some(sidebar_and_splitter, |el, (s, split)| {
+                        el.child(s).child(split)
+                    })
                     .child(workspace),
             )
             .child(statusbar)
             .when_some(modal, |el, m| el.child(m))
+            .when_some(confirm, |el, c| el.child(c))
+            .when_some(toast_layer, |el, tl| el.child(tl))
     }
 }
