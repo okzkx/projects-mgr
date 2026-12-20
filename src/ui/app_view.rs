@@ -2149,6 +2149,40 @@ impl ProjectsMgrApp {
         cx.notify();
     }
 
+    pub fn git_open_diff_source_file(
+        &mut self,
+        rel_path: String,
+        line: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let root = std::path::Path::new(&root_str);
+        match crate::files::assert_inside_root(root, &rel_path) {
+            Ok(abs) if abs.is_file() => {
+                self.navigate_to(
+                    NavigationTarget::FileLocation {
+                        project_path: root_str,
+                        rel_path,
+                        line,
+                        open_in_split: false,
+                    },
+                    cx,
+                );
+            }
+            _ => {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("文件已删除或不在当前工作区，无法打开原文件：{rel_path}"),
+                    None,
+                    None,
+                    cx,
+                );
+            }
+        }
+    }
+
     // ==================== 步骤 3 Git 管理专题方法 ====================
 
     pub fn sync_git_workspace_for_active_project(&mut self, cx: &mut Context<Self>) {
@@ -4007,11 +4041,21 @@ impl Render for ProjectsMgrApp {
                 |this, cx| this.cancel_confirm_dialog(cx),
             )
         });
+        let active_is_git = active_summary.as_ref().is_some_and(|s| s.git.is_repo);
+        let active_proj_path = active_entry.as_ref().map(|e| e.path.clone());
         let file_ctx_menu = self
             .files_state
             .context_menu
             .as_ref()
-            .map(|menu| render_file_context_menu(menu, t, cx));
+            .map(|menu| {
+                render_file_context_menu(
+                    menu,
+                    active_is_git,
+                    active_proj_path.as_deref(),
+                    t,
+                    cx,
+                )
+            });
         let file_entry_dialog = self
             .files_state
             .entry_dialog

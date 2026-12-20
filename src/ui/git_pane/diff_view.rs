@@ -8,6 +8,23 @@ use gpui::{
 use crate::git::{DiffLine, DiffLineKind, DiffViewMode, ParsedFileDiff};
 use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
 
+/// 提取 Diff 首个变动行对应的新文件行号（1-based），用于「打开原文件」直接滚到修改处
+fn first_changed_new_line(diff: &ParsedFileDiff) -> Option<usize> {
+    for hunk in &diff.hunks {
+        for line in &hunk.lines {
+            if matches!(line.kind, DiffLineKind::Added)
+                && let Some(n) = line.new_lineno
+            {
+                return Some(n);
+            }
+        }
+        if hunk.new_start > 0 {
+            return Some(hunk.new_start);
+        }
+    }
+    None
+}
+
 /// 渲染通用文件 Diff 视图（顶部工具条 + 截断/二进制提示 + Unified 单栏或 Split 左右分栏）
 #[allow(clippy::too_many_arguments)]
 pub fn render_diff_viewer<V: 'static>(
@@ -20,9 +37,11 @@ pub fn render_diff_viewer<V: 'static>(
     cx: &mut Context<V>,
     on_set_mode: impl Fn(&mut V, DiffViewMode, &mut Context<V>) + Clone + 'static,
     on_toggle_ignore_ws: impl Fn(&mut V, &mut Context<V>) + 'static,
+    on_open_source: impl Fn(&mut V, String, Option<usize>, &mut Context<V>) + 'static,
 ) -> AnyElement {
     let on_unified = on_set_mode.clone();
     let on_split = on_set_mode;
+    let open_src_info = diff.map(|d| (d.file_path.clone(), first_changed_new_line(d)));
 
     let title = diff
         .map(|d| d.file_path.clone())
@@ -71,6 +90,27 @@ pub fn render_diff_viewer<V: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(5.0))
+                .when_some(open_src_info, |el, (path, line)| {
+                    el.child(
+                        div()
+                            .id((id_prefix, 4usize))
+                            .cursor_pointer()
+                            .px(px(7.0))
+                            .py(px(2.0))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .bg(color_alpha(t.accent_primary, 0x16))
+                            .hover(|s| s.bg(color_alpha(t.accent_primary, 0x2C)))
+                            .border_1()
+                            .border_color(color_alpha(t.accent_primary, 0x55))
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(t.accent_primary))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                on_open_source(this, path.clone(), line, cx);
+                            }))
+                            .child("打开原文件 →"),
+                    )
+                })
                 .child(diff_ctrl_btn(
                     (id_prefix, 1usize),
                     "Unified",

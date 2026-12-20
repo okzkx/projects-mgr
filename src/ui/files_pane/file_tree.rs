@@ -3,6 +3,7 @@
 use gpui::{AnyElement, Context, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px, rgb};
 
 use crate::files::{DirEntryNode, GitFileStatus};
+use crate::navigation::NavigationTarget;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::components::virtual_list;
 use crate::ui::files_pane::state::{ContextMenuState, FileDialogMode, parent_rel_of};
@@ -354,6 +355,8 @@ fn render_tree_row(
 /// 渲染右键菜单浮层
 pub fn render_file_context_menu(
     menu: &ContextMenuState,
+    is_git_repo: bool,
+    project_root: Option<&str>,
     t: ThemePalette,
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
@@ -368,6 +371,11 @@ pub fn render_file_context_menu(
     let rel_copy_rel = menu.target_rel.clone();
     let rel_copy_abs = menu.target_rel.clone();
     let rel_reveal = menu.target_rel.clone();
+    let git_ctx = if is_git_repo && !menu.is_dir {
+        project_root.map(|r| (r.to_string(), menu.target_rel.clone()))
+    } else {
+        None
+    };
 
     let left = menu.x.max(8.0);
     let top = menu.y.max(40.0);
@@ -414,6 +422,35 @@ pub fn render_file_context_menu(
                     this.copy_file_abs_path(&rel_copy_abs, cx);
                 })))
                 .child(div().my(px(3.0)).h(px(1.0)).w_full().bg(rgb(t.border_subtle)))
+                .when_some(git_ctx, |el, (proj_path, rel_path)| {
+                    let p_diff = proj_path.clone();
+                    let r_diff = rel_path.clone();
+                    let p_hist = proj_path;
+                    let r_hist = rel_path;
+                    el.child(ctx_item("ft-ctx-git-diff", "查看未提交 Diff", t, cx.listener(move |this, _, _, cx| {
+                        this.close_file_context_menu(cx);
+                        this.navigate_to(
+                            NavigationTarget::GitChangeFile {
+                                project_path: p_diff.clone(),
+                                rel_path: r_diff.clone(),
+                            },
+                            cx,
+                        );
+                    })))
+                    .child(ctx_item("ft-ctx-git-hist", "查看文件提交历史", t, cx.listener(move |this, _, _, cx| {
+                        this.close_file_context_menu(cx);
+                        this.navigate_to(
+                            NavigationTarget::GitCommit {
+                                project_path: p_hist.clone(),
+                                oid: None,
+                                branch_filter: None,
+                                file_filter: Some(r_hist.clone()),
+                            },
+                            cx,
+                        );
+                    })))
+                    .child(div().my(px(3.0)).h(px(1.0)).w_full().bg(rgb(t.border_subtle)))
+                })
                 .child(ctx_item("ft-ctx-reveal", "在资源管理器中定位", t, cx.listener(move |this, _, _, cx| {
                     this.close_file_context_menu(cx);
                     this.reveal_file_in_explorer(&rel_reveal, cx);
