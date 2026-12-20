@@ -35,7 +35,7 @@ use crate::model::{
     SidebarFilter, SidebarSort, compute_parent_hints, path_compare_key,
 };
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
-use crate::steps::{FixStatus, StepsWorkspaceData, parse_steps_workspace};
+use crate::steps::{FixStatus, NoteGroupMode, StepsWorkspaceData, parse_steps_workspace};
 use crate::storage::{
     LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
     preview_legacy_plugins, scan_parent_directory,
@@ -1923,6 +1923,33 @@ impl ProjectsMgrApp {
 
     pub fn steps_toggle_fix_expanded(&mut self, fix_id: String, cx: &mut Context<Self>) {
         self.steps_state.toggle_fix_expanded(&fix_id);
+        cx.notify();
+    }
+
+    pub fn steps_highlight_extension(&mut self, ext_id: u32, cx: &mut Context<Self>) {
+        self.steps_state.highlighted_extension_id = Some(ext_id);
+        self.push_toast(
+            ToastKind::Info,
+            format!("已定位并高亮外置拓展 #{ext_id}"),
+            None,
+            None,
+            cx,
+        );
+        cx.notify();
+    }
+
+    pub fn steps_toggle_promoted_extensions(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_promoted_extensions = !self.steps_state.show_promoted_extensions;
+        cx.notify();
+    }
+
+    pub fn steps_set_notes_group_mode(&mut self, mode: NoteGroupMode, cx: &mut Context<Self>) {
+        self.steps_state.notes_group_mode = mode;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_completed_step_notes(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.show_completed_step_notes = !self.steps_state.show_completed_step_notes;
         cx.notify();
     }
 

@@ -1,13 +1,17 @@
 //! 开发步骤专题主视图：四子页签切换、严格单路径 `.agents/steps` 空态引导与各子页路由。
 
 pub mod doc_reader;
+pub mod extensions_view;
 pub mod fixes_view;
+pub mod notes_view;
 pub mod roadmap_view;
 pub mod state;
 pub mod step_detail_view;
 
 pub use doc_reader::render_steps_doc_reader;
+pub use extensions_view::render_extensions_view;
 pub use fixes_view::render_fixes_view;
+pub use notes_view::render_notes_view;
 pub use roadmap_view::render_roadmap_header;
 pub use state::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 pub use step_detail_view::render_roadmap_split_body;
@@ -45,16 +49,8 @@ pub fn render_steps_pane(
                 .child(render_roadmap_split_body(app, cx))
                 .into_any_element(),
             StepsSubTab::Fixes => render_fixes_view(app, cx),
-            StepsSubTab::Extensions => render_subtab_stub(
-                "外置拓展需求",
-                "外置拓展方向分组、#编号依赖跳转与已转正历史将在 4.3.2 接入。",
-                t,
-            ),
-            StepsSubTab::Notes => render_subtab_stub(
-                "分类笔记库",
-                "按专题 / 按步骤 / 按类型三视角笔记库将在 4.3.2 接入。",
-                t,
-            ),
+            StepsSubTab::Extensions => render_extensions_view(app, cx),
+            StepsSubTab::Notes => render_notes_view(app, cx),
         }
     };
 
@@ -253,40 +249,6 @@ fn render_no_steps_empty_state(
                                 }))
                                 .child("前往 Git 管理"),
                         ),
-                ),
-        )
-        .into_any_element()
-}
-
-fn render_subtab_stub(title: &'static str, desc: &'static str, t: ThemePalette) -> AnyElement {
-    div()
-        .flex_1()
-        .size_full()
-        .p(px(24.0))
-        .bg(rgb(t.bg_canvas))
-        .child(
-            div()
-                .max_w(px(620.0))
-                .p(px(18.0))
-                .rounded(px(metrics::RADIUS_LG))
-                .bg(rgb(t.bg_panel))
-                .border_1()
-                .border_color(rgb(t.border_subtle))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .text_size(px(metrics::FONT_MD))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(t.text_primary))
-                        .child(title),
-                )
-                .child(
-                    div()
-                        .text_size(px(metrics::FONT_SM))
-                        .text_color(rgb(t.text_secondary))
-                        .child(desc),
                 ),
         )
         .into_any_element()
