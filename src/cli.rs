@@ -14,6 +14,7 @@ pub struct CliOptions {
     pub open_file: Option<String>,
     pub search_query: Option<String>,
     pub git_tab: Option<String>,
+    pub steps_tab: Option<String>,
 }
 
 impl CliOptions {
@@ -89,6 +90,19 @@ impl CliOptions {
                 let clean = val.trim().to_string();
                 if !clean.is_empty() {
                     opts.git_tab = Some(clean);
+                }
+            } else if arg == "--steps-tab" {
+                if let Some(val) = items.get(idx + 1) {
+                    let clean = val.trim().to_string();
+                    if !clean.is_empty() {
+                        opts.steps_tab = Some(clean);
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--steps-tab=") {
+                let clean = val.trim().to_string();
+                if !clean.is_empty() {
+                    opts.steps_tab = Some(clean);
                 }
             } else if !arg.starts_with('-') && opts.target_dir.is_none() {
                 let norm = normalize_project_path(arg);

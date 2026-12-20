@@ -35,6 +35,7 @@ use crate::model::{
     SidebarFilter, SidebarSort, compute_parent_hints, path_compare_key,
 };
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
+use crate::steps::{StepsWorkspaceData, parse_steps_workspace};
 use crate::storage::{
     LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
     preview_legacy_plugins, scan_parent_directory,
@@ -54,6 +55,7 @@ use crate::ui::git_pane::{
 };
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
+use crate::ui::steps_pane::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 use crate::ui::theme::ThemePalette;
 use crate::ui::topbar::render_topbar;
 use crate::ui::workspace_placeholder::render_workspace_area;
@@ -137,6 +139,8 @@ pub struct ProjectsMgrApp {
     pub files_state: FilesWorkspaceState,
     // Git 管理专题状态（3.1 本地变更与 Diff + 3.2 提交历史 + 3.3 分支与 Merge Chain）
     pub git_state: GitWorkspaceState,
+    // 开发步骤专题状态（4.1 严格单路径解析 + 4.2 路线图与阅读器 + 4.3 登记处与笔记库）
+    pub steps_state: StepsWorkspaceState,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -168,6 +172,7 @@ impl ProjectsMgrApp {
             open_file: initial_open_file,
             search_query: initial_search_query,
             git_tab: initial_git_tab,
+            steps_tab: initial_steps_tab,
             ..
         } = opts;
         let mut store = match state_dir {
@@ -586,6 +591,7 @@ impl ProjectsMgrApp {
             git_merge_title_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
+            steps_state: StepsWorkspaceState::default(),
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -624,6 +630,10 @@ impl ProjectsMgrApp {
             app.git_state.sub_tab = gt;
         }
         app.sync_git_workspace_for_active_project(cx);
+        if let Some(st) = initial_steps_tab.as_deref().and_then(StepsSubTab::from_cli_arg) {
+            app.steps_state.sub_tab = st;
+        }
+        app.sync_steps_workspace_for_active_project(cx);
         if let Some(watcher) = app.watcher.as_mut() {
             watcher.set_active_project(app.selected_project.as_deref());
         }
@@ -1618,6 +1628,7 @@ impl ProjectsMgrApp {
                         if active_key.as_deref() == Some(path_compare_key(&path).as_str()) {
                             this.refresh_files_workspace(cx);
                             this.refresh_git_workspace(cx);
+                            this.refresh_steps_workspace(false, cx);
                         }
                     }
                 });
@@ -1653,6 +1664,7 @@ impl ProjectsMgrApp {
             self.persist_layout_now();
             self.sync_files_workspace_for_active_project(cx);
             self.sync_git_workspace_for_active_project(cx);
+            self.sync_steps_workspace_for_active_project(cx);
             if let Some(watcher) = self.watcher.as_mut() {
                 watcher.set_active_project(self.selected_project.as_deref());
             }
@@ -1666,9 +1678,101 @@ impl ProjectsMgrApp {
             self.persist_layout_now();
             if topic == ActiveTopic::Git {
                 self.refresh_git_workspace(cx);
+            } else if topic == ActiveTopic::Steps {
+                self.refresh_steps_workspace(false, cx);
             }
             cx.notify();
         }
+    }
+
+    // ==================== 步骤 4 开发步骤专题方法 ====================
+
+    pub fn sync_steps_workspace_for_active_project(&mut self, cx: &mut Context<Self>) {
+        let active = self.selected_project.clone();
+        self.steps_state.sync_project(active.as_deref());
+        if active.is_some() {
+            self.refresh_steps_workspace(true, cx);
+        }
+    }
+
+    pub fn refresh_steps_workspace(&mut self, force: bool, cx: &mut Context<Self>) {
+        let Some(root_str) = self.steps_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        let prev_sig = self.steps_state.data.signature;
+        let had_steps = self.steps_state.data.has_steps_dir;
+        self.steps_state.loading = true;
+        cx.notify();
+
+        let slot: Arc<Mutex<Option<StepsWorkspaceData>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-steps-parse".to_string())
+            .spawn(move || {
+                let parsed = parse_steps_workspace(std::path::Path::new(&root_str));
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(parsed);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let parsed = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(d) = guard.take()
+                {
+                    break d;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(20))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if !this
+                    .steps_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.steps_state.loading = false;
+                if force || parsed.has_steps_dir != had_steps || parsed.signature != prev_sig {
+                    this.steps_state.data = parsed;
+                    this.steps_state.reconcile_selection();
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn select_steps_sub_tab(&mut self, tab: StepsSubTab, cx: &mut Context<Self>) {
+        self.steps_state.sub_tab = tab;
+        self.steps_state.active_doc_rel = None;
+        cx.notify();
+    }
+
+    pub fn steps_set_filter_mode(&mut self, mode: StepsFilterMode, cx: &mut Context<Self>) {
+        self.steps_state.filter_mode = mode;
+        if mode == StepsFilterMode::Completed {
+            self.steps_state.show_completed_steps = true;
+        }
+        cx.notify();
+    }
+
+    pub fn steps_jump_to_segment(
+        &mut self,
+        step_id: u32,
+        seg_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.steps_state.sub_tab = StepsSubTab::Roadmap;
+        self.steps_state.active_doc_rel = None;
+        self.steps_state.selected_step_id = Some(step_id);
+        self.steps_state.expanded_segments.insert(seg_id);
+        cx.notify();
     }
 
     // ==================== 步骤 3 Git 管理专题方法 ====================
