@@ -5,6 +5,7 @@ pub mod app_view;
 pub mod components;
 pub mod files_pane;
 pub mod git_pane;
+pub mod overview_pane;
 pub mod preview;
 pub mod sidebar;
 pub mod statusbar;

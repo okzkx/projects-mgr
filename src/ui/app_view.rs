@@ -153,6 +153,7 @@ pub struct ProjectsMgrApp {
     pub split_files_open: bool,
     pub split_right_width: f32,
     pub is_resizing_split: bool,
+    pub overview_mode: bool,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -185,6 +186,7 @@ impl ProjectsMgrApp {
             search_query: initial_search_query,
             git_tab: initial_git_tab,
             steps_tab: initial_steps_tab,
+            overview: initial_overview,
             ..
         } = opts;
         let mut store = match state_dir {
@@ -627,6 +629,7 @@ impl ProjectsMgrApp {
             split_files_open: false,
             split_right_width: 480.0,
             is_resizing_split: false,
+            overview_mode: initial_overview,
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -1705,6 +1708,7 @@ impl ProjectsMgrApp {
     fn select_project_inner(&mut self, path: &str, record_nav: bool, cx: &mut Context<Self>) {
         if let Some(entry) = self.store.find_by_path(path).cloned() {
             let _ = self.store.touch_last_opened(&entry.path);
+            self.overview_mode = false;
             self.selected_project = Some(entry.path.clone());
             self.persist_layout_now();
             self.sync_files_workspace_for_active_project(cx);
@@ -1728,7 +1732,9 @@ impl ProjectsMgrApp {
     }
 
     fn select_topic_inner(&mut self, topic: ActiveTopic, record_nav: bool, cx: &mut Context<Self>) {
-        if self.active_topic != topic {
+        let was_overview = self.overview_mode;
+        self.overview_mode = false;
+        if self.active_topic != topic || was_overview {
             self.active_topic = topic;
             self.persist_layout_now();
             if topic == ActiveTopic::Git {
@@ -1780,13 +1786,14 @@ impl ProjectsMgrApp {
     fn apply_navigation_target(&mut self, target: NavigationTarget, cx: &mut Context<Self>) {
         match target {
             NavigationTarget::Overview => {
-                // 5.3.1 将在此切换全部项目总览模式
+                self.overview_mode = true;
                 cx.notify();
             }
             NavigationTarget::ProjectTopic {
                 project_path,
                 topic,
             } => {
+                self.overview_mode = false;
                 self.ensure_project_selected_for_nav(&project_path, cx);
                 self.select_topic_inner(topic, false, cx);
             }

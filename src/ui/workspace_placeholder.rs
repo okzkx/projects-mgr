@@ -7,6 +7,7 @@ use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::components::render_vertical_splitter;
 use crate::ui::files_pane::{render_files_pane, render_split_files_preview_pane};
 use crate::ui::git_pane::render_git_pane;
+use crate::ui::overview_pane::render_overview_pane;
 use crate::ui::steps_pane::render_steps_pane;
 use crate::ui::theme::{color_alpha, metrics};
 
@@ -17,6 +18,18 @@ pub fn render_workspace_area(
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
     let t = app.theme;
+    if app.overview_mode {
+        return div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(rgb(t.bg_canvas))
+            .child(render_overview_pane(app, cx))
+            .into_any_element();
+    }
     let topic_bar = render_topic_tab_bar(app, active_project.is_some(), cx);
 
     let content_area: AnyElement = match (active_project, app.active_topic) {
