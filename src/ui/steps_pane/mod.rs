@@ -1,11 +1,13 @@
 //! 开发步骤专题主视图：四子页签切换、严格单路径 `.agents/steps` 空态引导与各子页路由。
 
 pub mod doc_reader;
+pub mod fixes_view;
 pub mod roadmap_view;
 pub mod state;
 pub mod step_detail_view;
 
 pub use doc_reader::render_steps_doc_reader;
+pub use fixes_view::render_fixes_view;
 pub use roadmap_view::render_roadmap_header;
 pub use state::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 pub use step_detail_view::render_roadmap_split_body;
@@ -42,11 +44,7 @@ pub fn render_steps_pane(
                 .child(render_roadmap_header(app, cx))
                 .child(render_roadmap_split_body(app, cx))
                 .into_any_element(),
-            StepsSubTab::Fixes => render_subtab_stub(
-                "待修复清单",
-                "待修复清单筛选、未修复置顶与展开详情将在 4.3.1 接入。",
-                t,
-            ),
+            StepsSubTab::Fixes => render_fixes_view(app, cx),
             StepsSubTab::Extensions => render_subtab_stub(
                 "外置拓展需求",
                 "外置拓展方向分组、#编号依赖跳转与已转正历史将在 4.3.2 接入。",
