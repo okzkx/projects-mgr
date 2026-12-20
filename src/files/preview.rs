@@ -255,6 +255,62 @@ fn is_known_binary_ext(ext: Option<&str>) -> bool {
     )
 }
 
+/// 默认文件预览/高亮缓存容量上限（超出自动淘汰最久未使用条目，防止内存无限增长）
+pub const MAX_PREVIEW_CACHE_ENTRIES: usize = 64;
+
+/// 有界 LRU 缓存：用于文件预览、语法高亮与项目摘要等高频热点数据，保证长期运行内存平稳。
+#[derive(Debug, Clone)]
+pub struct BoundedLruCache<K, V> {
+    capacity: usize,
+    entries: Vec<(K, V)>,
+}
+
+impl<K: PartialEq, V> BoundedLruCache<K, V> {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            entries: Vec::new(),
+        }
+    }
+
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    pub fn get(&mut self, key: &K) -> Option<&V> {
+        let pos = self.entries.iter().position(|(k, _)| k == key)?;
+        let item = self.entries.remove(pos);
+        self.entries.push(item);
+        self.entries.last().map(|(_, v)| v)
+    }
+
+    pub fn insert(&mut self, key: K, value: V) {
+        if let Some(pos) = self.entries.iter().position(|(k, _)| k == &key) {
+            self.entries.remove(pos);
+        } else if self.entries.len() >= self.capacity {
+            self.entries.remove(0);
+        }
+        self.entries.push((key, value));
+    }
+
+    pub fn remove(&mut self, key: &K) -> Option<V> {
+        let pos = self.entries.iter().position(|(k, _)| k == key)?;
+        Some(self.entries.remove(pos).1)
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

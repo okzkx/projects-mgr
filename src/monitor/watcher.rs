@@ -14,8 +14,47 @@ use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use crate::logging;
 use crate::model::{normalize_project_path, path_compare_key};
 
-/// 同时监听的最大项目数上限，避免过多句柄占用系统资源
-pub const MAX_WATCHED_PROJECTS: usize = 32;
+/// 同时监听的最大活跃项目数上限（防几十个项目耗尽 Windows 文件监听句柄）
+pub const MAX_WATCHED_PROJECTS: usize = 16;
+
+/// 按 LRU 优先级选出最多 `max_watchers` 个去重监听路径：始终将当前激活项目置顶保留，超限淘汰最久未用项。
+pub fn select_lru_watched_paths(
+    candidates: &[String],
+    active: Option<&str>,
+    max_watchers: usize,
+) -> Vec<String> {
+    if max_watchers == 0 {
+        return Vec::new();
+    }
+    let mut selected = Vec::with_capacity(max_watchers.min(candidates.len() + 1));
+    let mut seen = HashSet::new();
+
+    if let Some(act) = active {
+        let norm = normalize_project_path(act);
+        if !norm.is_empty() {
+            let key = path_compare_key(&norm);
+            if seen.insert(key) {
+                selected.push(norm);
+            }
+        }
+    }
+
+    for raw in candidates {
+        if selected.len() >= max_watchers {
+            break;
+        }
+        let norm = normalize_project_path(raw);
+        if norm.is_empty() {
+            continue;
+        }
+        let key = path_compare_key(&norm);
+        if seen.insert(key) {
+            selected.push(norm);
+        }
+    }
+
+    selected
+}
 
 /// 默认防抖合并窗口
 pub const DEFAULT_DEBOUNCE_WINDOW: Duration = Duration::from_millis(300);
@@ -186,17 +225,15 @@ impl ProjectWatcher {
         }
 
         let mut next_roots = Vec::new();
-        let mut seen = HashSet::new();
+        let active_str = self
+            .active_watch
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string());
+        let prioritized =
+            select_lru_watched_paths(project_paths, active_str.as_deref(), MAX_WATCHED_PROJECTS);
 
-        for raw in project_paths.iter().take(MAX_WATCHED_PROJECTS) {
-            let norm = normalize_project_path(raw);
-            if norm.is_empty() {
-                continue;
-            }
+        for norm in prioritized {
             let key = path_compare_key(&norm);
-            if !seen.insert(key.clone()) {
-                continue;
-            }
 
             let root_path = Path::new(&norm);
             if !root_path.is_dir() {
