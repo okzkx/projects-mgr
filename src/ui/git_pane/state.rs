@@ -4,8 +4,44 @@ use std::collections::HashSet;
 
 use crate::git::{
     BranchInfo, CommitDetail, DiffViewMode, GitChangeGroup, GitWorkingStatus, GraphRowLayout,
-    HistoryFilter, ParsedFileDiff, StashEntry, WorktreeInfo,
+    HistoryFilter, MergeChainPreview, MergeMode, ParsedFileDiff, StashEntry, WorktreeInfo,
 };
+
+/// Merge Chain 弹窗状态
+#[derive(Debug, Clone)]
+pub struct MergeChainDialogState {
+    pub open: bool,
+    pub loading_preview: bool,
+    pub executing: bool,
+    pub cutoff_commit: Option<String>,
+    pub target_base_override: Option<String>,
+    pub preview: Option<MergeChainPreview>,
+    pub error: Option<String>,
+    pub merge_mode: MergeMode,
+    pub merge_title: String,
+    pub delete_source_branch: bool,
+    pub push_target: bool,
+    pub auto_stash_dirty: bool,
+}
+
+impl Default for MergeChainDialogState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            loading_preview: false,
+            executing: false,
+            cutoff_commit: None,
+            target_base_override: None,
+            preview: None,
+            error: None,
+            merge_mode: MergeMode::NoFfLantern,
+            merge_title: String::new(),
+            delete_source_branch: true,
+            push_target: false,
+            auto_stash_dirty: true,
+        }
+    }
+}
 use crate::model::{normalize_project_path, path_compare_key};
 
 /// Git 工作台二级子视图
@@ -87,6 +123,7 @@ pub struct GitWorkspaceState {
     pub stash_message_draft: String,
     pub fetching_repo: bool,
     pub pushing_repo: bool,
+    pub merge_chain: MergeChainDialogState,
 }
 
 impl Default for GitWorkspaceState {
@@ -129,6 +166,7 @@ impl Default for GitWorkspaceState {
             stash_message_draft: String::new(),
             fetching_repo: false,
             pushing_repo: false,
+            merge_chain: MergeChainDialogState::default(),
         }
     }
 }
@@ -180,6 +218,7 @@ impl GitWorkspaceState {
         self.stash_message_draft.clear();
         self.fetching_repo = false;
         self.pushing_repo = false;
+        self.merge_chain = MergeChainDialogState::default();
         true
     }
 

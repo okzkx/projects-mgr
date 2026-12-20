@@ -290,6 +290,7 @@ fn render_commit_detail_pane(
     };
 
     let hash_for_copy = detail.hash.clone();
+    let hash_for_cutoff = detail.hash.clone();
     let commit_hash = detail.hash.clone();
     let parents_label = if detail.parents.is_empty() {
         "根提交（无父提交）".to_string()
@@ -329,23 +330,50 @@ fn render_commit_detail_pane(
                 )
                 .child(
                     div()
-                        .id("commit-copy-hash")
-                        .cursor_pointer()
                         .flex_none()
-                        .px(px(7.0))
-                        .py(px(2.0))
-                        .rounded(px(metrics::RADIUS_SM))
-                        .bg(rgb(t.bg_card))
-                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
-                        .border_1()
-                        .border_color(rgb(t.border_subtle))
-                        .text_size(px(10.5))
-                        .font_family(t.font_mono)
-                        .text_color(rgb(t.accent_primary))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.git_copy_commit_hash(hash_for_copy.clone(), cx);
-                        }))
-                        .child(SharedString::from(format!("复制 {}", detail.short_hash))),
+                        .flex()
+                        .items_center()
+                        .gap(px(5.0))
+                        .child(
+                            div()
+                                .id("commit-cutoff-merge-chain")
+                                .cursor_pointer()
+                                .px(px(7.0))
+                                .py(px(2.0))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(rgb(t.bg_card_active))
+                                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                .border_1()
+                                .border_color(rgb(t.border_strong))
+                                .text_size(px(10.5))
+                                .text_color(rgb(t.accent_violet))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.git_open_merge_chain_modal(
+                                        Some(hash_for_cutoff.clone()),
+                                        cx,
+                                    );
+                                }))
+                                .child("截止此提交合并"),
+                        )
+                        .child(
+                            div()
+                                .id("commit-copy-hash")
+                                .cursor_pointer()
+                                .px(px(7.0))
+                                .py(px(2.0))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(rgb(t.bg_card))
+                                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                .border_1()
+                                .border_color(rgb(t.border_subtle))
+                                .text_size(px(10.5))
+                                .font_family(t.font_mono)
+                                .text_color(rgb(t.accent_primary))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.git_copy_commit_hash(hash_for_copy.clone(), cx);
+                                }))
+                                .child(SharedString::from(format!("复制 {}", detail.short_hash))),
+                        ),
                 ),
         )
         .child(

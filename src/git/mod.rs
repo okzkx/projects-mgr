@@ -4,6 +4,7 @@ pub mod branches;
 pub mod diff;
 pub mod graph;
 pub mod history;
+pub mod merge_chain;
 pub mod ops;
 pub mod runner;
 pub mod status;
@@ -21,6 +22,10 @@ pub use graph::{GraphEdge, GraphRowLayout, LANE_COLORS_WARM, build_commit_graph}
 pub use history::{
     CommitDetail, CommitFileStat, CommitSummary, GitRefBadge, HistoryFilter, RefKind,
     get_commit_detail, get_commit_history, parse_commit_log_records, parse_ref_decorations,
+};
+pub use merge_chain::{
+    MergeChainExecuteRequest, MergeChainOutcome, MergeChainPreview, MergeMode, execute_merge_chain,
+    preview_merge_chain,
 };
 pub use ops::{
     create_commit, discard_tracked_files, discard_untracked_files, stage_all, stage_files,

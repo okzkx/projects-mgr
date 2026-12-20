@@ -21,12 +21,13 @@ use crate::files::{
 };
 use crate::git::{
     BranchInfo, CommitDetail, CommitSummary, DiffViewMode, FetchRepoResult, GitChangeGroup,
-    GitWorkingStatus, ParsedFileDiff, StashEntry, WorktreeInfo, build_commit_graph,
-    checkout_branch, create_branch, create_commit, delete_branch_safe, discard_tracked_files,
-    discard_untracked_files, fetch_all_repos_concurrent, fetch_repo, get_commit_detail,
+    GitWorkingStatus, MergeChainExecuteRequest, MergeChainOutcome, MergeChainPreview, MergeMode,
+    ParsedFileDiff, StashEntry, WorktreeInfo, build_commit_graph, checkout_branch, create_branch,
+    create_commit, delete_branch_safe, discard_tracked_files, discard_untracked_files,
+    execute_merge_chain, fetch_all_repos_concurrent, fetch_repo, get_commit_detail,
     get_commit_file_diff, get_commit_history, get_working_file_diff, get_working_status,
-    list_branches, list_stashes, list_worktrees, push_branch_safe, stage_all, stage_files,
-    stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
+    list_branches, list_stashes, list_worktrees, preview_merge_chain, push_branch_safe, stage_all,
+    stage_files, stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::logging;
 use crate::model::{
@@ -48,7 +49,9 @@ use crate::ui::files_pane::{
     ContextMenuState, FileDialogMode, FilesLeftPanelMode, FilesWorkspaceState, parent_rel_of,
     render_file_context_menu, render_file_entry_dialog, render_quick_open_overlay,
 };
-use crate::ui::git_pane::{GitSubTab, GitWorkspaceState, SelectedGitChange};
+use crate::ui::git_pane::{
+    GitSubTab, GitWorkspaceState, SelectedGitChange, render_merge_chain_modal,
+};
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
 use crate::ui::theme::ThemePalette;
@@ -128,6 +131,7 @@ pub struct ProjectsMgrApp {
     pub git_branch_filter_input: Entity<TextInput>,
     pub git_new_branch_input: Entity<TextInput>,
     pub git_stash_message_input: Entity<TextInput>,
+    pub git_merge_title_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -271,6 +275,10 @@ impl ProjectsMgrApp {
         let git_stash_message_input = cx.new(|cx| {
             TextInput::new("可选 Stash 说明（支持中文）...", theme, cx)
                 .with_height(26.0)
+        });
+        let git_merge_title_input = cx.new(|cx| {
+            TextInput::new("灯笼合并提交标题（支持中文）...", theme, cx)
+                .with_height(28.0)
         });
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
@@ -506,6 +514,21 @@ impl ProjectsMgrApp {
         })
         .detach();
 
+        cx.subscribe(&git_merge_title_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.git_state.merge_chain.merge_title = text.clone();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.git_state.merge_chain.merge_title = text.clone();
+                }
+                TextInputEvent::Cancelled => {
+                    this.git_close_merge_chain_modal(cx);
+                }
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -560,6 +583,7 @@ impl ProjectsMgrApp {
             git_branch_filter_input,
             git_new_branch_input,
             git_stash_message_input,
+            git_merge_title_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             toasts: Vec::new(),
@@ -2689,6 +2713,197 @@ impl ProjectsMgrApp {
         );
     }
 
+    pub fn git_open_merge_chain_modal(
+        &mut self,
+        cutoff_commit: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.git_state.project_root.is_none() {
+            return;
+        }
+        self.git_state.merge_chain.open = true;
+        self.git_state.merge_chain.cutoff_commit = cutoff_commit;
+        self.git_state.merge_chain.target_base_override = None;
+        self.git_state.merge_chain.error = None;
+        self.git_state.merge_chain.preview = None;
+        self.git_refresh_merge_chain_preview(cx);
+    }
+
+    pub fn git_close_merge_chain_modal(&mut self, cx: &mut Context<Self>) {
+        self.git_state.merge_chain.open = false;
+        self.git_state.merge_chain.executing = false;
+        cx.notify();
+    }
+
+    pub fn git_merge_chain_select_base(&mut self, base: String, cx: &mut Context<Self>) {
+        self.git_state.merge_chain.target_base_override = Some(base);
+        self.git_refresh_merge_chain_preview(cx);
+    }
+
+    pub fn git_merge_chain_toggle_mode(&mut self, cx: &mut Context<Self>) {
+        self.git_state.merge_chain.merge_mode = match self.git_state.merge_chain.merge_mode {
+            MergeMode::NoFfLantern => MergeMode::FastForward,
+            MergeMode::FastForward => MergeMode::NoFfLantern,
+        };
+        cx.notify();
+    }
+
+    pub fn git_merge_chain_toggle_delete(&mut self, cx: &mut Context<Self>) {
+        self.git_state.merge_chain.delete_source_branch =
+            !self.git_state.merge_chain.delete_source_branch;
+        cx.notify();
+    }
+
+    pub fn git_merge_chain_toggle_push(&mut self, cx: &mut Context<Self>) {
+        self.git_state.merge_chain.push_target = !self.git_state.merge_chain.push_target;
+        cx.notify();
+    }
+
+    pub fn git_merge_chain_toggle_stash(&mut self, cx: &mut Context<Self>) {
+        self.git_state.merge_chain.auto_stash_dirty = !self.git_state.merge_chain.auto_stash_dirty;
+        cx.notify();
+    }
+
+    pub fn git_refresh_merge_chain_preview(&mut self, cx: &mut Context<Self>) {
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let target_override = self.git_state.merge_chain.target_base_override.clone();
+        let cutoff = self.git_state.merge_chain.cutoff_commit.clone();
+        self.git_state.merge_chain.loading_preview = true;
+        self.git_state.merge_chain.error = None;
+        cx.notify();
+
+        let slot: Arc<Mutex<Option<anyhow::Result<MergeChainPreview>>>> =
+            Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-mc-preview".to_string())
+            .spawn(move || {
+                let res = preview_merge_chain(
+                    std::path::Path::new(&root_str),
+                    None,
+                    target_override.as_deref(),
+                    cutoff.as_deref(),
+                );
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.git_state.merge_chain.loading_preview = false;
+                match outcome {
+                    Ok(prev) => {
+                        let default_title = prev.default_merge_title.clone();
+                        this.git_state.merge_chain.merge_title = default_title.clone();
+                        this.git_merge_title_input
+                            .update(cx, |input, cx| input.set_text(default_title, cx));
+                        this.git_state.merge_chain.preview = Some(prev);
+                        this.git_state.merge_chain.error = None;
+                    }
+                    Err(err) => {
+                        this.git_state.merge_chain.preview = None;
+                        this.git_state.merge_chain.error = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn git_execute_merge_chain(&mut self, cx: &mut Context<Self>) {
+        if self.git_state.merge_chain.executing {
+            return;
+        }
+        let Some(root_str) = self.git_state.project_root.clone() else {
+            return;
+        };
+        let Some(prev) = self.git_state.merge_chain.preview.clone() else {
+            return;
+        };
+        let req = MergeChainExecuteRequest {
+            source_branch: prev.source_branch,
+            target_base: prev.detected_base,
+            cutoff_commit: prev.cutoff_commit,
+            merge_mode: self.git_state.merge_chain.merge_mode,
+            merge_message: self.git_state.merge_chain.merge_title.clone(),
+            delete_source_branch: self.git_state.merge_chain.delete_source_branch,
+            push_target: self.git_state.merge_chain.push_target,
+            auto_stash_dirty: self.git_state.merge_chain.auto_stash_dirty,
+        };
+
+        self.git_state.merge_chain.executing = true;
+        self.git_state.merge_chain.error = None;
+        cx.notify();
+
+        let root_for_refresh = root_str.clone();
+        let slot: Arc<Mutex<Option<anyhow::Result<MergeChainOutcome>>>> =
+            Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-mc-exec".to_string())
+            .spawn(move || {
+                let res = execute_merge_chain(std::path::Path::new(&root_str), &req);
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(35))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.git_state.merge_chain.executing = false;
+                match outcome {
+                    Ok(done) => {
+                        this.git_state.merge_chain.open = false;
+                        this.monitor.invalidate(&root_for_refresh);
+                        this.refresh_single_project(&root_for_refresh, cx);
+                        this.refresh_git_workspace(cx);
+                        this.load_git_history(false, cx);
+                        this.load_git_branches_and_stashes(cx);
+                        this.push_toast(ToastKind::Success, done.summary, None, None, cx);
+                    }
+                    Err(err) => {
+                        this.git_state.merge_chain.error = Some(err.to_string());
+                        this.push_toast(
+                            ToastKind::Warning,
+                            format!("Merge Chain 中止：{err}"),
+                            None,
+                            None,
+                            cx,
+                        );
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.sidebar_collapsed = !self.sidebar_collapsed;
         self.persist_layout_now();
@@ -3321,6 +3536,11 @@ impl Render for ProjectsMgrApp {
         } else {
             None
         };
+        let merge_chain_overlay = if self.git_state.merge_chain.open {
+            Some(render_merge_chain_modal(self, cx))
+        } else {
+            None
+        };
         let toast_layer = render_toast_stack(
             &self.toasts,
             t,
@@ -3368,6 +3588,7 @@ impl Render for ProjectsMgrApp {
             .when_some(file_ctx_menu, |el, m| el.child(m))
             .when_some(file_entry_dialog, |el, d| el.child(d))
             .when_some(quick_open_overlay, |el, qo| el.child(qo))
+            .when_some(merge_chain_overlay, |el, mc| el.child(mc))
             .when_some(confirm, |el, c| el.child(c))
             .when_some(toast_layer, |el, tl| el.child(tl))
     }

@@ -5,6 +5,7 @@ pub mod changes_view;
 pub mod diff_view;
 pub mod graph_row;
 pub mod history_view;
+pub mod merge_chain_modal;
 pub mod state;
 
 pub use branches_stash_view::render_branches_stash_view;
@@ -12,7 +13,8 @@ pub use changes_view::render_changes_view;
 pub use diff_view::render_diff_viewer;
 pub use graph_row::render_commit_graph_row;
 pub use history_view::render_history_view;
-pub use state::{GitSubTab, GitWorkspaceState, SelectedGitChange};
+pub use merge_chain_modal::render_merge_chain_modal;
+pub use state::{GitSubTab, GitWorkspaceState, MergeChainDialogState, SelectedGitChange};
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
@@ -149,6 +151,25 @@ fn render_git_toolbar(
                         t.accent_primary,
                     ))
                 })
+                .child(
+                    div()
+                        .id("git-toolbar-merge-chain")
+                        .cursor_pointer()
+                        .px(px(8.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card_active))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.border_strong))
+                        .text_size(px(metrics::FONT_XS))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.accent_violet))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.git_open_merge_chain_modal(None, cx);
+                        }))
+                        .child("Merge Chain"),
+                )
                 .child(
                     div()
                         .id("git-toolbar-fetch")
