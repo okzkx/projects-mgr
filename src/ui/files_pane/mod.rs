@@ -2,12 +2,19 @@
 
 pub mod code_view;
 pub mod file_tree;
+pub mod quick_open;
+pub mod search_panel;
 pub mod state;
 pub mod tabs;
 
 pub use code_view::render_code_editor_view;
 pub use file_tree::{render_file_context_menu, render_file_entry_dialog, render_file_tree_panel};
-pub use state::{ContextMenuState, FileDialogMode, FilesWorkspaceState, FlatTreeRow, parent_rel_of};
+pub use quick_open::render_quick_open_overlay;
+pub use search_panel::render_content_search_panel;
+pub use state::{
+    ContextMenuState, FileDialogMode, FilesLeftPanelMode, FilesWorkspaceState, FlatTreeRow,
+    parent_rel_of,
+};
 pub use tabs::{
     OpenFileTab, render_binary_fallback, render_plain_text_preview, render_tab_bar,
     render_tab_breadcrumb_bar,
@@ -29,7 +36,10 @@ pub fn render_files_pane(
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
     let t = app.theme;
-    let tree = render_file_tree_panel(app, cx);
+    let left_panel = match app.files_state.left_panel_mode {
+        FilesLeftPanelMode::Tree => render_file_tree_panel(app, cx),
+        FilesLeftPanelMode::Search => render_content_search_panel(app, cx),
+    };
 
     let right_area: AnyElement = if let Some(tab) = app.files_state.active_tab().cloned() {
         let tab_bar = render_tab_bar(app, cx);
@@ -92,7 +102,7 @@ pub fn render_files_pane(
         .min_h_0()
         .size_full()
         .flex()
-        .child(tree)
+        .child(left_panel)
         .child(right_area)
         .into_any_element()
 }

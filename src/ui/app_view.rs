@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,9 +12,11 @@ use gpui::{
 };
 
 use crate::files::{
-    GitFileBadgeMap, SaveOutcome, assert_inside_root, collect_git_badge_map,
+    ContentSearchError, ContentSearchOptions, ContentSearchResult, FilePreviewKind,
+    GitFileBadgeMap, ProjectFileIndex, SaveOutcome, assert_inside_root, collect_git_badge_map,
     create_workspace_entry, load_file_for_preview, open_with_system_default,
     rename_workspace_entry, reveal_in_explorer, save_file_with_mtime_check,
+    search_workspace_content,
 };
 use crate::logging;
 use crate::model::{
@@ -32,8 +35,8 @@ use crate::ui::components::{
     render_vertical_splitter,
 };
 use crate::ui::files_pane::{
-    ContextMenuState, FileDialogMode, FilesWorkspaceState, parent_rel_of, render_file_context_menu,
-    render_file_entry_dialog,
+    ContextMenuState, FileDialogMode, FilesLeftPanelMode, FilesWorkspaceState, parent_rel_of,
+    render_file_context_menu, render_file_entry_dialog, render_quick_open_overlay,
 };
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
@@ -51,6 +54,8 @@ actions!(
         RefreshAll,
         FindInFile,
         SaveActiveFile,
+        QuickOpenFile,
+        SearchInProject,
         QuitApp,
     ]
 );
@@ -65,6 +70,8 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("ctrl-r", RefreshAll, None),
         KeyBinding::new("ctrl-f", FindInFile, None),
         KeyBinding::new("ctrl-s", SaveActiveFile, None),
+        KeyBinding::new("ctrl-p", QuickOpenFile, None),
+        KeyBinding::new("ctrl-shift-f", SearchInProject, None),
         KeyBinding::new("ctrl-q", QuitApp, None),
     ]);
 }
@@ -100,6 +107,8 @@ pub struct ProjectsMgrApp {
     pub file_entry_input: Entity<TextInput>,
     pub file_find_input: Entity<TextInput>,
     pub code_line_input: Entity<TextInput>,
+    pub quick_open_input: Entity<TextInput>,
+    pub content_search_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -127,6 +136,7 @@ impl ProjectsMgrApp {
         initial_target_dir: Option<PathBuf>,
         initial_topic: Option<ActiveTopic>,
         initial_open_file: Option<String>,
+        initial_search_query: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -195,6 +205,15 @@ impl ProjectsMgrApp {
             TextInput::new("编辑当前行内容（回车跳下一行）...", theme, cx)
                 .with_height(26.0)
                 .with_monospace(true)
+        });
+        let quick_open_input = cx.new(|cx| {
+            TextInput::new("输入文件名或路径片段（例如 theme / ui readme）...", theme, cx)
+                .with_height(30.0)
+                .with_monospace(true)
+        });
+        let content_search_input = cx.new(|cx| {
+            TextInput::new("输入关键词或正则进行全工程搜索...", theme, cx)
+                .with_height(28.0)
         });
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
@@ -304,6 +323,38 @@ impl ProjectsMgrApp {
         })
         .detach();
 
+        cx.subscribe(&quick_open_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.files_state.quick_open_query = text.clone();
+                    this.files_state.recompute_quick_open();
+                    cx.notify();
+                }
+                TextInputEvent::Submitted(_) => {
+                    this.confirm_quick_open_selection(cx);
+                }
+                TextInputEvent::Cancelled => {
+                    this.close_quick_open(cx);
+                }
+            }
+        })
+        .detach();
+
+        cx.subscribe(&content_search_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.files_state.content_search_query = text.clone();
+                    this.trigger_content_search(cx);
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.files_state.content_search_query = text.clone();
+                    this.trigger_content_search(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -348,6 +399,8 @@ impl ProjectsMgrApp {
             file_entry_input,
             file_find_input,
             code_line_input,
+            quick_open_input,
+            content_search_input,
             files_state: FilesWorkspaceState::default(),
             toasts: Vec::new(),
             next_toast_id: 1,
@@ -385,6 +438,13 @@ impl ProjectsMgrApp {
         app.sync_files_workspace_for_active_project(cx);
         if let Some(rel_file) = initial_open_file {
             app.open_file_in_tab(&rel_file, cx);
+        }
+        if let Some(query) = initial_search_query {
+            app.files_state.left_panel_mode = FilesLeftPanelMode::Search;
+            app.files_state.content_search_query = query.clone();
+            app.content_search_input
+                .update(cx, |input, cx| input.set_text(query, cx));
+            app.trigger_content_search(cx);
         }
         app
     }
@@ -486,6 +546,258 @@ impl ProjectsMgrApp {
                 );
             }
         }
+    }
+
+    /// 打开指定文件并立即滚动高亮到目标 1-based 行号（供全文搜索点击直达及后续跨专题跳转复用）
+    pub fn open_file_at_line(&mut self, rel_path: &str, line_1based: usize, cx: &mut Context<Self>) {
+        self.active_topic = ActiveTopic::Files;
+        self.open_file_in_tab(rel_path, cx);
+        if let Some(tab) = self.files_state.active_tab_mut()
+            && matches!(
+                tab.kind,
+                FilePreviewKind::Markdown | FilePreviewKind::CsvTable
+            )
+        {
+            tab.show_source_mode = true;
+        }
+        self.files_state.scroll_to_line(line_1based);
+        cx.notify();
+    }
+
+    /// 切换文件专题左侧面板模式（工程目录树 vs 全文搜索）
+    pub fn set_files_left_panel_mode(&mut self, mode: FilesLeftPanelMode, cx: &mut Context<Self>) {
+        self.files_state.left_panel_mode = mode;
+        if mode == FilesLeftPanelMode::Search {
+            self.ensure_file_index_loaded(cx);
+        }
+        cx.notify();
+    }
+
+    /// 打开 `Ctrl+P` 快速定位浮层并确保项目文件索引在后台建立
+    pub fn open_quick_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files_state.project_root.is_none() {
+            self.push_toast(ToastKind::Info, "请先在左侧选择一个项目", None, None, cx);
+            return;
+        }
+        self.active_topic = ActiveTopic::Files;
+        self.files_state.quick_open_visible = true;
+        self.files_state.quick_open_query.clear();
+        self.files_state.quick_open_selected_idx = 0;
+        self.quick_open_input
+            .update(cx, |input, cx| input.clear(cx));
+        let focus = self.quick_open_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        self.ensure_file_index_loaded(cx);
+        self.files_state.recompute_quick_open();
+        cx.notify();
+    }
+
+    pub fn close_quick_open(&mut self, cx: &mut Context<Self>) {
+        self.files_state.quick_open_visible = false;
+        cx.notify();
+    }
+
+    pub fn move_quick_open_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let len = self.files_state.quick_open_results.len();
+        if len == 0 {
+            return;
+        }
+        let cur = self.files_state.quick_open_selected_idx as isize;
+        let next = (cur + delta).rem_euclid(len as isize) as usize;
+        self.files_state.quick_open_selected_idx = next;
+        cx.notify();
+    }
+
+    pub fn confirm_quick_open_selection(&mut self, cx: &mut Context<Self>) {
+        let selected = self
+            .files_state
+            .quick_open_results
+            .get(self.files_state.quick_open_selected_idx)
+            .map(|m| m.rel_path.clone());
+        if let Some(rel) = selected {
+            self.open_file_from_quick_open(&rel, cx);
+        }
+    }
+
+    pub fn open_file_from_quick_open(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        self.files_state.quick_open_visible = false;
+        self.open_file_in_tab(rel_path, cx);
+    }
+
+    /// 打开 `Ctrl+Shift+F` 全工程全文搜索面板并聚焦输入框
+    pub fn open_content_search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files_state.project_root.is_none() {
+            self.push_toast(ToastKind::Info, "请先在左侧选择一个项目", None, None, cx);
+            return;
+        }
+        self.active_topic = ActiveTopic::Files;
+        self.files_state.left_panel_mode = FilesLeftPanelMode::Search;
+        self.ensure_file_index_loaded(cx);
+        let focus = self.content_search_input.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub fn toggle_content_search_case_sensitive(&mut self, cx: &mut Context<Self>) {
+        self.files_state.content_search_case_sensitive =
+            !self.files_state.content_search_case_sensitive;
+        self.trigger_content_search(cx);
+    }
+
+    pub fn toggle_content_search_regex(&mut self, cx: &mut Context<Self>) {
+        self.files_state.content_search_use_regex = !self.files_state.content_search_use_regex;
+        self.trigger_content_search(cx);
+    }
+
+    pub fn toggle_content_search_file_group(&mut self, rel_path: &str, cx: &mut Context<Self>) {
+        self.files_state.toggle_search_file_collapsed(rel_path);
+        cx.notify();
+    }
+
+    /// 按需在独立 OS 线程建立项目文件名索引（避免阻塞 UI 渲染与受 EcoQoS 节流）
+    pub fn ensure_file_index_loaded(&mut self, cx: &mut Context<Self>) {
+        if self.files_state.file_index.is_some() || self.files_state.is_indexing_files {
+            return;
+        }
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+        let target_key = path_compare_key(&root_str);
+        self.files_state.is_indexing_files = true;
+
+        let slot: Arc<Mutex<Option<Option<Arc<ProjectFileIndex>>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-file-index".to_string())
+            .spawn(move || {
+                let built = ProjectFileIndex::build(std::path::Path::new(&root_str), None)
+                    .ok()
+                    .map(Arc::new);
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(built);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let built = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(res) = guard.take()
+                {
+                    break res;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this
+                    .files_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    this.files_state.is_indexing_files = false;
+                    this.files_state.file_index = built;
+                    this.files_state.recompute_quick_open();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// 触发可取消的并发全工程内容检索（新查询自动取消旧查询，防止乱序回写）
+    pub fn trigger_content_search(&mut self, cx: &mut Context<Self>) {
+        if let Some(prev_cancel) = self.files_state.content_search_cancel.take() {
+            prev_cancel.store(true, Ordering::Relaxed);
+        }
+        self.files_state.content_search_generation =
+            self.files_state.content_search_generation.wrapping_add(1);
+        let search_gen = self.files_state.content_search_generation;
+
+        let query = self.files_state.content_search_query.clone();
+        if query.is_empty() {
+            self.files_state.content_search_running = false;
+            self.files_state.content_search_error = None;
+            self.files_state.content_search_result = ContentSearchResult::default();
+            cx.notify();
+            return;
+        }
+        let Some(root_str) = self.files_state.project_root.clone() else {
+            return;
+        };
+
+        let target_key = path_compare_key(&root_str);
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        self.files_state.content_search_cancel = Some(Arc::clone(&cancel_flag));
+        self.files_state.content_search_running = true;
+        self.files_state.content_search_error = None;
+        cx.notify();
+
+        let mut options = ContentSearchOptions::new(query);
+        options.case_sensitive = self.files_state.content_search_case_sensitive;
+        options.use_regex = self.files_state.content_search_use_regex;
+        let cached_index = self.files_state.file_index.clone();
+
+        let slot: Arc<Mutex<Option<Result<ContentSearchResult, ContentSearchError>>>> =
+            Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-content-search".to_string())
+            .spawn(move || {
+                let slice = cached_index.as_deref().map(|i| i.entries());
+                let result = search_workspace_content(
+                    std::path::Path::new(&root_str),
+                    slice,
+                    &options,
+                    Some(&cancel_flag),
+                );
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(result);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let outcome = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(res) = guard.take()
+                {
+                    break res;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.files_state.content_search_generation != search_gen {
+                    return;
+                }
+                if !this
+                    .files_state
+                    .project_root
+                    .as_deref()
+                    .is_some_and(|p| path_compare_key(p) == target_key)
+                {
+                    return;
+                }
+                this.files_state.content_search_running = false;
+                match outcome {
+                    Ok(res) if !res.cancelled => {
+                        this.files_state.content_search_error = None;
+                        this.files_state.content_search_result = res;
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        this.files_state.content_search_error = Some(err.to_string());
+                        this.files_state.content_search_result = ContentSearchResult::default();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn activate_file_tab(&mut self, rel_path: &str, cx: &mut Context<Self>) {
@@ -1682,6 +1994,24 @@ impl ProjectsMgrApp {
         }
     }
 
+    fn on_quick_open_file(
+        &mut self,
+        _: &QuickOpenFile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_quick_open(window, cx);
+    }
+
+    fn on_search_in_project(
+        &mut self,
+        _: &SearchInProject,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_content_search_panel(window, cx);
+    }
+
     fn on_quit(&mut self, _: &QuitApp, _: &mut Window, cx: &mut Context<Self>) {
         cx.quit();
     }
@@ -1757,6 +2087,11 @@ impl Render for ProjectsMgrApp {
             .entry_dialog
             .clone()
             .map(|mode| render_file_entry_dialog(self, &mode, cx));
+        let quick_open_overlay = if self.files_state.quick_open_visible {
+            Some(render_quick_open_overlay(self, cx))
+        } else {
+            None
+        };
         let toast_layer = render_toast_stack(
             &self.toasts,
             t,
@@ -1784,6 +2119,8 @@ impl Render for ProjectsMgrApp {
             .on_action(cx.listener(Self::on_refresh_all))
             .on_action(cx.listener(Self::on_find_in_file))
             .on_action(cx.listener(Self::on_save_active_file))
+            .on_action(cx.listener(Self::on_quick_open_file))
+            .on_action(cx.listener(Self::on_search_in_project))
             .on_action(cx.listener(Self::on_quit))
             .child(topbar)
             .child(
@@ -1801,6 +2138,7 @@ impl Render for ProjectsMgrApp {
             .when_some(modal, |el, m| el.child(m))
             .when_some(file_ctx_menu, |el, m| el.child(m))
             .when_some(file_entry_dialog, |el, d| el.child(d))
+            .when_some(quick_open_overlay, |el, qo| el.child(qo))
             .when_some(confirm, |el, c| el.child(c))
             .when_some(toast_layer, |el, tl| el.child(tl))
     }

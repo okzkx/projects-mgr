@@ -16,7 +16,7 @@ pub fn render_file_tree_panel(
     let fs_state = &app.files_state;
     let row_count = fs_state.flat_rows.len();
 
-    let toolbar = div()
+    let header = div()
         .w_full()
         .h(px(30.0))
         .flex_none()
@@ -30,30 +30,92 @@ pub fn render_file_tree_panel(
         .gap(px(4.0))
         .child(
             div()
-                .text_size(px(metrics::FONT_XS))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(t.text_secondary))
-                .child("工程文件"),
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .px(px(7.0))
+                        .py(px(2.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card_active))
+                        .text_size(px(metrics::FONT_XS))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_primary))
+                        .child("工程文件"),
+                )
+                .child(
+                    div()
+                        .id("ft-switch-search")
+                        .cursor_pointer()
+                        .px(px(7.0))
+                        .py(px(2.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .text_size(px(metrics::FONT_XS))
+                        .text_color(rgb(t.text_secondary))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_content_search_panel(window, cx);
+                        }))
+                        .child("全文搜索"),
+                ),
         )
+        .child(
+            div()
+                .id("ft-quick-open")
+                .cursor_pointer()
+                .px(px(6.0))
+                .py(px(2.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(rgb(t.bg_card))
+                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                .border_1()
+                .border_color(rgb(t.border_subtle))
+                .text_size(px(10.0))
+                .text_color(rgb(t.text_secondary))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_quick_open(window, cx);
+                }))
+                .child("Ctrl+P"),
+        );
+
+    let toolbar = div()
+        .w_full()
+        .h(px(28.0))
+        .flex_none()
+        .px(px(8.0))
+        .bg(rgb(t.bg_card))
+        .border_b_1()
+        .border_color(rgb(t.border_subtle))
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(4.0))
         .child(
             div()
                 .flex()
                 .items_center()
-                .gap(px(3.0))
+                .gap(px(4.0))
                 .child(toolbar_btn(
                     "ft-new-file",
-                    "+文",
+                    "+文件",
                     false,
                     t,
                     cx.listener(|this, _, _, cx| this.open_create_file_dialog(None, cx)),
                 ))
                 .child(toolbar_btn(
                     "ft-new-dir",
-                    "+夹",
+                    "+文件夹",
                     false,
                     t,
                     cx.listener(|this, _, _, cx| this.open_create_folder_dialog(None, cx)),
-                ))
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
                 .child(toolbar_btn(
                     "ft-toggle-hidden",
                     if fs_state.show_hidden { "隐✓" } else { "隐" },
@@ -63,14 +125,14 @@ pub fn render_file_tree_panel(
                 ))
                 .child(toolbar_btn(
                     "ft-collapse-all",
-                    "折",
+                    "折叠",
                     false,
                     t,
                     cx.listener(|this, _, _, cx| this.files_collapse_all(cx)),
                 ))
                 .child(toolbar_btn(
                     "ft-refresh",
-                    "刷",
+                    "刷新",
                     false,
                     t,
                     cx.listener(|this, _, _, cx| this.refresh_files_workspace(cx)),
@@ -136,6 +198,7 @@ pub fn render_file_tree_panel(
         .bg(rgb(t.bg_panel))
         .border_r_1()
         .border_color(rgb(t.border_subtle))
+        .child(header)
         .child(toolbar)
         .child(list_area)
         .into_any_element()
