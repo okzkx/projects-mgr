@@ -21,10 +21,13 @@ pub fn render_topbar(
         "收起侧栏"
     };
 
+    let can_back = app.nav_history.can_go_back();
+    let can_forward = app.nav_history.can_go_forward();
+
     let mut left = div()
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(6.0))
         .min_w_0()
         .child(
             div()
@@ -43,6 +46,68 @@ pub fn render_topbar(
                     this.toggle_sidebar(cx);
                 }))
                 .child(toggle_label),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(3.0))
+                .child(
+                    div()
+                        .id("topbar-nav-back")
+                        .cursor_pointer()
+                        .px(px(6.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card))
+                        .hover(|s| {
+                            if can_back {
+                                s.bg(rgb(t.bg_card_hover))
+                            } else {
+                                s
+                            }
+                        })
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(metrics::FONT_SM))
+                        .text_color(if can_back {
+                            rgb(t.text_primary)
+                        } else {
+                            rgb(t.text_muted)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.navigate_back(cx);
+                        }))
+                        .child("←"),
+                )
+                .child(
+                    div()
+                        .id("topbar-nav-forward")
+                        .cursor_pointer()
+                        .px(px(6.0))
+                        .py(px(3.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_card))
+                        .hover(|s| {
+                            if can_forward {
+                                s.bg(rgb(t.bg_card_hover))
+                            } else {
+                                s
+                            }
+                        })
+                        .border_1()
+                        .border_color(rgb(t.border_subtle))
+                        .text_size(px(metrics::FONT_SM))
+                        .text_color(if can_forward {
+                            rgb(t.text_primary)
+                        } else {
+                            rgb(t.text_muted)
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.navigate_forward(cx);
+                        }))
+                        .child("→"),
+                ),
         )
         .child(
             div()

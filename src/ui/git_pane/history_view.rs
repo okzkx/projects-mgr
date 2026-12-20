@@ -2,11 +2,13 @@
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
+use crate::git::CommitStepBadge;
+use crate::navigation::NavigationTarget;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::components::virtual_list;
 use crate::ui::git_pane::diff_view::render_diff_viewer;
 use crate::ui::git_pane::graph_row::render_commit_graph_row;
-use crate::ui::theme::{ThemePalette, badge_pill, metrics};
+use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
 
 pub fn render_history_view(
     app: &ProjectsMgrApp,
@@ -15,10 +17,13 @@ pub fn render_history_view(
     let t = app.theme;
     let gs = &app.git_state;
 
-    // 1. 顶部多维筛选栏（分支范围、关键词、单文件路径、筛选与清除）
+    // 1. 顶部多维筛选栏（分支范围、仅任务提交、关键词、单文件路径、筛选与清除）
     let is_all_branches = gs.history_filter.branch.is_none();
     let is_current_only = gs.history_filter.branch.as_deref() == Some("__CURRENT__");
+    let has_steps_dir = app.steps_state.data.has_steps_dir;
+    let only_step_commits = gs.history_only_step_commits;
     let has_active_filter = !is_all_branches
+        || only_step_commits
         || !gs.history_filter.keyword.trim().is_empty()
         || !gs.history_filter.file_path.trim().is_empty();
 
@@ -56,7 +61,18 @@ pub fn render_history_view(
                     cx.listener(|this, _, _, cx| {
                         this.git_set_history_branch_scope(Some("__CURRENT__".to_string()), cx);
                     }),
-                )),
+                ))
+                .when(has_steps_dir, |el| {
+                    el.child(scope_pill(
+                        "hist-only-steps",
+                        "仅任务提交",
+                        only_step_commits,
+                        t,
+                        cx.listener(|this, _, _, cx| {
+                            this.git_toggle_only_step_commits(cx);
+                        }),
+                    ))
+                }),
         )
         .child(
             div()
@@ -127,7 +143,22 @@ pub fn render_history_view(
         );
 
     // 2. 左侧 8 色虚拟滚动分支图列表
-    let row_count = gs.history_rows.len();
+    let visible_indices: Vec<usize> = if only_step_commits && has_steps_dir {
+        gs.history_rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                app.steps_state
+                    .git_tracker
+                    .commit_badges
+                    .contains_key(&r.commit.hash)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    } else {
+        (0..gs.history_rows.len()).collect()
+    };
+    let row_count = visible_indices.len();
     let graph_list_body: AnyElement = if row_count == 0 {
         div()
             .flex_1()
@@ -146,13 +177,14 @@ pub fn render_history_view(
                     .child(if gs.history_loading {
                         "正在加载提交历史与多分支拓扑..."
                     } else if has_active_filter {
-                        "没有符合当前筛选条件的提交记录，可点「清除」查看全部历史。"
+                        "没有符合当前筛选条件的提交记录，可点「清除」或取消「仅任务提交」查看全部历史。"
                     } else {
                         "当前仓库尚无提交记录（空仓库）。"
                     }),
             )
             .into_any_element()
     } else {
+        let vis_for_list = visible_indices.clone();
         div()
             .flex_1()
             .min_h_0()
@@ -166,18 +198,31 @@ pub fn render_history_view(
                     let t = this.theme;
                     let selected_hash = this.git_state.selected_commit_hash.clone();
                     let max_lanes = this.git_state.history_max_lanes;
+                    let proj_path = this.git_state.project_root.clone().unwrap_or_default();
                     let mut items = Vec::with_capacity(range.len());
-                    for idx in range {
+                    for vis_pos in range {
+                        let Some(&idx) = vis_for_list.get(vis_pos) else {
+                            continue;
+                        };
                         let Some(row) = this.git_state.history_rows.get(idx).cloned() else {
                             continue;
                         };
                         let is_selected =
                             selected_hash.as_deref() == Some(row.commit.hash.as_str());
+                        let badges = this
+                            .steps_state
+                            .git_tracker
+                            .commit_badges
+                            .get(&row.commit.hash)
+                            .cloned()
+                            .unwrap_or_default();
                         items.push(render_commit_graph_row(
                             idx,
                             &row,
                             max_lanes,
                             is_selected,
+                            &badges,
+                            &proj_path,
                             t,
                             cx,
                         ));
@@ -303,6 +348,15 @@ fn render_commit_detail_pane(
             .join(" + ")
     };
 
+    let detail_badges = app
+        .steps_state
+        .git_tracker
+        .commit_badges
+        .get(&detail.hash)
+        .cloned()
+        .unwrap_or_default();
+    let proj_path = gs.project_root.clone().unwrap_or_default();
+
     let meta_card = div()
         .w_full()
         .flex_none()
@@ -313,6 +367,69 @@ fn render_commit_detail_pane(
         .flex()
         .flex_col()
         .gap(px(6.0))
+        .when(!detail_badges.is_empty(), |el| {
+            let mut row = div()
+                .w_full()
+                .px(px(8.0))
+                .py(px(5.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(color_alpha(t.accent_amber, 0x16))
+                .border_1()
+                .border_color(color_alpha(t.accent_amber, 0x55))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.accent_amber))
+                        .child("关联开发步骤："),
+                );
+            for (i, sb) in detail_badges.iter().enumerate() {
+                let nav_proj = proj_path.clone();
+                let step_id = sb.step_id();
+                let seg_id = sb.segment_id();
+                let task_id = sb.task_id();
+                let btn_label = match sb {
+                    CommitStepBadge::StepMerge { step_id } => format!("跳回步骤 {step_id} →"),
+                    CommitStepBadge::SegmentMerge { segment_id, .. } => {
+                        format!("跳回分段 {segment_id} →")
+                    }
+                    CommitStepBadge::Task { task_id, .. } => format!("定位小步 {task_id} →"),
+                };
+                row = row.child(
+                    div()
+                        .id(("commit-detail-step-jump", i))
+                        .cursor_pointer()
+                        .px(px(7.0))
+                        .py(px(2.0))
+                        .rounded(px(metrics::RADIUS_SM))
+                        .bg(rgb(t.bg_panel))
+                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                        .border_1()
+                        .border_color(rgb(t.accent_amber))
+                        .font_family(t.font_mono)
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(t.text_primary))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.navigate_to(
+                                NavigationTarget::StepSegment {
+                                    project_path: nav_proj.clone(),
+                                    step_id,
+                                    segment_id: seg_id.clone(),
+                                    highlight_task: task_id.clone(),
+                                },
+                                cx,
+                            );
+                        }))
+                        .child(SharedString::from(btn_label)),
+                );
+            }
+            el.child(row)
+        })
         .child(
             div()
                 .flex()

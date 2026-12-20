@@ -22,12 +22,13 @@ use crate::files::{
 use crate::git::{
     BranchInfo, CommitDetail, CommitSummary, DiffViewMode, FetchRepoResult, GitChangeGroup,
     GitWorkingStatus, MergeChainExecuteRequest, MergeChainOutcome, MergeChainPreview, MergeMode,
-    ParsedFileDiff, StashEntry, WorktreeInfo, build_commit_graph, checkout_branch, create_branch,
-    create_commit, delete_branch_safe, discard_tracked_files, discard_untracked_files,
-    execute_merge_chain, fetch_all_repos_concurrent, fetch_repo, get_commit_detail,
-    get_commit_file_diff, get_commit_history, get_working_file_diff, get_working_status,
-    list_branches, list_stashes, list_worktrees, preview_merge_chain, push_branch_safe, stage_all,
-    stage_files, stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
+    ParsedFileDiff, StashEntry, StepGitTrackerData, WorktreeInfo, build_commit_graph,
+    build_step_git_tracker, checkout_branch, create_branch, create_commit, delete_branch_safe,
+    discard_tracked_files, discard_untracked_files, execute_merge_chain,
+    fetch_all_repos_concurrent, fetch_repo, get_commit_detail, get_commit_file_diff,
+    get_commit_history, get_working_file_diff, get_working_status, list_branches, list_stashes,
+    list_worktrees, preview_merge_chain, push_branch_safe, stage_all, stage_files, stash_apply,
+    stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::logging;
 use crate::model::{
@@ -35,6 +36,7 @@ use crate::model::{
     SidebarFilter, SidebarSort, compute_parent_hints, path_compare_key,
 };
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
+use crate::navigation::{NavigationHistory, NavigationTarget};
 use crate::steps::{FixStatus, NoteGroupMode, StepsWorkspaceData, parse_steps_workspace};
 use crate::storage::{
     LegacyImportPreview, ProjectStore, UiLayoutState, UiStateStore, import_from_legacy_plugins,
@@ -72,6 +74,8 @@ actions!(
         SaveActiveFile,
         QuickOpenFile,
         SearchInProject,
+        NavBack,
+        NavForward,
         QuitApp,
     ]
 );
@@ -88,6 +92,8 @@ pub fn bind_app_keys(cx: &mut App) {
         KeyBinding::new("ctrl-s", SaveActiveFile, None),
         KeyBinding::new("ctrl-p", QuickOpenFile, None),
         KeyBinding::new("ctrl-shift-f", SearchInProject, None),
+        KeyBinding::new("alt-left", NavBack, None),
+        KeyBinding::new("alt-right", NavForward, None),
         KeyBinding::new("ctrl-q", QuitApp, None),
     ]);
 }
@@ -142,6 +148,8 @@ pub struct ProjectsMgrApp {
     pub git_state: GitWorkspaceState,
     // 开发步骤专题状态（4.1 严格单路径解析 + 4.2 路线图与阅读器 + 4.3 登记处与笔记库）
     pub steps_state: StepsWorkspaceState,
+    // 应用级统一导航历史栈（5.1.1）
+    pub nav_history: NavigationHistory,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -612,6 +620,7 @@ impl ProjectsMgrApp {
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             steps_state: StepsWorkspaceState::default(),
+            nav_history: NavigationHistory::default(),
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -654,6 +663,12 @@ impl ProjectsMgrApp {
             app.steps_state.sub_tab = st;
         }
         app.sync_steps_workspace_for_active_project(cx);
+        if let Some(proj) = app.selected_project.clone() {
+            app.nav_history.push(NavigationTarget::ProjectTopic {
+                project_path: proj,
+                topic: app.active_topic,
+            });
+        }
         if let Some(watcher) = app.watcher.as_mut() {
             watcher.set_active_project(app.selected_project.as_deref());
         }
@@ -1678,9 +1693,13 @@ impl ProjectsMgrApp {
     }
 
     pub fn select_project(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.select_project_inner(path, true, cx);
+    }
+
+    fn select_project_inner(&mut self, path: &str, record_nav: bool, cx: &mut Context<Self>) {
         if let Some(entry) = self.store.find_by_path(path).cloned() {
             let _ = self.store.touch_last_opened(&entry.path);
-            self.selected_project = Some(entry.path);
+            self.selected_project = Some(entry.path.clone());
             self.persist_layout_now();
             self.sync_files_workspace_for_active_project(cx);
             self.sync_git_workspace_for_active_project(cx);
@@ -1688,11 +1707,21 @@ impl ProjectsMgrApp {
             if let Some(watcher) = self.watcher.as_mut() {
                 watcher.set_active_project(self.selected_project.as_deref());
             }
+            if record_nav {
+                self.nav_history.push(NavigationTarget::ProjectTopic {
+                    project_path: entry.path,
+                    topic: self.active_topic,
+                });
+            }
             cx.notify();
         }
     }
 
     pub fn select_topic(&mut self, topic: ActiveTopic, cx: &mut Context<Self>) {
+        self.select_topic_inner(topic, true, cx);
+    }
+
+    fn select_topic_inner(&mut self, topic: ActiveTopic, record_nav: bool, cx: &mut Context<Self>) {
         if self.active_topic != topic {
             self.active_topic = topic;
             self.persist_layout_now();
@@ -1701,7 +1730,149 @@ impl ProjectsMgrApp {
             } else if topic == ActiveTopic::Steps {
                 self.refresh_steps_workspace(false, cx);
             }
+            if record_nav
+                && let Some(proj) = self.selected_project.clone()
+            {
+                self.nav_history.push(NavigationTarget::ProjectTopic {
+                    project_path: proj,
+                    topic,
+                });
+            }
             cx.notify();
+        }
+    }
+
+    // ==================== 步骤 5 统一导航路由与历史栈 ====================
+
+    pub fn navigate_to(&mut self, target: NavigationTarget, cx: &mut Context<Self>) {
+        self.nav_history.push(target.clone());
+        self.apply_navigation_target(target, cx);
+    }
+
+    pub fn navigate_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(target) = self.nav_history.back() {
+            self.apply_navigation_target(target, cx);
+        }
+    }
+
+    pub fn navigate_forward(&mut self, cx: &mut Context<Self>) {
+        if let Some(target) = self.nav_history.forward() {
+            self.apply_navigation_target(target, cx);
+        }
+    }
+
+    fn ensure_project_selected_for_nav(&mut self, project_path: &str, cx: &mut Context<Self>) {
+        let same = self
+            .selected_project
+            .as_deref()
+            .is_some_and(|p| path_compare_key(p) == path_compare_key(project_path));
+        if !same {
+            self.select_project_inner(project_path, false, cx);
+        }
+    }
+
+    fn apply_navigation_target(&mut self, target: NavigationTarget, cx: &mut Context<Self>) {
+        match target {
+            NavigationTarget::Overview => {
+                // 5.3.1 将在此切换全部项目总览模式
+                cx.notify();
+            }
+            NavigationTarget::ProjectTopic {
+                project_path,
+                topic,
+            } => {
+                self.ensure_project_selected_for_nav(&project_path, cx);
+                self.select_topic_inner(topic, false, cx);
+            }
+            NavigationTarget::StepSegment {
+                project_path,
+                step_id,
+                segment_id,
+                highlight_task,
+            } => {
+                self.ensure_project_selected_for_nav(&project_path, cx);
+                self.select_topic_inner(ActiveTopic::Steps, false, cx);
+                self.steps_state.sub_tab = StepsSubTab::Roadmap;
+                self.steps_state.active_doc_rel = None;
+                self.steps_state.selected_step_id = Some(step_id);
+                if let Some(seg) = segment_id {
+                    self.steps_state.expanded_segments.insert(seg);
+                }
+                self.steps_state.highlighted_task_id = highlight_task;
+                cx.notify();
+            }
+            NavigationTarget::StepDoc {
+                project_path,
+                rel_path,
+            } => {
+                self.ensure_project_selected_for_nav(&project_path, cx);
+                self.select_topic_inner(ActiveTopic::Steps, false, cx);
+                self.steps_open_doc(rel_path, cx);
+            }
+            NavigationTarget::StepRegistry {
+                project_path,
+                sub_tab,
+            } => {
+                self.ensure_project_selected_for_nav(&project_path, cx);
+                self.select_topic_inner(ActiveTopic::Steps, false, cx);
+                self.steps_state.sub_tab = sub_tab;
+                self.steps_state.active_doc_rel = None;
+                cx.notify();
+            }
+            NavigationTarget::GitCommit {
+                project_path,
+                oid,
+                branch_filter,
+                file_filter,
+            } => {
+                self.ensure_project_selected_for_nav(&project_path, cx);
+                self.select_topic_inner(ActiveTopic::Git, false, cx);
+                self.git_state.sub_tab = GitSubTab::History;
+                self.git_state.history_filter.branch = branch_filter;
+                self.git_state.history_filter.file_path = file_filter.clone().unwrap_or_default();
+                self.git_history_file_input.update(cx, |input, cx| {
+                    input.set_text(file_filter.unwrap_or_default(), cx);
+                });
+                self.load_git_history(true, cx);
+                if let Some(hash) = oid {
+                    self.git_select_commit(hash, cx);
+                }
+                cx.notify();
+            }
+            NavigationTarget::GitChangeFile {
+                project_path,
+                rel_path,
+            } => {
+                self.ensure_project_selected_for_nav(&project_path, cx);
+                self.select_topic_inner(ActiveTopic::Git, false, cx);
+                self.git_state.sub_tab = GitSubTab::Changes;
+                let st = &self.git_state.status;
+                let group = if st.conflicted.iter().any(|c| c.path == rel_path) {
+                    GitChangeGroup::Conflicted
+                } else if st.staged.iter().any(|c| c.path == rel_path) {
+                    GitChangeGroup::Staged
+                } else if st.untracked.iter().any(|c| c.path == rel_path) {
+                    GitChangeGroup::Untracked
+                } else {
+                    GitChangeGroup::Unstaged
+                };
+                self.git_select_change(rel_path, group, cx);
+                cx.notify();
+            }
+            NavigationTarget::FileLocation {
+                project_path,
+                rel_path,
+                line,
+                open_in_split: _,
+            } => {
+                self.ensure_project_selected_for_nav(&project_path, cx);
+                self.select_topic_inner(ActiveTopic::Files, false, cx);
+                if let Some(ln) = line {
+                    self.open_file_at_line(&rel_path, ln, cx);
+                } else {
+                    self.open_file_in_tab(&rel_path, cx);
+                }
+            }
         }
     }
 
@@ -1725,20 +1896,23 @@ impl ProjectsMgrApp {
         self.steps_state.loading = true;
         cx.notify();
 
-        let slot: Arc<Mutex<Option<StepsWorkspaceData>>> = Arc::new(Mutex::new(None));
+        type StepsRefreshResult = (StepsWorkspaceData, StepGitTrackerData);
+        let slot: Arc<Mutex<Option<StepsRefreshResult>>> = Arc::new(Mutex::new(None));
         let worker_slot = Arc::clone(&slot);
 
         let _ = std::thread::Builder::new()
             .name("projects-mgr-steps-parse".to_string())
             .spawn(move || {
-                let parsed = parse_steps_workspace(std::path::Path::new(&root_str));
+                let root_path = std::path::Path::new(&root_str);
+                let parsed = parse_steps_workspace(root_path);
+                let tracker = build_step_git_tracker(root_path, &parsed);
                 if let Ok(mut guard) = worker_slot.lock() {
-                    *guard = Some(parsed);
+                    *guard = Some((parsed, tracker));
                 }
             });
 
         cx.spawn(async move |this, cx| {
-            let parsed = loop {
+            let (parsed, tracker) = loop {
                 if let Ok(mut guard) = slot.lock()
                     && let Some(d) = guard.take()
                 {
@@ -1758,6 +1932,7 @@ impl ProjectsMgrApp {
                     return;
                 }
                 this.steps_state.loading = false;
+                this.steps_state.git_tracker = tracker;
                 if force || parsed.has_steps_dir != had_steps || parsed.signature != prev_sig {
                     this.steps_state.data = parsed;
                     this.steps_state.reconcile_selection();
@@ -1950,6 +2125,27 @@ impl ProjectsMgrApp {
 
     pub fn steps_toggle_completed_step_notes(&mut self, cx: &mut Context<Self>) {
         self.steps_state.show_completed_step_notes = !self.steps_state.show_completed_step_notes;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_task_commit_body(&mut self, oid: String, cx: &mut Context<Self>) {
+        if self.steps_state.expanded_task_commit_oids.contains(&oid) {
+            self.steps_state.expanded_task_commit_oids.remove(&oid);
+        } else {
+            self.steps_state.expanded_task_commit_oids.insert(oid);
+        }
+        cx.notify();
+    }
+
+    pub fn git_toggle_only_step_commits(&mut self, cx: &mut Context<Self>) {
+        self.git_state.history_only_step_commits = !self.git_state.history_only_step_commits;
+        cx.notify();
+    }
+
+    pub fn git_prefill_commit_subject(&mut self, prefix: String, cx: &mut Context<Self>) {
+        self.git_state.commit_subject = prefix.clone();
+        self.git_commit_subject_input
+            .update(cx, |input, cx| input.set_text(prefix, cx));
         cx.notify();
     }
 
@@ -3738,6 +3934,14 @@ impl ProjectsMgrApp {
         self.open_content_search_panel(window, cx);
     }
 
+    fn on_nav_back(&mut self, _: &NavBack, _: &mut Window, cx: &mut Context<Self>) {
+        self.navigate_back(cx);
+    }
+
+    fn on_nav_forward(&mut self, _: &NavForward, _: &mut Window, cx: &mut Context<Self>) {
+        self.navigate_forward(cx);
+    }
+
     fn on_quit(&mut self, _: &QuitApp, _: &mut Window, cx: &mut Context<Self>) {
         cx.quit();
     }
@@ -3852,6 +4056,8 @@ impl Render for ProjectsMgrApp {
             .on_action(cx.listener(Self::on_save_active_file))
             .on_action(cx.listener(Self::on_quick_open_file))
             .on_action(cx.listener(Self::on_search_in_project))
+            .on_action(cx.listener(Self::on_nav_back))
+            .on_action(cx.listener(Self::on_nav_forward))
             .on_action(cx.listener(Self::on_quit))
             .child(topbar)
             .child(
