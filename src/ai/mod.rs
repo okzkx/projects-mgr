@@ -3,6 +3,7 @@
 pub mod cli_probe;
 pub mod config;
 pub mod probe;
+pub mod runner;
 pub mod secrets;
 
 pub use cli_probe::{DetectedCli, detect_local_clis};
@@ -11,4 +12,8 @@ pub use config::{
     default_profiles_for_detected_clis,
 };
 pub use probe::{ConnectivityResult, test_profile_connectivity};
+pub use runner::{
+    AiCancelToken, AiRunLogEntry, AiRunRequest, AiStreamEvent, kill_process_tree,
+    load_recent_run_logs, new_cancel_token, run_ai_request_streaming,
+};
 pub use secrets::{SecretStore, redact_secret, scrub_secret_from_text};
