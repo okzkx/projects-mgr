@@ -8,6 +8,7 @@ pub mod git_pane;
 pub mod preview;
 pub mod sidebar;
 pub mod statusbar;
+pub mod steps_pane;
 pub mod theme;
 pub mod topbar;
 pub mod workspace_placeholder;
