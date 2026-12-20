@@ -10,7 +10,7 @@ use crate::steps::StepsWorkspaceData;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::shortcuts::shortcut_hint;
 use crate::ui::steps_pane::StepsSubTab;
-use crate::ui::theme::{badge_pill, color_alpha, metrics};
+use crate::ui::theme::{ThemeId, badge_pill, color_alpha, metrics};
 
 /// 悬浮面板模式
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -32,6 +32,7 @@ pub enum PaletteAction {
     OpenAddProject,
     OpenSettings,
     OpenShortcuts,
+    SwitchTheme(ThemeId),
     OpenQuickOpen,
     OpenContentSearch,
 }
@@ -195,6 +196,15 @@ pub fn build_command_palette_entries(
         shortcut: shortcut_hint("shortcuts_help"),
         action: PaletteAction::OpenShortcuts,
     });
+    for &tid in ThemeId::all_presets() {
+        raw.push(PaletteEntry {
+            category: "外观主题".to_string(),
+            title: format!("切换主题：{}", tid.short_label()),
+            subtitle: "即时无闪烁切换工作台配色并记住选择".to_string(),
+            shortcut: None,
+            action: PaletteAction::SwitchTheme(tid),
+        });
+    }
 
     for proj in projects {
         raw.push(PaletteEntry {

@@ -85,7 +85,7 @@ use crate::ui::skills_center::{
 };
 use crate::ui::statusbar::render_statusbar;
 use crate::ui::steps_pane::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
-use crate::ui::theme::ThemePalette;
+use crate::ui::theme::{ThemeId, ThemePalette};
 use crate::ui::topbar::render_topbar;
 use crate::ui::workspace_placeholder::render_workspace_area;
 
@@ -321,7 +321,7 @@ impl ProjectsMgrApp {
         let chat_drawer_width = clamp_chat_drawer_width(layout_state.chat_drawer_width);
         let _ = ui_state_store.save(&layout_state);
 
-        let theme = ThemePalette::default();
+        let theme = ThemePalette::for_id(layout_state.theme_id);
         let search_input = cx.new(|cx| {
             TextInput::new("搜索项目名 / 分支 / 路径（支持中文输入）...", theme, cx)
                 .with_height(28.0)
@@ -1784,6 +1784,7 @@ impl ProjectsMgrApp {
         self.layout_state.active_topic = self.active_topic;
         self.layout_state.chat_drawer_open = self.chat_drawer_open;
         self.layout_state.chat_drawer_width = self.chat_drawer_width;
+        self.layout_state.theme_id = self.theme.id;
         if let Err(err) = self.ui_state_store.save(&self.layout_state) {
             logging::warn("ui_state", format!("保存窗口布局状态失败: {err}"));
         }
@@ -2087,6 +2088,7 @@ impl ProjectsMgrApp {
             PaletteAction::OpenAddProject => self.open_add_project_action(cx),
             PaletteAction::OpenSettings => self.open_settings_modal(SettingsTab::AiProviders, cx),
             PaletteAction::OpenShortcuts => self.toggle_shortcuts_modal(cx),
+            PaletteAction::SwitchTheme(id) => self.set_theme(id, cx),
             PaletteAction::OpenQuickOpen => self.open_quick_open(window, cx),
             PaletteAction::OpenContentSearch => self.open_content_search_panel(window, cx),
         }
@@ -2110,6 +2112,7 @@ impl ProjectsMgrApp {
             PaletteAction::OpenAddProject => self.open_add_project_action(cx),
             PaletteAction::OpenSettings => self.open_settings_modal(SettingsTab::AiProviders, cx),
             PaletteAction::OpenShortcuts => self.toggle_shortcuts_modal(cx),
+            PaletteAction::SwitchTheme(id) => self.set_theme(id, cx),
             PaletteAction::OpenQuickOpen => {
                 self.select_topic(ActiveTopic::Files, cx);
                 self.files_state.quick_open_visible = true;
@@ -6036,6 +6039,52 @@ impl ProjectsMgrApp {
 
     pub fn toggle_shortcuts_modal(&mut self, cx: &mut Context<Self>) {
         self.shortcuts_modal_open = !self.shortcuts_modal_open;
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, id: ThemeId, cx: &mut Context<Self>) {
+        let next = ThemePalette::for_id(id);
+        self.theme = next;
+        for input in [
+            &self.search_input,
+            &self.single_path_input,
+            &self.scan_parent_input,
+            &self.file_entry_input,
+            &self.file_find_input,
+            &self.code_line_input,
+            &self.quick_open_input,
+            &self.content_search_input,
+            &self.git_commit_subject_input,
+            &self.git_commit_body_input,
+            &self.git_history_keyword_input,
+            &self.git_history_file_input,
+            &self.git_branch_filter_input,
+            &self.git_new_branch_input,
+            &self.git_stash_message_input,
+            &self.git_merge_title_input,
+            &self.steps_fixes_search_input,
+            &self.palette_input,
+            &self.settings_name_input,
+            &self.settings_endpoint_input,
+            &self.settings_model_input,
+            &self.settings_secret_input,
+            &self.skill_create_name_input,
+            &self.skill_create_summary_input,
+            &self.skill_create_trigger_input,
+            &self.skill_import_path_input,
+            &self.skill_import_name_input,
+            &self.chat_input,
+        ] {
+            input.update(cx, |i, cx| i.set_theme(next, cx));
+        }
+        self.persist_layout_now();
+        self.push_toast(
+            ToastKind::Info,
+            format!("已切换外观主题：{}", next.name),
+            None,
+            None,
+            cx,
+        );
         cx.notify();
     }
 
