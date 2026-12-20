@@ -4,8 +4,8 @@ kind: step
 id: 3
 title: Git管理专题与可视化工作台
 milestone: M3
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 在米黄色工作台中落地原生 Git 命令引擎、本地变更与逐行/词级 Diff、提交历史多车道分支图、分支与 Stash 管理、远端同步及交互式 Merge Chain
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 3：Git 管理专题与可视化工作台
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 参考现有 `agy-projects` 与 `agy-steps` 内嵌 Git 工作台的全部实用功能，在 Rust 原生层搭建响应飞快的 Git 可视化工作台，完整覆盖本地变更与双模式 Diff、多车道提交分支图、分支与 Stash 管理、远端拉取推送以及交互式 Merge Chain（灯笼合并），为步骤 5 的步骤↔Git 深度双向联动备齐底层能力；本步骤不做开发步骤任务标签关联，也不接 AI 自动提交。
 
