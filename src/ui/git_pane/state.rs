@@ -1,0 +1,137 @@
+//! Git 管理专题 UI 状态：子标签页、本地变更分组状态、提交表单与后续历史/分支扩展槽位。
+
+use std::collections::HashSet;
+
+use crate::git::{GitChangeGroup, GitWorkingStatus};
+use crate::model::{normalize_project_path, path_compare_key};
+
+/// Git 工作台二级子视图
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GitSubTab {
+    #[default]
+    Changes,
+    History,
+    BranchesStash,
+}
+
+impl GitSubTab {
+    pub fn from_cli_arg(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "changes" | "local" | "diff" => Some(Self::Changes),
+            "history" | "graph" | "log" => Some(Self::History),
+            "branches" | "stash" | "sync" => Some(Self::BranchesStash),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Changes => "本地变更",
+            Self::History => "提交历史",
+            Self::BranchesStash => "分支与 Stash",
+        }
+    }
+}
+
+/// 当前选中的本地变更条目定位键
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedGitChange {
+    pub path: String,
+    pub group: GitChangeGroup,
+}
+
+/// Git 专题完整工作区状态
+#[derive(Debug, Clone)]
+pub struct GitWorkspaceState {
+    pub project_root: Option<String>,
+    pub sub_tab: GitSubTab,
+    pub status: GitWorkingStatus,
+    pub loading_status: bool,
+    pub busy_op: bool,
+    pub last_error: Option<String>,
+    pub collapsed_groups: HashSet<GitChangeGroup>,
+    pub selected_change: Option<SelectedGitChange>,
+    pub commit_subject: String,
+    pub commit_body: String,
+    pub amend_mode: bool,
+}
+
+impl Default for GitWorkspaceState {
+    fn default() -> Self {
+        Self {
+            project_root: None,
+            sub_tab: GitSubTab::Changes,
+            status: GitWorkingStatus::default(),
+            loading_status: false,
+            busy_op: false,
+            last_error: None,
+            collapsed_groups: HashSet::new(),
+            selected_change: None,
+            commit_subject: String::new(),
+            commit_body: String::new(),
+            amend_mode: false,
+        }
+    }
+}
+
+impl GitWorkspaceState {
+    /// 切换当前监控项目时重置仓库状态；同一项目不丢失选中与表单草稿
+    pub fn sync_project(&mut self, project_path: Option<&str>) -> bool {
+        let next_norm = project_path
+            .map(normalize_project_path)
+            .filter(|p| !p.is_empty());
+        let same = match (self.project_root.as_deref(), next_norm.as_deref()) {
+            (Some(a), Some(b)) => path_compare_key(a) == path_compare_key(b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return false;
+        }
+        self.project_root = next_norm;
+        self.status = GitWorkingStatus::default();
+        self.loading_status = false;
+        self.busy_op = false;
+        self.last_error = None;
+        self.selected_change = None;
+        self.commit_subject.clear();
+        self.commit_body.clear();
+        self.amend_mode = false;
+        true
+    }
+
+    pub fn toggle_group_collapsed(&mut self, group: GitChangeGroup) {
+        if self.collapsed_groups.contains(&group) {
+            self.collapsed_groups.remove(&group);
+        } else {
+            self.collapsed_groups.insert(group);
+        }
+    }
+
+    /// 刷新状态后自动确保选中文件仍存在，若原选中消失则默认指向首个变更项
+    pub fn reconcile_selected_change(&mut self) {
+        let still_exists = self.selected_change.as_ref().is_some_and(|sel| {
+            let list = match sel.group {
+                GitChangeGroup::Conflicted => &self.status.conflicted,
+                GitChangeGroup::Staged => &self.status.staged,
+                GitChangeGroup::Unstaged => &self.status.unstaged,
+                GitChangeGroup::Untracked => &self.status.untracked,
+            };
+            list.iter().any(|e| e.path == sel.path)
+        });
+        if still_exists {
+            return;
+        }
+        self.selected_change = self
+            .status
+            .conflicted
+            .first()
+            .or_else(|| self.status.staged.first())
+            .or_else(|| self.status.unstaged.first())
+            .or_else(|| self.status.untracked.first())
+            .map(|e| SelectedGitChange {
+                path: e.path.clone(),
+                group: e.group,
+            });
+    }
+}
