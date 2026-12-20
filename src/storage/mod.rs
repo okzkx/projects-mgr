@@ -1,5 +1,18 @@
 //! 本地配置与清册持久化模块：统一落盘在应用独立数据目录（%LOCALAPPDATA%\projects-mgr），不写入被监控工程。
 
+pub mod atomic;
+pub mod importer;
+pub mod registry;
+pub mod scanner;
+
+pub use importer::{
+    LegacyImportPreview, LegacyImportReport, default_legacy_state_paths,
+    import_from_legacy_files, import_from_legacy_plugins, preview_legacy_files,
+    preview_legacy_plugins,
+};
+pub use registry::ProjectStore;
+pub use scanner::{has_strict_steps_directory, is_git_directory, scan_parent_directory};
+
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};

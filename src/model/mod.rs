@@ -1,5 +1,12 @@
 //! 核心领域模型定义：专题枚举、项目清册条目与跨项目轻量状态摘要。
 
+pub mod project;
+
+pub use project::{
+    ProjectEntry, RegistryState, RemovedProjectSnapshot, ScannedProjectCandidate,
+    compute_parent_hints, normalize_project_path, path_compare_key, project_name_from_path,
+};
+
 use serde::{Deserialize, Serialize};
 
 /// 中部工作区三大核心专题
@@ -29,18 +36,6 @@ impl ActiveTopic {
             _ => None,
         }
     }
-}
-
-/// 单个被监控项目的基础清册条目（1.1.2 扩展完整规范化与操作方法）
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectEntry {
-    pub path: String,
-    pub name: String,
-    pub pinned: bool,
-    pub added_at: i64,
-    pub last_opened: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
 }
 
 /// 单个项目的轻量 Git 状态摘要
