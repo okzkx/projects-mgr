@@ -505,6 +505,33 @@ impl ProjectsMgrApp {
         }
     }
 
+    pub fn toggle_active_tab_source_mode(&mut self, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.show_source_mode = !tab.show_source_mode;
+            if !tab.show_source_mode {
+                tab.edit_mode = false;
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn toggle_markdown_toc(&mut self, cx: &mut Context<Self>) {
+        self.files_state.show_md_toc = !self.files_state.show_md_toc;
+        cx.notify();
+    }
+
+    pub fn set_active_image_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        if let Some(tab) = self.files_state.active_tab_mut() {
+            tab.image_zoom = zoom;
+            cx.notify();
+        }
+    }
+
+    pub fn copy_code_snippet(&mut self, code: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(code));
+        self.push_toast(ToastKind::Success, "已复制代码块到剪贴板", None, None, cx);
+    }
+
     pub fn toggle_file_find_bar(&mut self, cx: &mut Context<Self>) {
         self.files_state.find_bar_open = !self.files_state.find_bar_open;
         if self.files_state.find_bar_open {

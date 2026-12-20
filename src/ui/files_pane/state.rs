@@ -76,6 +76,7 @@ pub struct FilesWorkspaceState {
     pub find_matches: Vec<InFileMatch>,
     pub find_current_idx: usize,
     pub editing_line_idx: usize,
+    pub show_md_toc: bool,
 }
 
 impl Default for FilesWorkspaceState {
@@ -100,6 +101,7 @@ impl Default for FilesWorkspaceState {
             find_matches: Vec::new(),
             find_current_idx: 0,
             editing_line_idx: 0,
+            show_md_toc: true,
         }
     }
 }
