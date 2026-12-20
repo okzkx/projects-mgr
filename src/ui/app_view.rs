@@ -1741,6 +1741,14 @@ impl ProjectsMgrApp {
                 if force || parsed.has_steps_dir != had_steps || parsed.signature != prev_sig {
                     this.steps_state.data = parsed;
                     this.steps_state.reconcile_selection();
+                    if let (Some(root_p), Some(rel)) = (
+                        this.steps_state.project_root.as_deref(),
+                        this.steps_state.active_doc_rel.as_deref(),
+                    ) && let Ok(abs) = crate::files::assert_inside_root(std::path::Path::new(root_p), rel)
+                        && let Ok(fresh_text) = std::fs::read_to_string(&abs)
+                    {
+                        this.steps_state.active_doc_content = Some(fresh_text);
+                    }
                 }
                 cx.notify();
             });
@@ -1831,6 +1839,48 @@ impl ProjectsMgrApp {
                 );
             }
         }
+    }
+
+    pub fn steps_handle_doc_link(&mut self, rel_path: String, cx: &mut Context<Self>) {
+        if rel_path.to_ascii_lowercase().ends_with(".md") {
+            self.steps_open_doc(rel_path, cx);
+        } else {
+            self.select_topic(ActiveTopic::Files, cx);
+            self.open_file_in_tab(&rel_path, cx);
+        }
+    }
+
+    pub fn steps_doc_back(&mut self, cx: &mut Context<Self>) {
+        let Some(prev) = self.steps_state.doc_history.pop() else {
+            return;
+        };
+        let Some(root_str) = self.steps_state.project_root.clone() else {
+            return;
+        };
+        if let Ok(abs) = crate::files::assert_inside_root(std::path::Path::new(&root_str), &prev)
+            && let Ok(content) = std::fs::read_to_string(&abs)
+        {
+            self.steps_state.active_doc_rel = Some(prev);
+            self.steps_state.active_doc_content = Some(content);
+            cx.notify();
+        }
+    }
+
+    pub fn steps_close_doc(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.active_doc_rel = None;
+        self.steps_state.active_doc_content = None;
+        self.steps_state.doc_history.clear();
+        cx.notify();
+    }
+
+    pub fn steps_toggle_doc_toc(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.doc_show_toc = !self.steps_state.doc_show_toc;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_doc_source(&mut self, cx: &mut Context<Self>) {
+        self.steps_state.doc_show_source = !self.steps_state.doc_show_source;
+        cx.notify();
     }
 
     // ==================== 步骤 3 Git 管理专题方法 ====================
