@@ -1,11 +1,18 @@
 //! 大模型 CLI 与 HTTP API 调度中心：多 Profile 配置持久化、本机 CLI 探测、安全凭据管理与流式异步执行器。
 
+pub mod chat;
 pub mod cli_probe;
 pub mod config;
 pub mod probe;
 pub mod runner;
 pub mod secrets;
 pub mod workflows;
+
+pub use chat::{
+    ChatContextChip, ChatContextKind, ChatMessage, ChatRole, ChatSession,
+    MAX_CHAT_CONTEXT_TOTAL_CHARS, ProjectChatStore, attach_context_chip_dedup, chat_store_path,
+    compose_chat_prompt, load_project_chat_store, save_project_chat_store,
+};
 
 pub use cli_probe::{DetectedCli, detect_local_clis};
 pub use config::{

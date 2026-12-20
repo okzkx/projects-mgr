@@ -16,6 +16,8 @@ pub struct CliOptions {
     pub git_tab: Option<String>,
     pub steps_tab: Option<String>,
     pub overview: bool,
+    pub open_chat: bool,
+    pub open_settings: Option<String>,
 }
 
 impl CliOptions {
@@ -35,6 +37,24 @@ impl CliOptions {
                 opts.self_check = true;
             } else if arg == "--overview" {
                 opts.overview = true;
+            } else if arg == "--open-chat" {
+                opts.open_chat = true;
+            } else if arg == "--open-settings" {
+                if let Some(val) = items.get(idx + 1)
+                    && !val.starts_with('-')
+                {
+                    opts.open_settings = Some(val.trim().to_string());
+                    idx += 1;
+                } else {
+                    opts.open_settings = Some("ai".to_string());
+                }
+            } else if let Some(val) = arg.strip_prefix("--open-settings=") {
+                let clean = val.trim().to_string();
+                opts.open_settings = Some(if clean.is_empty() {
+                    "ai".to_string()
+                } else {
+                    clean
+                });
             } else if arg == "--topic" {
                 if let Some(val) = items.get(idx + 1) {
                     opts.initial_topic = ActiveTopic::from_cli_arg(val);

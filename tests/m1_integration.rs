@@ -178,6 +178,7 @@ fn m1_end_to_end_workspace_lifecycle_and_self_probe() {
         sidebar_width: 320.0,
         last_selected_project: Some(self_repo.to_string_lossy().to_string()),
         active_topic: ActiveTopic::Files,
+        ..UiLayoutState::default()
     };
     ui_store.save(&saved_layout).unwrap();
     let loaded_layout = ui_store.load();
