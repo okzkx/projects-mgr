@@ -2,6 +2,8 @@
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
+use crate::git::StepBranchLink;
+use crate::navigation::NavigationTarget;
 use crate::steps::{SegmentNode, StepDocKind, StepNode, StepStatus};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::steps_pane::state::StepsFilterMode;
@@ -300,6 +302,8 @@ fn render_step_detail_column(
     let accent = status_accent(step.status, t);
     let plan_doc_rel = step.plan_doc().map(|d| d.rel_path.clone());
     let readme_rel = step.readme_rel_path.clone();
+    let proj_path = app.steps_state.project_root.clone().unwrap_or_default();
+    let step_git_link = app.steps_state.git_tracker.step_branches.get(&step.id).cloned();
 
     let mut body = div()
         .id("steps-detail-right-scroll")
@@ -359,7 +363,16 @@ fn render_step_detail_column(
                                     step.status_label.clone()
                                 },
                                 accent,
-                            )),
+                            ))
+                            .when_some(step_git_link, |el, link| {
+                                el.child(render_git_branch_jump_chip(
+                                    ("step-git-link", step.id as usize),
+                                    &link,
+                                    &proj_path,
+                                    t,
+                                    cx,
+                                ))
+                            }),
                     )
                     .child(
                         div()
@@ -451,7 +464,7 @@ fn render_step_detail_column(
 
     for (idx, seg) in step.segments.iter().enumerate() {
         let expanded = app.steps_state.expanded_segments.contains(&seg.id);
-        seg_section = seg_section.child(render_segment_card(seg, idx, expanded, t, cx));
+        seg_section = seg_section.child(render_segment_card(app, seg, idx, expanded, t, cx));
     }
 
     body = body.child(seg_section);
@@ -572,6 +585,7 @@ fn render_plan_result_card(
 }
 
 fn render_segment_card(
+    app: &ProjectsMgrApp,
     seg: &SegmentNode,
     idx: usize,
     expanded: bool,
@@ -582,6 +596,13 @@ fn render_segment_card(
     let accent = status_accent(seg.status, t);
     let plan_doc_rel = seg.plan_doc().map(|d| d.rel_path.clone());
     let readme_rel = seg.readme_rel_path.clone();
+    let proj_path = app.steps_state.project_root.clone().unwrap_or_default();
+    let seg_git_link = app
+        .steps_state
+        .git_tracker
+        .segment_branches
+        .get(&seg.id)
+        .cloned();
 
     let mut card = div()
         .w_full()
@@ -645,6 +666,15 @@ fn render_segment_card(
                                 .text_color(rgb(t.text_muted))
                                 .child(SharedString::from(format!("{} 小步", seg.tasks.len()))),
                         )
+                    })
+                    .when_some(seg_git_link, |el, link| {
+                        el.child(render_git_branch_jump_chip(
+                            ("seg-git-link", idx),
+                            &link,
+                            &proj_path,
+                            t,
+                            cx,
+                        ))
                     }),
             )
             .child(
@@ -750,63 +780,178 @@ fn render_segment_card(
 
             for (row_idx, task) in seg.tasks.iter().enumerate() {
                 let is_even = row_idx % 2 == 1;
+                let is_highlighted = app
+                    .steps_state
+                    .highlighted_task_id
+                    .as_deref()
+                    .is_some_and(|hid| hid == task.id);
+                let task_commits = app
+                    .steps_state
+                    .git_tracker
+                    .task_commits
+                    .get(&task.id)
+                    .cloned()
+                    .unwrap_or_default();
+
+                let mut record_cell = div()
+                    .w(px(140.0))
+                    .flex_none()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(4.0));
+
+                if task_commits.is_empty() {
+                    record_cell = record_cell.child(
+                        div()
+                            .font_family(t.font_mono)
+                            .text_size(px(11.0))
+                            .text_color(rgb(t.text_muted))
+                            .child(SharedString::from(if task.record.trim().is_empty() {
+                                "—".to_string()
+                            } else {
+                                task.record.clone()
+                            })),
+                    );
+                } else {
+                    for (c_idx, commit) in task_commits.iter().take(2).enumerate() {
+                        let nav_proj = proj_path.clone();
+                        let nav_oid = commit.oid.clone();
+                        record_cell = record_cell.child(
+                            div()
+                                .id(("task-commit-jump", idx * 1000 + row_idx * 10 + c_idx))
+                                .cursor_pointer()
+                                .px(px(5.0))
+                                .py(px(1.0))
+                                .rounded(px(metrics::RADIUS_SM))
+                                .bg(color_alpha(t.accent_primary, 0x1A))
+                                .hover(|s| s.bg(color_alpha(t.accent_primary, 0x30)))
+                                .border_1()
+                                .border_color(color_alpha(t.accent_primary, 0x55))
+                                .font_family(t.font_mono)
+                                .text_size(px(10.5))
+                                .text_color(rgb(t.accent_primary))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.navigate_to(
+                                        NavigationTarget::GitCommit {
+                                            project_path: nav_proj.clone(),
+                                            oid: Some(nav_oid.clone()),
+                                            branch_filter: None,
+                                            file_filter: None,
+                                        },
+                                        cx,
+                                    );
+                                }))
+                                .child(SharedString::from(commit.short_oid.clone())),
+                        );
+                        if !commit.body.trim().is_empty() {
+                            let body_oid = commit.oid.clone();
+                            let body_open = app
+                                .steps_state
+                                .expanded_task_commit_oids
+                                .contains(&commit.oid);
+                            record_cell = record_cell.child(
+                                div()
+                                    .id(("task-commit-body-toggle", idx * 1000 + row_idx * 10 + c_idx))
+                                    .cursor_pointer()
+                                    .px(px(4.0))
+                                    .py(px(1.0))
+                                    .rounded(px(metrics::RADIUS_SM))
+                                    .bg(rgb(t.bg_card))
+                                    .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                    .border_1()
+                                    .border_color(rgb(t.border_subtle))
+                                    .text_size(px(10.0))
+                                    .text_color(rgb(t.text_secondary))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.steps_toggle_task_commit_body(body_oid.clone(), cx);
+                                    }))
+                                    .child(if body_open { "收起" } else { "正文" }),
+                            );
+                        }
+                    }
+                }
+
                 table = table.child(
                     div()
                         .w_full()
                         .px(px(10.0))
                         .py(px(6.0))
-                        .bg(if is_even {
-                            rgb(t.bg_canvas)
+                        .bg(if is_highlighted {
+                            color_alpha(t.accent_amber, 0x22)
+                        } else if is_even {
+                            color_alpha(t.bg_canvas, 0xFF)
                         } else {
-                            rgb(t.bg_panel)
+                            color_alpha(t.bg_panel, 0xFF)
                         })
                         .when(row_idx > 0, |el| {
                             el.border_t_1().border_color(rgb(t.border_subtle))
                         })
                         .flex()
-                        .items_start()
-                        .gap(px(8.0))
-                        .text_size(px(metrics::FONT_XS))
+                        .flex_col()
+                        .gap(px(4.0))
                         .child(
                             div()
-                                .w(px(64.0))
-                                .flex_none()
-                                .font_family(t.font_mono)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(t.accent_primary))
-                                .child(SharedString::from(task.id.clone())),
+                                .w_full()
+                                .flex()
+                                .items_start()
+                                .gap(px(8.0))
+                                .text_size(px(metrics::FONT_XS))
+                                .child(
+                                    div()
+                                        .w(px(64.0))
+                                        .flex_none()
+                                        .font_family(t.font_mono)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(t.accent_primary))
+                                        .child(SharedString::from(task.id.clone())),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_color(rgb(t.text_primary))
+                                        .child(SharedString::from(task.plan.clone())),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_color(rgb(t.text_secondary))
+                                        .child(SharedString::from(if task.result.trim().is_empty() {
+                                            "—".to_string()
+                                        } else {
+                                            task.result.clone()
+                                        })),
+                                )
+                                .child(record_cell),
                         )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(rgb(t.text_primary))
-                                .child(SharedString::from(task.plan.clone())),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_color(rgb(t.text_secondary))
-                                .child(SharedString::from(if task.result.trim().is_empty() {
-                                    "—".to_string()
-                                } else {
-                                    task.result.clone()
-                                })),
-                        )
-                        .child(
-                            div()
-                                .w(px(120.0))
-                                .flex_none()
-                                .font_family(t.font_mono)
-                                .text_size(px(11.0))
-                                .text_color(rgb(t.text_muted))
-                                .child(SharedString::from(if task.record.trim().is_empty() {
-                                    "—".to_string()
-                                } else {
-                                    task.record.clone()
-                                })),
-                        ),
+                        .children(task_commits.into_iter().filter_map(|c| {
+                            if !c.body.trim().is_empty()
+                                && app
+                                    .steps_state
+                                    .expanded_task_commit_oids
+                                    .contains(&c.oid)
+                            {
+                                Some(
+                                    div()
+                                        .ml(px(72.0))
+                                        .p(px(8.0))
+                                        .rounded(px(metrics::RADIUS_SM))
+                                        .bg(rgb(t.bg_sidebar))
+                                        .border_1()
+                                        .border_color(rgb(t.border_subtle))
+                                        .text_size(px(11.0))
+                                        .text_color(rgb(t.text_secondary))
+                                        .child(SharedString::from(format!(
+                                            "{}（{}）\n{}",
+                                            c.subject, c.date_short, c.body
+                                        ))),
+                                )
+                            } else {
+                                None
+                            }
+                        })),
                 );
             }
             detail = detail.child(table);
@@ -893,6 +1038,66 @@ fn render_compact_box(
                     compact_markdown_preview(trimmed, 5, 180)
                 })),
         )
+        .into_any_element()
+}
+
+fn render_git_branch_jump_chip(
+    id: impl Into<gpui::ElementId>,
+    link: &StepBranchLink,
+    project_path: &str,
+    t: ThemePalette,
+    cx: &mut Context<ProjectsMgrApp>,
+) -> AnyElement {
+    let label = if let Some(br) = link.branch_name.as_deref() {
+        if link.ahead > 0 {
+            format!("分支 {br} +{}", link.ahead)
+        } else if link.is_current {
+            format!("当前 {br}")
+        } else {
+            format!("分支 {br}")
+        }
+    } else if let Some(short) = link.merged_short_oid.as_deref() {
+        format!("合入 {short}")
+    } else {
+        return div().into_any_element();
+    };
+    let is_merged_only = link.branch_name.is_none();
+    let accent = if is_merged_only {
+        t.accent_emerald
+    } else {
+        t.accent_primary
+    };
+    let nav_proj = project_path.to_string();
+    let nav_oid = link.merged_commit_oid.clone();
+    let nav_br = link.branch_name.clone();
+
+    div()
+        .id(id)
+        .cursor_pointer()
+        .flex_none()
+        .px(px(6.0))
+        .py(px(1.5))
+        .rounded(px(metrics::RADIUS_SM))
+        .bg(color_alpha(accent, 0x16))
+        .hover(|s| s.bg(color_alpha(accent, 0x2A)))
+        .border_1()
+        .border_color(color_alpha(accent, 0x55))
+        .font_family(t.font_mono)
+        .text_size(px(10.5))
+        .text_color(rgb(accent))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.navigate_to(
+                NavigationTarget::GitCommit {
+                    project_path: nav_proj.clone(),
+                    oid: nav_oid.clone(),
+                    branch_filter: nav_br.clone(),
+                    file_filter: None,
+                },
+                cx,
+            );
+        }))
+        .child(SharedString::from(label))
         .into_any_element()
 }
 

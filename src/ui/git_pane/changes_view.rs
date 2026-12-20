@@ -3,6 +3,7 @@
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
 use crate::git::{GitChangeEntry, GitChangeGroup};
+use crate::navigation::NavigationTarget;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::files_pane::parent_rel_of;
 use crate::ui::git_pane::diff_view::render_diff_viewer;
@@ -91,10 +92,37 @@ pub fn render_changes_view(
         }
     }
 
-    // 底部中文提交区（标题 + 详细正文 + Amend 勾选 + 全部暂存/提交按钮）
+    // 底部中文提交区（当前施工分段上下文 + 标题 + 详细正文 + Amend 勾选 + 全部暂存/提交按钮）
     let can_commit = !gs.busy_op
         && !gs.commit_subject.trim().is_empty()
         && (gs.amend_mode || !st.staged.is_empty());
+
+    let active_seg_ctx = if app.steps_state.data.has_steps_dir {
+        app.steps_state
+            .git_tracker
+            .current_segment_id
+            .as_deref()
+            .and_then(|seg_id| {
+                app.steps_state
+                    .data
+                    .steps
+                    .iter()
+                    .flat_map(|s| s.segments.iter().map(move |seg| (s.id, seg)))
+                    .find(|(_, seg)| seg.id == seg_id)
+            })
+            .map(|(step_id, seg)| {
+                let pending_tasks: Vec<String> = seg
+                    .tasks
+                    .iter()
+                    .filter(|task| !app.steps_state.git_tracker.task_commits.contains_key(&task.id))
+                    .map(|task| task.id.clone())
+                    .collect();
+                (step_id, seg.id.clone(), seg.title.clone(), pending_tasks)
+            })
+    } else {
+        None
+    };
+    let proj_path_for_ctx = gs.project_root.clone().unwrap_or_default();
 
     let commit_box = div()
         .w_full()
@@ -106,6 +134,82 @@ pub fn render_changes_view(
         .flex()
         .flex_col()
         .gap(px(6.0))
+        .when_some(active_seg_ctx, |el, (step_id, seg_id, seg_title, pending_tasks)| {
+            let nav_proj = proj_path_for_ctx.clone();
+            let nav_seg = seg_id.clone();
+            let mut banner = div()
+                .w_full()
+                .p(px(7.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(color_alpha(t.accent_amber, 0x16))
+                .border_1()
+                .border_color(color_alpha(t.accent_amber, 0x55))
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(t.text_primary))
+                                .child(SharedString::from(format!(
+                                    "当前施工分段 {seg_id}：{seg_title}"
+                                ))),
+                        )
+                        .child(
+                            div()
+                                .id("changes-jump-active-segment")
+                                .cursor_pointer()
+                                .text_size(px(10.5))
+                                .text_color(rgb(t.accent_amber))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.navigate_to(
+                                        NavigationTarget::StepSegment {
+                                            project_path: nav_proj.clone(),
+                                            step_id,
+                                            segment_id: Some(nav_seg.clone()),
+                                            highlight_task: None,
+                                        },
+                                        cx,
+                                    );
+                                }))
+                                .child("回步骤 →"),
+                        ),
+                );
+            if !pending_tasks.is_empty() {
+                let mut pills = div().flex().flex_wrap().items_center().gap(px(4.0));
+                for (t_idx, tid) in pending_tasks.into_iter().take(4).enumerate() {
+                    let prefix = format!("feat({tid}): ");
+                    pills = pills.child(
+                        div()
+                            .id(("changes-prefill-task", t_idx))
+                            .cursor_pointer()
+                            .px(px(6.0))
+                            .py(px(1.5))
+                            .rounded(px(metrics::RADIUS_SM))
+                            .bg(rgb(t.bg_panel))
+                            .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                            .border_1()
+                            .border_color(rgb(t.border_subtle))
+                            .font_family(t.font_mono)
+                            .text_size(px(10.5))
+                            .text_color(rgb(t.accent_primary))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.git_prefill_commit_subject(prefix.clone(), cx);
+                            }))
+                            .child(SharedString::from(format!("填 feat({tid}): "))),
+                    );
+                }
+                banner = banner.child(pills);
+            }
+            el.child(banner)
+        })
         .child(
             div()
                 .flex()

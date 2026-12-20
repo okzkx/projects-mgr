@@ -22,12 +22,13 @@ use crate::files::{
 use crate::git::{
     BranchInfo, CommitDetail, CommitSummary, DiffViewMode, FetchRepoResult, GitChangeGroup,
     GitWorkingStatus, MergeChainExecuteRequest, MergeChainOutcome, MergeChainPreview, MergeMode,
-    ParsedFileDiff, StashEntry, WorktreeInfo, build_commit_graph, checkout_branch, create_branch,
-    create_commit, delete_branch_safe, discard_tracked_files, discard_untracked_files,
-    execute_merge_chain, fetch_all_repos_concurrent, fetch_repo, get_commit_detail,
-    get_commit_file_diff, get_commit_history, get_working_file_diff, get_working_status,
-    list_branches, list_stashes, list_worktrees, preview_merge_chain, push_branch_safe, stage_all,
-    stage_files, stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
+    ParsedFileDiff, StashEntry, StepGitTrackerData, WorktreeInfo, build_commit_graph,
+    build_step_git_tracker, checkout_branch, create_branch, create_commit, delete_branch_safe,
+    discard_tracked_files, discard_untracked_files, execute_merge_chain,
+    fetch_all_repos_concurrent, fetch_repo, get_commit_detail, get_commit_file_diff,
+    get_commit_history, get_working_file_diff, get_working_status, list_branches, list_stashes,
+    list_worktrees, preview_merge_chain, push_branch_safe, stage_all, stage_files, stash_apply,
+    stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::logging;
 use crate::model::{
@@ -1787,7 +1788,7 @@ impl ProjectsMgrApp {
                 project_path,
                 step_id,
                 segment_id,
-                highlight_task: _,
+                highlight_task,
             } => {
                 self.ensure_project_selected_for_nav(&project_path, cx);
                 self.select_topic_inner(ActiveTopic::Steps, false, cx);
@@ -1797,6 +1798,7 @@ impl ProjectsMgrApp {
                 if let Some(seg) = segment_id {
                     self.steps_state.expanded_segments.insert(seg);
                 }
+                self.steps_state.highlighted_task_id = highlight_task;
                 cx.notify();
             }
             NavigationTarget::StepDoc {
@@ -1894,20 +1896,23 @@ impl ProjectsMgrApp {
         self.steps_state.loading = true;
         cx.notify();
 
-        let slot: Arc<Mutex<Option<StepsWorkspaceData>>> = Arc::new(Mutex::new(None));
+        type StepsRefreshResult = (StepsWorkspaceData, StepGitTrackerData);
+        let slot: Arc<Mutex<Option<StepsRefreshResult>>> = Arc::new(Mutex::new(None));
         let worker_slot = Arc::clone(&slot);
 
         let _ = std::thread::Builder::new()
             .name("projects-mgr-steps-parse".to_string())
             .spawn(move || {
-                let parsed = parse_steps_workspace(std::path::Path::new(&root_str));
+                let root_path = std::path::Path::new(&root_str);
+                let parsed = parse_steps_workspace(root_path);
+                let tracker = build_step_git_tracker(root_path, &parsed);
                 if let Ok(mut guard) = worker_slot.lock() {
-                    *guard = Some(parsed);
+                    *guard = Some((parsed, tracker));
                 }
             });
 
         cx.spawn(async move |this, cx| {
-            let parsed = loop {
+            let (parsed, tracker) = loop {
                 if let Ok(mut guard) = slot.lock()
                     && let Some(d) = guard.take()
                 {
@@ -1927,6 +1932,7 @@ impl ProjectsMgrApp {
                     return;
                 }
                 this.steps_state.loading = false;
+                this.steps_state.git_tracker = tracker;
                 if force || parsed.has_steps_dir != had_steps || parsed.signature != prev_sig {
                     this.steps_state.data = parsed;
                     this.steps_state.reconcile_selection();
@@ -2119,6 +2125,27 @@ impl ProjectsMgrApp {
 
     pub fn steps_toggle_completed_step_notes(&mut self, cx: &mut Context<Self>) {
         self.steps_state.show_completed_step_notes = !self.steps_state.show_completed_step_notes;
+        cx.notify();
+    }
+
+    pub fn steps_toggle_task_commit_body(&mut self, oid: String, cx: &mut Context<Self>) {
+        if self.steps_state.expanded_task_commit_oids.contains(&oid) {
+            self.steps_state.expanded_task_commit_oids.remove(&oid);
+        } else {
+            self.steps_state.expanded_task_commit_oids.insert(oid);
+        }
+        cx.notify();
+    }
+
+    pub fn git_toggle_only_step_commits(&mut self, cx: &mut Context<Self>) {
+        self.git_state.history_only_step_commits = !self.git_state.history_only_step_commits;
+        cx.notify();
+    }
+
+    pub fn git_prefill_commit_subject(&mut self, prefix: String, cx: &mut Context<Self>) {
+        self.git_state.commit_subject = prefix.clone();
+        self.git_commit_subject_input
+            .update(cx, |input, cx| input.set_text(prefix, cx));
         cx.notify();
     }
 

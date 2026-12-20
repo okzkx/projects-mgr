@@ -5,7 +5,8 @@ use gpui::{
     prelude::*, px, rgb, size,
 };
 
-use crate::git::{GraphEdge, GraphRowLayout, LANE_COLORS_WARM, RefKind};
+use crate::git::{CommitStepBadge, GraphEdge, GraphRowLayout, LANE_COLORS_WARM, RefKind};
+use crate::navigation::NavigationTarget;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::theme::{ThemePalette, color_alpha, metrics};
 
@@ -13,12 +14,15 @@ pub const GRAPH_ROW_HEIGHT: f32 = 30.0;
 const LANE_SPACING: f32 = 15.0;
 const LANE_LEFT_PAD: f32 = 12.0;
 
-/// 渲染单行提交历史：左侧原生 Canvas 8 色分支曲线 + Ref 徽章 + 提交标题 + 短哈希与作者时间
+/// 渲染单行提交历史：左侧原生 Canvas 8 色分支曲线 + Ref 徽章 + 步骤任务徽章 + 提交标题 + 短哈希与作者时间
+#[allow(clippy::too_many_arguments)]
 pub fn render_commit_graph_row(
     idx: usize,
     row: &GraphRowLayout,
     max_lanes: usize,
     is_selected: bool,
+    step_badges: &[CommitStepBadge],
+    project_path: &str,
     t: ThemePalette,
     cx: &mut Context<ProjectsMgrApp>,
 ) -> AnyElement {
@@ -137,6 +141,48 @@ pub fn render_commit_graph_row(
         );
     }
 
+    let mut step_badges_row = div().flex().items_center().gap(px(3.0)).flex_none();
+    for (b_idx, sb) in step_badges.iter().take(2).enumerate() {
+        let nav_proj = project_path.to_string();
+        let step_id = sb.step_id();
+        let seg_id = sb.segment_id();
+        let task_id = sb.task_id();
+        let accent = match sb {
+            CommitStepBadge::StepMerge { .. } => t.accent_emerald,
+            CommitStepBadge::SegmentMerge { .. } => t.accent_violet,
+            CommitStepBadge::Task { .. } => t.accent_amber,
+        };
+        step_badges_row = step_badges_row.child(
+            div()
+                .id(("git-row-step-badge", idx * 10 + b_idx))
+                .cursor_pointer()
+                .px(px(5.0))
+                .py(px(1.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(color_alpha(accent, 0x1E))
+                .hover(|s| s.bg(color_alpha(accent, 0x35)))
+                .border_1()
+                .border_color(color_alpha(accent, 0x66))
+                .font_family(t.font_mono)
+                .text_size(px(10.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(accent))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.navigate_to(
+                        NavigationTarget::StepSegment {
+                            project_path: nav_proj.clone(),
+                            step_id,
+                            segment_id: seg_id.clone(),
+                            highlight_task: task_id.clone(),
+                        },
+                        cx,
+                    );
+                }))
+                .child(SharedString::from(sb.label())),
+        );
+    }
+
     let text_color = if row.is_head_ancestor {
         t.text_primary
     } else {
@@ -167,6 +213,7 @@ pub fn render_commit_graph_row(
         }))
         .child(graph_canvas)
         .when(!row.commit.refs.is_empty(), |el| el.child(refs_row))
+        .when(!step_badges.is_empty(), |el| el.child(step_badges_row))
         .child(
             div()
                 .flex_1()

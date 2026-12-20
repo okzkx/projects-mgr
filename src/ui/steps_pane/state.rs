@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use crate::git::StepGitTrackerData;
 use crate::model::{normalize_project_path, path_compare_key};
 use crate::steps::{FixStatus, NoteGroupMode, StepStatus, StepsWorkspaceData};
 
@@ -85,6 +86,11 @@ pub struct StepsWorkspaceState {
     pub show_promoted_extensions: bool,
     pub notes_group_mode: NoteGroupMode,
     pub show_completed_step_notes: bool,
+
+    // 步骤↔Git 双向追踪与高亮（5.1.3）
+    pub git_tracker: StepGitTrackerData,
+    pub highlighted_task_id: Option<String>,
+    pub expanded_task_commit_oids: HashSet<String>,
 }
 
 impl Default for StepsWorkspaceState {
@@ -111,6 +117,9 @@ impl Default for StepsWorkspaceState {
             show_promoted_extensions: false,
             notes_group_mode: NoteGroupMode::ByTopic,
             show_completed_step_notes: false,
+            git_tracker: StepGitTrackerData::default(),
+            highlighted_task_id: None,
+            expanded_task_commit_oids: HashSet::new(),
         }
     }
 }
@@ -145,6 +154,9 @@ impl StepsWorkspaceState {
         self.fixes_keyword.clear();
         self.expanded_fix_ids.clear();
         self.highlighted_extension_id = None;
+        self.git_tracker = StepGitTrackerData::default();
+        self.highlighted_task_id = None;
+        self.expanded_task_commit_oids.clear();
         true
     }
 

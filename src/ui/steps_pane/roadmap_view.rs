@@ -2,6 +2,7 @@
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
+use crate::navigation::NavigationTarget;
 use crate::steps::StepStatus;
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::steps_pane::state::StepsFilterMode;
@@ -149,6 +150,13 @@ pub fn render_roadmap_header(
         // 第二行：「下一步推进」暖琥珀高亮卡
         .when_some(next_target, |el, (step_id, seg_id, seg_title, seg_summary)| {
             let seg_jump = seg_id.clone();
+            let proj_path = app.steps_state.project_root.clone().unwrap_or_default();
+            let seg_branch_link = app
+                .steps_state
+                .git_tracker
+                .segment_branches
+                .get(&seg_id)
+                .cloned();
             el.child(
                 div()
                     .id("steps-next-hero-card")
@@ -185,6 +193,54 @@ pub fn render_roadmap_header(
                                         "步骤 {step_id} · 分段 {seg_id} {seg_title}"
                                     ))),
                             )
+                            .when_some(seg_branch_link, |inner, link| {
+                                let br_label = if let Some(br) = link.branch_name.as_deref() {
+                                    if link.ahead > 0 {
+                                        format!("分支 {br} +{}", link.ahead)
+                                    } else {
+                                        format!("分支 {br}")
+                                    }
+                                } else if let Some(short) = link.merged_short_oid.as_deref() {
+                                    format!("已合入 {short}")
+                                } else {
+                                    String::new()
+                                };
+                                if br_label.is_empty() {
+                                    return inner;
+                                }
+                                let nav_proj = proj_path.clone();
+                                let nav_br = link.branch_name.clone();
+                                let nav_oid = link.merged_commit_oid.clone();
+                                inner.child(
+                                    div()
+                                        .id("hero-git-branch-jump")
+                                        .cursor_pointer()
+                                        .flex_none()
+                                        .px(px(6.0))
+                                        .py(px(1.5))
+                                        .rounded(px(metrics::RADIUS_SM))
+                                        .bg(rgb(t.bg_panel))
+                                        .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                                        .border_1()
+                                        .border_color(rgb(t.accent_primary))
+                                        .font_family(t.font_mono)
+                                        .text_size(px(10.5))
+                                        .text_color(rgb(t.accent_primary))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.navigate_to(
+                                                NavigationTarget::GitCommit {
+                                                    project_path: nav_proj.clone(),
+                                                    oid: nav_oid.clone(),
+                                                    branch_filter: nav_br.clone(),
+                                                    file_filter: None,
+                                                },
+                                                cx,
+                                            );
+                                        }))
+                                        .child(SharedString::from(br_label)),
+                                )
+                            })
                             .when(!seg_summary.is_empty(), |inner| {
                                 inner.child(
                                     div()

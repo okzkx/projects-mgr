@@ -101,6 +101,7 @@ pub struct GitWorkspaceState {
 
     // 3.2 提交历史多车道分支图与详情检视
     pub history_filter: HistoryFilter,
+    pub history_only_step_commits: bool,
     pub history_rows: Vec<GraphRowLayout>,
     pub history_max_lanes: usize,
     pub history_has_more: bool,
@@ -146,6 +147,7 @@ impl Default for GitWorkspaceState {
             commit_body: String::new(),
             amend_mode: false,
             history_filter: HistoryFilter::default(),
+            history_only_step_commits: false,
             history_rows: Vec::new(),
             history_max_lanes: 2,
             history_has_more: false,
@@ -198,6 +200,7 @@ impl GitWorkspaceState {
         self.commit_body.clear();
         self.amend_mode = false;
         self.history_filter = HistoryFilter::default();
+        self.history_only_step_commits = false;
         self.history_rows.clear();
         self.history_max_lanes = 2;
         self.history_has_more = false;
