@@ -1,0 +1,91 @@
+//! M4 开发步骤引擎自举集成测试：直接解析 projects-mgr 自身 `.agents/steps` 验证 7 步 21 段 61 小步零误差，并验证严格单路径规则。
+
+use std::fs;
+use std::path::Path;
+use std::thread;
+use std::time::Duration;
+
+use projects_mgr::steps::{StepDocKind, compute_steps_dir_signature, parse_steps_workspace};
+use tempfile::tempdir;
+
+#[test]
+fn self_host_parses_projects_mgr_own_steps_accurately() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let ws = parse_steps_workspace(repo_root);
+
+    assert!(ws.has_steps_dir, "projects-mgr 必须命中 .agents/steps");
+    assert_eq!(ws.steps.len(), 7, "应识别出全部 7 个大步骤");
+    assert_eq!(ws.total_segments(), 21, "应识别出全部 21 个分段");
+    assert_eq!(ws.total_subtasks(), 61, "应识别出全部 61 个小步任务");
+    assert!(ws.signature != 0, "目录指纹签名应非零");
+
+    // 校验每大步与每分段均能识别出对应的施工计划文档
+    for step in &ws.steps {
+        assert!(
+            step.plan_doc().is_some(),
+            "步骤 {}（{}）缺少总纲施工计划",
+            step.id,
+            step.title
+        );
+        for seg in &step.segments {
+            assert!(
+                seg.plan_doc().is_some(),
+                "分段 {}（{}）缺少分段施工计划",
+                seg.id,
+                seg.title
+            );
+        }
+    }
+
+    // 校验外置拓展需求 #1~#5 与两大登记处路径
+    assert!(ws.fixes_rel_path.is_some());
+    assert!(ws.extensions_rel_path.is_some());
+    assert_eq!(ws.extensions.len(), 5, "外置拓展需求应包含 #1~#5 共 5 条");
+    let ext_ids: Vec<u32> = ws.extensions.iter().map(|e| e.id).collect();
+    assert_eq!(ext_ids, vec![1, 2, 3, 4, 5]);
+
+    // 校验笔记库严禁混入任何施工计划
+    assert!(
+        ws.notes.iter().all(|n| n.kind != StepDocKind::Plan),
+        "分类笔记库严禁包含任何施工计划文档"
+    );
+}
+
+#[test]
+fn strictly_rejects_legacy_steps_directories() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    fs::create_dir_all(root.join(".agents/docs/开发步骤/1-旧步")).unwrap();
+    fs::write(
+        root.join(".agents/docs/开发步骤/学习目标实现步骤.md"),
+        "# 旧步骤\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("docs/steps")).unwrap();
+    fs::write(root.join("docs/steps/ROADMAP.md"), "# 另一个旧目录\n").unwrap();
+    fs::write(root.join(".agents/steps.json"), "{}").unwrap();
+
+    let ws = parse_steps_workspace(root);
+    assert!(
+        !ws.has_steps_dir,
+        "不含 .agents/steps 目录的项目绝不能回退识别历史路径"
+    );
+    assert!(ws.steps.is_empty());
+}
+
+#[test]
+fn signature_changes_when_steps_markdown_is_edited() {
+    let dir = tempdir().unwrap();
+    let steps_dir = dir.path().join(".agents/steps");
+    fs::create_dir_all(&steps_dir).unwrap();
+    let file = steps_dir.join("ROADMAP.md");
+    fs::write(&file, "# v1\n").unwrap();
+
+    let sig1 = compute_steps_dir_signature(&steps_dir);
+    thread::sleep(Duration::from_millis(25));
+    fs::write(&file, "# v2 updated content\n").unwrap();
+    let sig2 = compute_steps_dir_signature(&steps_dir);
+
+    assert_ne!(sig1, sig2);
+}

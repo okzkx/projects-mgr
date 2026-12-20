@@ -6,5 +6,6 @@ pub mod git;
 pub mod logging;
 pub mod model;
 pub mod monitor;
+pub mod steps;
 pub mod storage;
 pub mod ui;
