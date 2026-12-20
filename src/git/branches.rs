@@ -59,7 +59,7 @@ pub fn list_branches(repo_dir: &Path) -> Result<Vec<BranchInfo>> {
         &[
             "for-each-ref",
             "--sort=-committerdate",
-            "--format=%(HEAD)%x1f%(refname)%x1f%(refname:short)%x1f%(upstream:short)%x1f%(objectname:short)%x1f%(contents:subject)",
+            "--format=%(HEAD)%09%(refname)%09%(refname:short)%09%(upstream:short)%09%(objectname:short)%09%(contents:subject)",
             "refs/heads",
             "refs/remotes",
         ],
@@ -75,7 +75,7 @@ pub fn list_branches(repo_dir: &Path) -> Result<Vec<BranchInfo>> {
         if line.is_empty() {
             continue;
         }
-        let parts: Vec<&str> = line.split('\x1f').collect();
+        let parts: Vec<&str> = line.split('\t').collect();
         if parts.len() < 6 {
             continue;
         }
