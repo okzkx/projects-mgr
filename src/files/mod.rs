@@ -20,8 +20,9 @@ pub use git_badges::{
 };
 pub use highlight::{SyntaxLang, TokenKind, build_line_highlights, tokenize_line};
 pub use preview::{
-    BINARY_SNIFF_BYTES, FilePreviewKind, LoadedFile, MAX_FULL_TEXT_BYTES,
-    TRUNCATED_PREVIEW_BYTES, file_mtime_ms, format_file_size, load_file_for_preview,
+    BINARY_SNIFF_BYTES, BoundedLruCache, FilePreviewKind, LoadedFile, MAX_FULL_TEXT_BYTES,
+    MAX_PREVIEW_CACHE_ENTRIES, TRUNCATED_PREVIEW_BYTES, file_mtime_ms, format_file_size,
+    load_file_for_preview,
 };
 pub use search::{
     ContentMatchLine, ContentSearchError, ContentSearchOptions, ContentSearchResult,
