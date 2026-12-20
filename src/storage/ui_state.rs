@@ -36,6 +36,10 @@ pub struct UiLayoutState {
     pub last_selected_project: Option<String>,
     #[serde(default)]
     pub active_topic: ActiveTopic,
+    #[serde(default)]
+    pub chat_drawer_open: bool,
+    #[serde(default = "default_chat_drawer_width")]
+    pub chat_drawer_width: f32,
 }
 
 fn default_window_width() -> f32 {
@@ -50,6 +54,10 @@ fn default_sidebar_width() -> f32 {
     metrics::DEFAULT_SIDEBAR_WIDTH
 }
 
+fn default_chat_drawer_width() -> f32 {
+    360.0
+}
+
 impl Default for UiLayoutState {
     fn default() -> Self {
         Self {
@@ -62,6 +70,8 @@ impl Default for UiLayoutState {
             sidebar_width: metrics::DEFAULT_SIDEBAR_WIDTH,
             last_selected_project: None,
             active_topic: ActiveTopic::default(),
+            chat_drawer_open: false,
+            chat_drawer_width: default_chat_drawer_width(),
         }
     }
 }
@@ -309,6 +319,8 @@ mod tests {
             sidebar_width: 340.0,
             last_selected_project: Some(r"D:\Workspace\GithubSelf\projects-mgr".to_string()),
             active_topic: ActiveTopic::Git,
+            chat_drawer_open: true,
+            chat_drawer_width: 400.0,
         };
         store.save(&state).unwrap();
 

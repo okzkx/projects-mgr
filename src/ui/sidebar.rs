@@ -347,6 +347,9 @@ pub fn render_project_card(
                         .text_color(rgb(t.text_primary))
                         .child(SharedString::from(proj.name.clone())),
                 )
+                .when_some(app.running_task_for_project(&proj.path), |el, task| {
+                    el.child(badge_pill(task.label.clone(), t.accent_amber))
+                })
                 .when_some(parent_hint, |el, hint| {
                     el.child(
                         div()

@@ -278,6 +278,59 @@ pub fn render_topbar(
         )
         .child(
             div()
+                .id("topbar-toggle-ai-chat")
+                .cursor_pointer()
+                .px(px(9.0))
+                .py(px(4.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(if app.chat_drawer_open {
+                    rgb(t.bg_card_active)
+                } else {
+                    rgb(t.bg_card)
+                })
+                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                .border_1()
+                .border_color(if app.chat_drawer_open {
+                    rgb(t.accent_primary)
+                } else {
+                    rgb(t.border_subtle)
+                })
+                .text_size(px(metrics::FONT_SM))
+                .font_weight(if app.chat_drawer_open {
+                    gpui::FontWeight::SEMIBOLD
+                } else {
+                    gpui::FontWeight::NORMAL
+                })
+                .text_color(if app.chat_drawer_open {
+                    rgb(t.accent_primary)
+                } else {
+                    rgb(t.text_primary)
+                })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.toggle_chat_drawer(cx);
+                }))
+                .child("AI 助手"),
+        )
+        .child(
+            div()
+                .id("topbar-open-settings")
+                .cursor_pointer()
+                .px(px(9.0))
+                .py(px(4.0))
+                .rounded(px(metrics::RADIUS_SM))
+                .bg(rgb(t.bg_card))
+                .hover(|s| s.bg(rgb(t.bg_card_hover)))
+                .border_1()
+                .border_color(rgb(t.border_subtle))
+                .text_size(px(metrics::FONT_SM))
+                .text_color(rgb(t.text_primary))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_settings_modal(crate::ui::settings_modal::SettingsTab::AiProviders, cx);
+                }))
+                .child("设置"),
+        )
+        .child(
+            div()
                 .id("topbar-add-project")
                 .cursor_pointer()
                 .px(px(10.0))
