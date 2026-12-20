@@ -6,10 +6,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::files::to_rel_posix_path;
+use crate::steps::extensions::parse_extensions_file;
+use crate::steps::fixes::parse_fixes_file;
 use crate::steps::frontmatter::{FrontmatterData, split_and_parse_frontmatter};
 use crate::steps::model::{
     SegmentNode, StepDocKind, StepDocRef, StepNode, StepStatus, StepsWorkspaceData, SubTaskRow,
 };
+use crate::steps::notes::collect_categorized_notes;
 
 /// 路线图正本候选文件名（按规范优先级匹配）
 const ROADMAP_CANDIDATES: &[&str] = &[
@@ -63,13 +66,14 @@ pub fn parse_steps_workspace_core(project_root: &Path) -> StepsWorkspaceData {
         data.title = "开发路线图".to_string();
     }
 
-    // 记录登记处路径（后续 4.1.2 接管解析）
+    // 解析两大登记处（待修复清单 + 外置拓展需求）
     let fixes_rel_in_steps = roadmap_fm
         .get_nested("registries", "fixes")
         .unwrap_or("待修复清单/待修复清单.md");
     let fixes_abs = steps_dir.join(fixes_rel_in_steps);
     if fixes_abs.is_file() {
         data.fixes_rel_path = to_rel_posix_path(project_root, &fixes_abs).ok();
+        data.fixes = parse_fixes_file(&fixes_abs);
     }
 
     let ext_rel_in_steps = roadmap_fm
@@ -78,6 +82,9 @@ pub fn parse_steps_workspace_core(project_root: &Path) -> StepsWorkspaceData {
     let ext_abs = steps_dir.join(ext_rel_in_steps);
     if ext_abs.is_file() {
         data.extensions_rel_path = to_rel_posix_path(project_root, &ext_abs).ok();
+        let (exts, promoted) = parse_extensions_file(&ext_abs);
+        data.extensions = exts;
+        data.promoted_extensions = promoted;
     }
 
     // 2. 扫描 `N-*` 大步骤目录（按数字升序）
@@ -100,6 +107,10 @@ pub fn parse_steps_workspace_core(project_root: &Path) -> StepsWorkspaceData {
         data.steps
             .push(parse_step_directory(project_root, step_id, &dir_name, &step_path));
     }
+
+    // 3. 收集分类笔记（步骤内调研/报告/设计文档 + 可选项目根内 `notes_root`，严格排除所有施工计划）
+    let notes_root_decl = roadmap_fm.get("notes_root");
+    data.notes = collect_categorized_notes(project_root, &steps_dir, notes_root_decl, &data.steps);
 
     data
 }
