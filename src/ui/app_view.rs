@@ -119,6 +119,8 @@ pub struct ProjectsMgrApp {
     pub content_search_input: Entity<TextInput>,
     pub git_commit_subject_input: Entity<TextInput>,
     pub git_commit_body_input: Entity<TextInput>,
+    pub git_history_keyword_input: Entity<TextInput>,
+    pub git_history_file_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -239,6 +241,15 @@ impl ProjectsMgrApp {
         let git_commit_body_input = cx.new(|cx| {
             TextInput::new("可选详细正文（支持中文输入）...", theme, cx)
                 .with_height(26.0)
+        });
+        let git_history_keyword_input = cx.new(|cx| {
+            TextInput::new("按提交消息关键词过滤...", theme, cx)
+                .with_height(26.0)
+        });
+        let git_history_file_input = cx.new(|cx| {
+            TextInput::new("按相对文件路径过滤（如 src/lib.rs）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
         });
 
         cx.subscribe(&search_input, |this, _, event: &TextInputEvent, cx| {
@@ -410,6 +421,34 @@ impl ProjectsMgrApp {
         })
         .detach();
 
+        cx.subscribe(&git_history_keyword_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.git_state.history_filter.keyword = text.clone();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.git_state.history_filter.keyword = text.clone();
+                    this.git_apply_history_filter(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
+        cx.subscribe(&git_history_file_input, |this, _, event: &TextInputEvent, cx| {
+            match event {
+                TextInputEvent::Changed(text) => {
+                    this.git_state.history_filter.file_path = text.clone();
+                }
+                TextInputEvent::Submitted(text) => {
+                    this.git_state.history_filter.file_path = text.clone();
+                    this.git_apply_history_filter(cx);
+                }
+                TextInputEvent::Cancelled => {}
+            }
+        })
+        .detach();
+
         let parent_hints = compute_parent_hints(store.projects());
         let (watcher, watch_rx) = match ProjectWatcher::start(DEFAULT_DEBOUNCE_WINDOW) {
             Ok((mut w, rx)) => {
@@ -458,6 +497,8 @@ impl ProjectsMgrApp {
             content_search_input,
             git_commit_subject_input,
             git_commit_body_input,
+            git_history_keyword_input,
+            git_history_file_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             toasts: Vec::new(),
@@ -1551,6 +1592,10 @@ impl ProjectsMgrApp {
             .update(cx, |input, cx| input.clear(cx));
         self.git_commit_body_input
             .update(cx, |input, cx| input.clear(cx));
+        self.git_history_keyword_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.git_history_file_input
+            .update(cx, |input, cx| input.clear(cx));
         if active.is_some() {
             self.refresh_git_workspace(cx);
         }
@@ -1611,6 +1656,9 @@ impl ProjectsMgrApp {
                         this.git_state.last_error = None;
                         this.git_state.reconcile_selected_change();
                         this.load_selected_working_diff(cx);
+                        if this.git_state.sub_tab == GitSubTab::History {
+                            this.load_git_history(false, cx);
+                        }
                     }
                     Err(err) => {
                         this.git_state.last_error = Some(err.to_string());
@@ -1879,7 +1927,53 @@ impl ProjectsMgrApp {
     pub fn git_toggle_diff_ignore_whitespace(&mut self, cx: &mut Context<Self>) {
         self.git_state.diff_ignore_whitespace = !self.git_state.diff_ignore_whitespace;
         self.load_selected_working_diff(cx);
+        if let (Some(h), Some(f)) = (
+            self.git_state.selected_commit_hash.clone(),
+            self.git_state.selected_commit_file.clone(),
+        ) {
+            self.git_select_commit_file(h, f, cx);
+        }
         cx.notify();
+    }
+
+    pub fn git_set_history_branch_scope(
+        &mut self,
+        branch: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.git_state.history_filter.branch = branch;
+        self.git_apply_history_filter(cx);
+    }
+
+    pub fn git_apply_history_filter(&mut self, cx: &mut Context<Self>) {
+        self.git_state.selected_commit_hash = None;
+        self.git_state.selected_commit_detail = None;
+        self.git_state.selected_commit_file = None;
+        self.git_state.commit_file_diff = None;
+        self.load_git_history(false, cx);
+    }
+
+    pub fn git_clear_history_filter(&mut self, cx: &mut Context<Self>) {
+        self.git_state.history_filter.branch = None;
+        self.git_state.history_filter.keyword.clear();
+        self.git_state.history_filter.file_path.clear();
+        self.git_history_keyword_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.git_history_file_input
+            .update(cx, |input, cx| input.clear(cx));
+        self.git_apply_history_filter(cx);
+    }
+
+    pub fn git_copy_commit_hash(&mut self, hash: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
+        let short: String = hash.chars().take(7).collect();
+        self.push_toast(
+            ToastKind::Info,
+            format!("已复制完整提交哈希（{short}）"),
+            None,
+            None,
+            cx,
+        );
     }
 
     pub fn load_selected_working_diff(&mut self, cx: &mut Context<Self>) {
