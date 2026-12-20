@@ -11,6 +11,10 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Window, WindowBounds, actions, div, prelude::*, rgb,
 };
 
+use crate::ai::{
+    AiConfigStore, AiProfile, AiProviderKind, ConnectivityResult, DetectedCli, SecretRef,
+    SecretStore, detect_local_clis, test_profile_connectivity,
+};
 use crate::cli::CliOptions;
 use crate::files::{
     ContentSearchError, ContentSearchOptions, ContentSearchResult, FilePreviewKind,
@@ -59,6 +63,7 @@ use crate::ui::files_pane::{
 use crate::ui::git_pane::{
     GitSubTab, GitWorkspaceState, SelectedGitChange, render_merge_chain_modal,
 };
+use crate::ui::settings_modal::{SettingsTab, render_settings_modal};
 use crate::ui::sidebar::render_sidebar;
 use crate::ui::statusbar::render_statusbar;
 use crate::ui::steps_pane::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
@@ -150,6 +155,10 @@ pub struct ProjectsMgrApp {
     pub git_merge_title_input: Entity<TextInput>,
     pub steps_fixes_search_input: Entity<TextInput>,
     pub palette_input: Entity<TextInput>,
+    pub settings_name_input: Entity<TextInput>,
+    pub settings_endpoint_input: Entity<TextInput>,
+    pub settings_model_input: Entity<TextInput>,
+    pub settings_secret_input: Entity<TextInput>,
 
     // 文件管理专题状态（2.1 目录树 + 2.2 多标签预览）
     pub files_state: FilesWorkspaceState,
@@ -167,6 +176,16 @@ pub struct ProjectsMgrApp {
     pub palette_mode: PaletteMode,
     pub palette_query: String,
     pub palette_selected: usize,
+
+    // 步骤 6 大模型 CLI / API 与设置中心状态
+    pub ai_config: AiConfigStore,
+    pub secret_store: SecretStore,
+    pub detected_clis: Vec<DetectedCli>,
+    pub settings_open: bool,
+    pub settings_tab: SettingsTab,
+    pub settings_new_kind: AiProviderKind,
+    pub settings_secret_use_dpapi: bool,
+    pub profile_probe_results: HashMap<String, String>,
 
     // Toast 与二次确认弹窗
     pub toasts: Vec<ToastItem>,
@@ -202,6 +221,7 @@ impl ProjectsMgrApp {
             overview: initial_overview,
             ..
         } = opts;
+        let state_dir_for_ai = state_dir.clone();
         let mut store = match state_dir {
             Some(dir) => ProjectStore::open_in_dir(dir),
             None => ProjectStore::open_default(),
@@ -316,9 +336,32 @@ impl ProjectsMgrApp {
             TextInput::new("按编号/分类/现象/落点筛选...", theme, cx)
                 .with_height(26.0)
         });
+        let ai_config = AiConfigStore::open_in_dir(state_dir_for_ai.as_deref())
+            .unwrap_or_else(|_| AiConfigStore::open_in_dir(Some(std::env::temp_dir().as_path())).expect("fallback ai config"));
+        let secret_store = SecretStore::open_in_dir(state_dir_for_ai.as_deref())
+            .unwrap_or_else(|_| SecretStore::open_in_dir(Some(std::env::temp_dir().as_path())).expect("fallback secret store"));
         let palette_input = cx.new(|cx| {
             TextInput::new("输入命令、项目名、步骤分段、文件名或提交关键词...", theme, cx)
                 .with_height(30.0)
+        });
+        let settings_name_input = cx.new(|cx| {
+            TextInput::new("配置名称（例如 我的 DeepSeek）...", theme, cx)
+                .with_height(26.0)
+        });
+        let settings_endpoint_input = cx.new(|cx| {
+            TextInput::new("CLI 命令或 Base URL（如 https://api.openai.com/v1）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let settings_model_input = cx.new(|cx| {
+            TextInput::new("模型名（如 gpt-4o-mini / claude-sonnet-4）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
+        });
+        let settings_secret_input = cx.new(|cx| {
+            TextInput::new("环境变量名（如 OPENAI_API_KEY）...", theme, cx)
+                .with_height(26.0)
+                .with_monospace(true)
         });
 
         cx.subscribe(&palette_input, |this, _, event: &TextInputEvent, cx| {
@@ -657,6 +700,10 @@ impl ProjectsMgrApp {
             git_merge_title_input,
             steps_fixes_search_input,
             palette_input,
+            settings_name_input,
+            settings_endpoint_input,
+            settings_model_input,
+            settings_secret_input,
             files_state: FilesWorkspaceState::default(),
             git_state: GitWorkspaceState::default(),
             steps_state: StepsWorkspaceState::default(),
@@ -669,6 +716,14 @@ impl ProjectsMgrApp {
             palette_mode: PaletteMode::Commands,
             palette_query: String::new(),
             palette_selected: 0,
+            ai_config,
+            secret_store,
+            detected_clis: Vec::new(),
+            settings_open: false,
+            settings_tab: SettingsTab::AiProviders,
+            settings_new_kind: AiProviderKind::LocalCli,
+            settings_secret_use_dpapi: false,
+            profile_probe_results: HashMap::new(),
             toasts: Vec::new(),
             next_toast_id: 1,
             confirm_dialog: None,
@@ -711,6 +766,7 @@ impl ProjectsMgrApp {
             app.steps_state.sub_tab = st;
         }
         app.sync_steps_workspace_for_active_project(cx);
+        app.refresh_local_cli_detection(cx);
         if let Some(proj) = app.selected_project.clone() {
             app.nav_history.push(NavigationTarget::ProjectTopic {
                 project_path: proj,
@@ -1883,6 +1939,7 @@ impl ProjectsMgrApp {
             PaletteAction::RefreshAll => self.refresh_all_projects(true, cx),
             PaletteAction::FetchAll => self.fetch_all_projects(cx),
             PaletteAction::OpenAddProject => self.open_add_project_action(cx),
+            PaletteAction::OpenSettings => self.open_settings_modal(SettingsTab::AiProviders, cx),
             PaletteAction::OpenQuickOpen => self.open_quick_open(window, cx),
             PaletteAction::OpenContentSearch => self.open_content_search_panel(window, cx),
         }
@@ -1903,6 +1960,7 @@ impl ProjectsMgrApp {
             PaletteAction::RefreshAll => self.refresh_all_projects(true, cx),
             PaletteAction::FetchAll => self.fetch_all_projects(cx),
             PaletteAction::OpenAddProject => self.open_add_project_action(cx),
+            PaletteAction::OpenSettings => self.open_settings_modal(SettingsTab::AiProviders, cx),
             PaletteAction::OpenQuickOpen => {
                 self.select_topic(ActiveTopic::Files, cx);
                 self.files_state.quick_open_visible = true;
@@ -2035,6 +2093,245 @@ impl ProjectsMgrApp {
                 }
             }
         }
+    }
+
+    // ==================== 步骤 6 大模型与设置中心方法 ====================
+
+    pub fn open_settings_modal(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
+        self.settings_open = true;
+        self.settings_tab = tab;
+        cx.notify();
+    }
+
+    pub fn close_settings_modal(&mut self, cx: &mut Context<Self>) {
+        self.settings_open = false;
+        cx.notify();
+    }
+
+    pub fn set_settings_tab(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
+        self.settings_tab = tab;
+        cx.notify();
+    }
+
+    pub fn settings_set_new_kind(&mut self, kind: AiProviderKind, cx: &mut Context<Self>) {
+        self.settings_new_kind = kind;
+        cx.notify();
+    }
+
+    pub fn settings_set_secret_use_dpapi(&mut self, use_dpapi: bool, cx: &mut Context<Self>) {
+        self.settings_secret_use_dpapi = use_dpapi;
+        cx.notify();
+    }
+
+    pub fn settings_test_profile_connectivity(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(profile) = self
+            .ai_config
+            .config()
+            .profiles
+            .iter()
+            .find(|p| p.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        let resolved_key = self
+            .secret_store
+            .resolve_secret_ref(&profile.secret_ref)
+            .ok()
+            .flatten();
+        let pid = profile.id.clone();
+        self.profile_probe_results
+            .insert(pid.clone(), "探活中...".to_string());
+        cx.notify();
+
+        let slot: Arc<Mutex<Option<ConnectivityResult>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-ai-probe".to_string())
+            .spawn(move || {
+                let res = test_profile_connectivity(&profile, resolved_key.as_deref());
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(res);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let res = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(r) = guard.take()
+                {
+                    break r;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(30))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                let prefix = if res.ok { "✓ " } else { "✗ " };
+                this.profile_probe_results
+                    .insert(pid, format!("{prefix}{}", res.summary));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn refresh_local_cli_detection(&mut self, cx: &mut Context<Self>) {
+        let slot: Arc<Mutex<Option<Vec<DetectedCli>>>> = Arc::new(Mutex::new(None));
+        let worker_slot = Arc::clone(&slot);
+        let _ = std::thread::Builder::new()
+            .name("projects-mgr-cli-detect".to_string())
+            .spawn(move || {
+                let detected = detect_local_clis();
+                if let Ok(mut guard) = worker_slot.lock() {
+                    *guard = Some(detected);
+                }
+            });
+
+        cx.spawn(async move |this, cx| {
+            let detected = loop {
+                if let Ok(mut guard) = slot.lock()
+                    && let Some(d) = guard.take()
+                {
+                    break d;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(30))
+                    .await;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.detected_clis = detected.clone();
+                let _ = this.ai_config.seed_defaults_if_empty(&detected);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn settings_set_default_profile(&mut self, id: &str, cx: &mut Context<Self>) {
+        let kind = self
+            .ai_config
+            .config()
+            .profiles
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.kind);
+        if let Some(k) = kind {
+            if k == AiProviderKind::LocalCli {
+                self.ai_config.config_mut().default_cli_profile_id = Some(id.to_string());
+            } else {
+                self.ai_config.config_mut().default_api_profile_id = Some(id.to_string());
+            }
+            let _ = self.ai_config.save();
+            cx.notify();
+        }
+    }
+
+    pub fn settings_remove_profile(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.ai_config.config_mut().remove_profile(id) {
+            let _ = self.ai_config.save();
+            self.profile_probe_results.remove(id);
+            cx.notify();
+        }
+    }
+
+    pub fn settings_add_profile(&mut self, cx: &mut Context<Self>) {
+        let name = self.settings_name_input.read(cx).text().trim().to_string();
+        let endpoint = self
+            .settings_endpoint_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+        let model = self.settings_model_input.read(cx).text().trim().to_string();
+        let secret = self
+            .settings_secret_input
+            .read(cx)
+            .text()
+            .trim()
+            .to_string();
+
+        if name.is_empty() || endpoint.is_empty() {
+            self.push_toast(
+                ToastKind::Warning,
+                "请先填写配置名称与 CLI 命令或 Base URL",
+                None,
+                None,
+                cx,
+            );
+            return;
+        }
+
+        let id = format!(
+            "custom-{}",
+            chrono::Utc::now().timestamp_millis()
+        );
+        let secret_ref = if !self.settings_new_kind.is_http() || secret.is_empty() {
+            SecretRef::None
+        } else if self.settings_secret_use_dpapi {
+            let key_id = format!("key-{id}");
+            if let Err(err) = self.secret_store.set_secret(&key_id, &secret) {
+                self.push_toast(
+                    ToastKind::Warning,
+                    format!("DPAPI 加密保存 API Key 失败：{err}"),
+                    None,
+                    None,
+                    cx,
+                );
+                return;
+            }
+            SecretRef::DpapiKey(key_id)
+        } else {
+            SecretRef::EnvVar(secret)
+        };
+        let profile = match self.settings_new_kind {
+            AiProviderKind::LocalCli => AiProfile::new_local_cli(
+                id,
+                name,
+                endpoint,
+                vec!["{prompt}".to_string()],
+            ),
+            AiProviderKind::OpenAiCompat => AiProfile::new_openai_compat(
+                id,
+                name,
+                endpoint,
+                if model.is_empty() {
+                    "gpt-4o-mini".to_string()
+                } else {
+                    model
+                },
+                secret_ref,
+            ),
+            AiProviderKind::Anthropic => AiProfile::new_anthropic(
+                id,
+                name,
+                endpoint,
+                if model.is_empty() {
+                    "claude-sonnet-4-20250514".to_string()
+                } else {
+                    model
+                },
+                secret_ref,
+            ),
+        };
+
+        self.ai_config.config_mut().upsert_profile(profile);
+        if let Err(err) = self.ai_config.save() {
+            self.push_toast(
+                ToastKind::Warning,
+                format!("保存模型配置失败：{err}"),
+                None,
+                None,
+                cx,
+            );
+            return;
+        }
+        self.settings_name_input.update(cx, |i, cx| i.clear(cx));
+        self.settings_endpoint_input.update(cx, |i, cx| i.clear(cx));
+        self.settings_model_input.update(cx, |i, cx| i.clear(cx));
+        self.settings_secret_input.update(cx, |i, cx| i.clear(cx));
+        self.push_toast(ToastKind::Success, "已保存模型配置", None, None, cx);
+        cx.notify();
     }
 
     // ==================== 步骤 4 开发步骤专题方法 ====================
@@ -4282,6 +4579,11 @@ impl Render for ProjectsMgrApp {
         } else {
             None
         };
+        let settings_overlay = if self.settings_open {
+            Some(render_settings_modal(self, cx))
+        } else {
+            None
+        };
         let toast_layer = render_toast_stack(
             &self.toasts,
             t,
@@ -4334,6 +4636,7 @@ impl Render for ProjectsMgrApp {
             .when_some(file_entry_dialog, |el, d| el.child(d))
             .when_some(quick_open_overlay, |el, qo| el.child(qo))
             .when_some(command_palette_overlay, |el, cp| el.child(cp))
+            .when_some(settings_overlay, |el, s| el.child(s))
             .when_some(merge_chain_overlay, |el, mc| el.child(mc))
             .when_some(confirm, |el, c| el.child(c))
             .when_some(toast_layer, |el, tl| el.child(tl))

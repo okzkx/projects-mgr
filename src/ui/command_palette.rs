@@ -28,6 +28,7 @@ pub enum PaletteAction {
     RefreshAll,
     FetchAll,
     OpenAddProject,
+    OpenSettings,
     OpenQuickOpen,
     OpenContentSearch,
 }
@@ -169,6 +170,13 @@ pub fn build_command_palette_entries(
         subtitle: "支持单目录添加、父目录两层扫描与导入旧插件清单".to_string(),
         shortcut: None,
         action: PaletteAction::OpenAddProject,
+    });
+    raw.push(PaletteEntry {
+        category: "设置与 AI".to_string(),
+        title: "打开模型、API 与技能设置中心".to_string(),
+        subtitle: "配置本地 CLI、HTTP API Key 及管理 .agents/skills".to_string(),
+        shortcut: None,
+        action: PaletteAction::OpenSettings,
     });
 
     for proj in projects {
