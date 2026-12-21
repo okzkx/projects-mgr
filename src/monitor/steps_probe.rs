@@ -382,8 +382,8 @@ mod tests {
         assert!(summary.has_steps_dir);
         assert_eq!(summary.roadmap_title.as_deref(), Some("学习目标实现步骤"));
         assert!(summary.current_step.is_some_and(|s| s >= 1 && (s as usize) <= summary.total_steps));
-        assert!(summary.total_steps >= 10);
-        assert!(summary.total_segments >= 31);
+        assert!(summary.total_steps >= 11);
+        assert!(summary.total_segments >= 34);
         assert_eq!(summary.open_fixes, 0);
     }
 
