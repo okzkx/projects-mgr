@@ -8,6 +8,14 @@ use projects_mgr::storage::resolve_app_data_dir;
 fn main() {
     let opts = CliOptions::parse_from(std::env::args());
 
+    if opts.mcp_mode {
+        if let Err(err) = projects_mgr::mcp::run_stdio_server(&opts) {
+            eprintln!("projects-mgr --mcp 运行失败: {err:#}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     if opts.show_version || opts.self_check {
         attach_parent_console_if_needed();
     }
