@@ -1,14 +1,16 @@
 //! 应用级统一导航路由与前进/后退历史栈（支持跨项目、三专题精准定位与 `Alt+←`/`Alt+→` 丝滑回跳）。
 
+use serde::{Deserialize, Serialize};
+
 use crate::model::{ActiveTopic, path_compare_key};
-use crate::steps::StepsWorkspaceData;
-use crate::ui::steps_pane::StepsSubTab;
+use crate::steps::{StepsSubTab, StepsWorkspaceData};
 
 /// 最大导航历史容量（超限时淘汰最旧记录）
 pub const MAX_NAV_HISTORY: usize = 100;
 
 /// 应用级统一导航目标枚举
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NavigationTarget {
     /// 全部项目总览指挥台（5.3.1 接管渲染）
     Overview,

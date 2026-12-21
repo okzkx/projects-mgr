@@ -6,6 +6,7 @@ pub mod frontmatter;
 pub mod model;
 pub mod notes;
 pub mod parser;
+pub mod state;
 
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -21,6 +22,7 @@ pub use model::{
 };
 pub use notes::{NoteGroupMode, collect_categorized_notes, group_notes};
 pub use parser::parse_steps_workspace_core;
+pub use state::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 
 /// 完整解析项目根下的 `.agents/steps` 并附加目录指纹签名（供监听防抖变更比对）。
 pub fn parse_steps_workspace(project_root: &Path) -> StepsWorkspaceData {

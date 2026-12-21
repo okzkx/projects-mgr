@@ -80,7 +80,7 @@ pub struct FuzzyFileMatch {
     pub score: i32,
     /// 在 `rel_path` 中命中的字符下标（按 Unicode char 计数，升序）。
     pub matched_char_indices: Vec<usize>,
-    /// 在 `rel_path` 中命中的 UTF-8 字节区间（已合并相邻字符，可直接传给 GPUI `StyledText`）。
+    /// 在 `rel_path` 中命中的 UTF-8 字节区间（已合并相邻字符，便于界面高亮渲染）。
     pub matched_byte_ranges: Vec<Range<usize>>,
 }
 
@@ -424,7 +424,7 @@ fn is_word_boundary(chars: &[char], idx: usize) -> bool {
         || (prev.is_lowercase() && curr.is_uppercase())
 }
 
-/// 将有序字符下标转换为合并后的 UTF-8 字节区间，供 GPUI `StyledText` 高亮使用。
+/// 将有序字符下标转换为合并后的 UTF-8 字节区间，供界面高亮渲染使用。
 pub fn char_indices_to_byte_ranges(text: &str, char_indices: &[usize]) -> Vec<Range<usize>> {
     if char_indices.is_empty() {
         return Vec::new();

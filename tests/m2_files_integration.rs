@@ -195,7 +195,7 @@ fn m2_real_repo_search_subsecond_benchmark() {
 
     let fuzzy = index.fuzzy_search("theme", 20);
     assert!(!fuzzy.is_empty());
-    assert_eq!(fuzzy[0].rel_path, "src/ui/theme.rs");
+    assert_eq!(fuzzy[0].rel_path, "src/model/theme.rs");
 
     let content = search_workspace_content(
         repo_root,
@@ -205,7 +205,7 @@ fn m2_real_repo_search_subsecond_benchmark() {
     )
     .unwrap();
     assert!(content.total_matches >= 5);
-    assert!(content.files.iter().any(|f| f.rel_path == "src/ui/theme.rs"));
+    assert!(content.files.iter().any(|f| f.rel_path == "src/model/theme.rs"));
 
     let elapsed = start.elapsed();
     assert!(

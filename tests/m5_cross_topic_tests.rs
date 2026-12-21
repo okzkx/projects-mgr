@@ -9,11 +9,10 @@ use projects_mgr::model::{ActiveTopic, ProjectEntry};
 use projects_mgr::navigation::{
     NavigationHistory, NavigationTarget, resolve_steps_target_from_rel_path,
 };
-use projects_mgr::steps::parse_steps_workspace;
-use projects_mgr::ui::command_palette::{
+use projects_mgr::palette::{
     PaletteAction, build_command_palette_entries, build_cross_topic_entries,
 };
-use projects_mgr::ui::steps_pane::StepsSubTab;
+use projects_mgr::steps::{StepsSubTab, parse_steps_workspace};
 
 #[test]
 fn m5_six_bidirectional_links_and_navigation_history_end_to_end() {

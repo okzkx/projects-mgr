@@ -1,13 +1,12 @@
-//! 零外部 C 依赖词法语法高亮器：覆盖 24+ 常见编程语言，配色专为米黄色纸底调校。
+//! 零外部 C 依赖词法语法高亮器：覆盖 25 种常见编程语言（纯 Rust 语义切分，零界面框架依赖）。
 
 use std::ops::Range;
 
-use gpui::{HighlightStyle, rgb};
-
-use crate::ui::theme::{ThemePalette, color_alpha};
+use serde::Serialize;
 
 /// 支持语法高亮的语言种类（25 种 + 纯文本）
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SyntaxLang {
     Rust,
     TypeScript,
@@ -108,7 +107,8 @@ impl SyntaxLang {
 }
 
 /// 词法语义 Token 分类
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TokenKind {
     Keyword,
     TypeName,
@@ -117,6 +117,15 @@ pub enum TokenKind {
     Comment,
     Attribute,
     Key,
+}
+
+/// 纯 Rust 语义高亮区间（有序、互不重叠、严格对齐 UTF-8 字符边界）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HighlightSpan {
+    pub start: usize,
+    pub end: usize,
+    pub kind: Option<TokenKind>,
+    pub is_search_hit: bool,
 }
 
 /// 对单行代码进行词法切分，严格保证返回的 UTF-8 字节区间有序且互不重叠
@@ -134,15 +143,14 @@ pub fn tokenize_line(line: &str, lang: SyntaxLang) -> Vec<(Range<usize>, TokenKi
     }
 }
 
-/// 将词法 Token 映射为适配 `ThemePalette` 的 GPUI `HighlightStyle` 区间，并可叠加搜索命中底色
-pub fn build_line_highlights(
+/// 将词法 Token 与页内搜索命中区间合并为有序无重叠的纯 Rust `HighlightSpan` 列表
+pub fn build_semantic_spans(
     line: &str,
     lang: SyntaxLang,
-    theme: ThemePalette,
     search_matches: &[Range<usize>],
-) -> Vec<(Range<usize>, HighlightStyle)> {
+) -> Vec<HighlightSpan> {
     let tokens = tokenize_line(line, lang);
-    let mut out: Vec<(Range<usize>, HighlightStyle)> = Vec::new();
+    let mut out: Vec<HighlightSpan> = Vec::new();
 
     if search_matches.is_empty() {
         for (range, kind) in tokens {
@@ -150,13 +158,18 @@ pub fn build_line_highlights(
                 && line.is_char_boundary(range.start)
                 && line.is_char_boundary(range.end)
             {
-                out.push((range, style_for_token(kind, theme)));
+                out.push(HighlightSpan {
+                    start: range.start,
+                    end: range.end,
+                    kind: Some(kind),
+                    is_search_hit: false,
+                });
             }
         }
         return out;
     }
 
-    // 有页内搜索命中时：收集所有切分边界点，构建有序无重叠的分段并叠加暖黄命中背景
+    // 有页内搜索命中时：收集所有切分边界点，构建有序无重叠的分段并叠加搜索命中标记
     let mut cuts: Vec<usize> = Vec::with_capacity(tokens.len() * 2 + search_matches.len() * 2);
     for (r, _) in &tokens {
         cuts.push(r.start);
@@ -186,37 +199,15 @@ pub fn build_line_highlights(
         if tok_kind.is_none() && !is_hit {
             continue;
         }
-        let mut style = tok_kind
-            .map(|k| style_for_token(k, theme))
-            .unwrap_or_default();
-        if is_hit {
-            style.background_color = Some(color_alpha(theme.accent_amber, 0x48));
-        }
-        out.push((s..e, style));
+        out.push(HighlightSpan {
+            start: s,
+            end: e,
+            kind: tok_kind,
+            is_search_hit: is_hit,
+        });
     }
 
     out
-}
-
-fn style_for_token(kind: TokenKind, t: ThemePalette) -> HighlightStyle {
-    let color = match kind {
-        TokenKind::Keyword => t.accent_primary,
-        TokenKind::TypeName => t.accent_violet,
-        TokenKind::String => t.accent_emerald,
-        TokenKind::Number => t.accent_amber,
-        TokenKind::Comment => t.text_muted,
-        TokenKind::Attribute => t.accent_rose,
-        TokenKind::Key => t.accent_primary,
-    };
-    HighlightStyle {
-        color: Some(rgb(color).into()),
-        font_weight: if matches!(kind, TokenKind::Keyword | TokenKind::Key) {
-            Some(gpui::FontWeight::SEMIBOLD)
-        } else {
-            None
-        },
-        ..Default::default()
-    }
 }
 
 fn tokenize_config_line(line: &str) -> Vec<(Range<usize>, TokenKind)> {
@@ -655,25 +646,20 @@ mod tests {
     #[test]
     fn highlights_utf8_chinese_lines_with_sorted_non_overlapping_boundaries() {
         let line = "pub fn 渲染(name: &str) -> String { let count = 42; \"你好世界\" // 中文注释 }";
-        let theme = ThemePalette::default();
         let hit_start = line.find("你好").unwrap();
         let hit_end = hit_start + "你好".len();
         let hit_range = hit_start..hit_end;
-        let spans = build_line_highlights(
-            line,
-            SyntaxLang::Rust,
-            theme,
-            std::slice::from_ref(&hit_range),
-        );
+        let spans = build_semantic_spans(line, SyntaxLang::Rust, std::slice::from_ref(&hit_range));
         assert!(!spans.is_empty());
+        assert!(spans.iter().any(|s| s.is_search_hit));
 
         let mut prev_end = 0usize;
-        for (range, _) in &spans {
-            assert!(range.start >= prev_end, "高亮区间出现重叠或乱序");
-            assert!(range.start < range.end);
-            assert!(line.is_char_boundary(range.start));
-            assert!(line.is_char_boundary(range.end));
-            prev_end = range.end;
+        for span in &spans {
+            assert!(span.start >= prev_end, "高亮区间出现重叠或乱序");
+            assert!(span.start < span.end);
+            assert!(line.is_char_boundary(span.start));
+            assert!(line.is_char_boundary(span.end));
+            prev_end = span.end;
         }
     }
 }

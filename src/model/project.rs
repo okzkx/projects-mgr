@@ -46,7 +46,7 @@ impl Default for RegistryState {
 }
 
 /// 移除项目后的短期撤销快照，用于在 Toast 点击撤销时原位恢复
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemovedProjectSnapshot {
     pub entry: ProjectEntry,
     pub original_index: usize,
@@ -54,7 +54,7 @@ pub struct RemovedProjectSnapshot {
 }
 
 /// 父目录两层批量扫描发现的候选目录
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScannedProjectCandidate {
     pub path: String,
     pub name: String,

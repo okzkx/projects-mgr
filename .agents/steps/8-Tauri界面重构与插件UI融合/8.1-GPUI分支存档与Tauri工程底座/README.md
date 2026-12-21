@@ -4,14 +4,14 @@ kind: segment
 id: "8.1"
 step: 8
 title: GPUI分支存档与Tauri工程底座
-status: planned
-status_label: 待开工
+status: completed
+status_label: 收官
 summary: 先把完整 GPUI 版本存档到独立分支，剥离纯 Rust 内核依赖并立起与框架解耦的业务服务层，搭建 Tauri v2 + React/Vite 工程底座、前端 Transport/HostBridge 抽象与容器化多项目主壳
 ---
 
 # 8.1 GPUI分支存档与Tauri工程底座
 
-> 状态：**⬜ 待开工**（2026-12-21 已立案）｜ 上级：[步骤 8：Tauri界面重构与插件UI融合](../README.md)
+> 状态：**✅ 收官**（2026-12-21）｜ 上级：[步骤 8：Tauri界面重构与插件UI融合](../README.md)
 
 ## 计划
 
@@ -25,15 +25,18 @@ summary: 先把完整 GPUI 版本存档到独立分支，剥离纯 Rust 内核�
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+已收官（2026-12-21）：
+- 基于 GPUI M7 终版提交 `cd9e3be` 创建本地永久存档分支 `archive/gpui`，完整剥离纯 Rust 内核与测试中的 GPUI/`src/ui/` 耦合，完成 Cargo Workspace 双包架构（根纯 Rust 核心库 `projects-mgr` 零 `tauri::`/零 `gpui` + `src-tauri/` 桌面薄转发壳）与纯 Rust `WorkspaceService`（支持主动事件推送与轻量 `state_signature` 探针双模同步）。
+- 搭建 React 19 + TypeScript + Vite 前端工程与 `Transport` / `HostBridge` 双抽象层，落地完全锁死在 `.pm-root` 作用域的三套主题（默认清爽浅色、深色、米黄羊皮纸）、容器化统一主壳与高密度左侧多项目监控栏（搜索、6 态筛选、4 维排序、置顶、添加/两层扫描/旧插件只读导入及撤销移除）。
+- 全仓 `npm run typecheck`、`npm run build`、`cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace`（101 项）全绿，架构解耦审计 0 违规；Windows 125% DPI 真机启动 Tauri 窗体与全量截图核验清晰无错位，`ui_state.json` 准确落盘恢复。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 8.1.1 | 基于 GPUI 终版创建 `archive/gpui` 存档分支，剥离纯 Rust 内核与测试中残余的 GPUI / `src/ui/` 依赖并同步更新自举测试旧步骤数与拓展数硬编码，确保核心业务零 GPUI 依赖全绿 | 尚未开工 | 待施工 |
-| 8.1.2 | 移除 GPUI 依赖并建立纯 Rust 业务服务层（零 `tauri::` 渗入、含推送与状态指纹双模），搭建 Tauri v2 薄转发后端、React/Vite 前端与 `Transport`/`HostBridge` 双抽象并打通多项目清册与监听 | 尚未开工 | 待施工 |
-| 8.1.3 | 落地容器化无全局样式污染的桌面主壳（接收 `Transport`/`HostBridge`、`100%` 父容器自适应）、左侧多项目监控栏、布局状态记忆与支持外部接管的三套主题框架，完成 Tauri 首次真机启动验收 | 尚未开工 | 待施工 |
+| 8.1.1 | 基于 GPUI 终版创建 `archive/gpui` 存档分支，剥离纯 Rust 内核与测试中残余的 GPUI / `src/ui/` 依赖并同步更新自举测试旧步骤数与拓展数硬编码，确保核心业务零 GPUI 依赖全绿 | 本地 `archive/gpui` 精准指向 `cd9e3be`，主题/快捷键/步骤状态/文件树状态/命令面板引擎全部迁入纯 Rust 模块，106 项测试与 Clippy 零警告全绿 | `743e756` |
+| 8.1.2 | 移除 GPUI 依赖并建立纯 Rust 业务服务层（零 `tauri::` 渗入、含推送与状态指纹双模），搭建 Tauri v2 薄转发后端、React/Vite 前端与 `Transport`/`HostBridge` 双抽象并打通多项目清册与监听 | 重构为 Cargo Workspace 双包架构，落地 `src/service/workspace.rs`、`src-tauri/` 薄转发命令与 `TauriTransport`/`TauriHostBridge`，101 项测试、`--self-check` 与解耦审计全绿 | `3417936` |
+| 8.1.3 | 落地容器化无全局样式污染的桌面主壳（接收 `Transport`/`HostBridge`、`100%` 父容器自适应）、左侧多项目监控栏、布局状态记忆与支持外部接管的三套主题框架，完成 Tauri 首次真机启动验收 | 落地 `.pm-root` 三套主题、顶栏/左侧多项目监控栏/三页签添加弹窗/状态栏与防抖落盘，125% DPI 真机启动截图核验清晰无错位 | `bee9dc6` |
 
 ## 详细材料
 

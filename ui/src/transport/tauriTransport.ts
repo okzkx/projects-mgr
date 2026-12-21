@@ -1,0 +1,117 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import type {
+  AddProjectResultDto,
+  BatchAddResultDto,
+  BootstrapDto,
+  ImportLegacyResultDto,
+  LegacyImportPreview,
+  ProjectSummary,
+  ProjectUpdatedEvent,
+  RemoveProjectResultDto,
+  ScannedProjectCandidate,
+  StateSignatureDto,
+  UiLayoutState,
+  WorkspaceSnapshotDto,
+} from '../types/workspace';
+import type { ProjectsMgrTransport } from './types';
+
+/**
+ * Tauri 桌面版通信适配实现（前端唯一允许调用 `@tauri-apps/api` invoke/listen 的传输文件）。
+ */
+export class TauriTransport implements ProjectsMgrTransport {
+  getBootstrap(): Promise<BootstrapDto> {
+    return invoke<BootstrapDto>('workspace_bootstrap');
+  }
+
+  listProjects(): Promise<WorkspaceSnapshotDto> {
+    return invoke<WorkspaceSnapshotDto>('workspace_list_projects');
+  }
+
+  getStateSignature(): Promise<StateSignatureDto> {
+    return invoke<StateSignatureDto>('workspace_state_signature');
+  }
+
+  probeAllProjects(force: boolean): Promise<WorkspaceSnapshotDto> {
+    return invoke<WorkspaceSnapshotDto>('workspace_probe_all', { force });
+  }
+
+  probeOneProject(path: string, force: boolean): Promise<ProjectSummary> {
+    return invoke<ProjectSummary>('workspace_probe_one', { path, force });
+  }
+
+  addProject(path: string): Promise<AddProjectResultDto> {
+    return invoke<AddProjectResultDto>('workspace_add_project', { path });
+  }
+
+  addProjectsBatch(paths: string[]): Promise<BatchAddResultDto> {
+    return invoke<BatchAddResultDto>('workspace_add_projects_batch', { paths });
+  }
+
+  removeProject(path: string): Promise<RemoveProjectResultDto> {
+    return invoke<RemoveProjectResultDto>('workspace_remove_project', { path });
+  }
+
+  undoRemoveProject(): Promise<WorkspaceSnapshotDto> {
+    return invoke<WorkspaceSnapshotDto>('workspace_undo_remove_project');
+  }
+
+  togglePinProject(path: string): Promise<WorkspaceSnapshotDto> {
+    return invoke<WorkspaceSnapshotDto>('workspace_toggle_pin', { path });
+  }
+
+  selectProject(path: string | null): Promise<WorkspaceSnapshotDto> {
+    return invoke<WorkspaceSnapshotDto>('workspace_select_project', { path });
+  }
+
+  updateProjectNote(path: string, note: string | null): Promise<WorkspaceSnapshotDto> {
+    return invoke<WorkspaceSnapshotDto>('workspace_update_note', { path, note });
+  }
+
+  scanParentDirectory(parentDir: string): Promise<ScannedProjectCandidate[]> {
+    return invoke<ScannedProjectCandidate[]>('workspace_scan_parent_dir', {
+      parentDir,
+    });
+  }
+
+  previewLegacyImport(): Promise<LegacyImportPreview> {
+    return invoke<LegacyImportPreview>('workspace_preview_legacy_import');
+  }
+
+  importLegacyPlugins(): Promise<ImportLegacyResultDto> {
+    return invoke<ImportLegacyResultDto>('workspace_import_legacy_plugins');
+  }
+
+  getUiState(): Promise<UiLayoutState> {
+    return invoke<UiLayoutState>('workspace_get_ui_state');
+  }
+
+  saveUiState(uiState: UiLayoutState): Promise<UiLayoutState> {
+    return invoke<UiLayoutState>('workspace_save_ui_state', { uiState });
+  }
+
+  subscribeProjectUpdates(handler: (event: ProjectUpdatedEvent) => void): () => void {
+    let disposed = false;
+    let unlistenFn: (() => void) | null = null;
+
+    void listen<ProjectUpdatedEvent>('pm://project-updated', (ev) => {
+      if (!disposed && ev.payload) {
+        handler(ev.payload);
+      }
+    }).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenFn = fn;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      if (unlistenFn) {
+        unlistenFn();
+        unlistenFn = null;
+      }
+    };
+  }
+}
