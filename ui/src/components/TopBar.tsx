@@ -197,7 +197,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onSelectTopic('steps')}
           >
             <IconSteps size={13} />
-            <span>开发步骤</span>
+            <span className="pm-topic-tab-label" data-label="开发步骤">
+              开发步骤
+            </span>
           </button>
           <button
             type="button"
@@ -207,7 +209,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onSelectTopic('git')}
           >
             <IconBranch size={13} />
-            <span>Git 管理</span>
+            <span className="pm-topic-tab-label" data-label="Git 管理">
+              Git 管理
+            </span>
           </button>
           <button
             type="button"
@@ -217,7 +221,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onSelectTopic('files')}
           >
             <IconFiles size={13} />
-            <span>文件与预览</span>
+            <span className="pm-topic-tab-label" data-label="文件与预览">
+              文件与预览
+            </span>
           </button>
           <button
             type="button"
@@ -227,7 +233,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onToggleOverview}
           >
             <IconOverview size={13} />
-            <span>总览</span>
+            <span className="pm-topic-tab-label" data-label="总览">
+              总览
+            </span>
           </button>
         </div>
       </nav>
@@ -244,16 +252,21 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        {activeProject && !overviewOpen && (
-          <button
-            type="button"
-            className={`pm-btn pm-btn-subtle ${splitOpen ? 'is-active-pill' : ''}`}
-            onClick={onToggleSplit}
-            title="开启或关闭右侧文件分屏对照"
-          >
-            <span>{splitOpen ? '关闭分屏' : '分屏对照'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className={`pm-btn pm-btn-subtle ${!overviewOpen && splitOpen ? 'is-active-pill' : ''}`}
+          disabled={!activeProject || overviewOpen}
+          onClick={onToggleSplit}
+          title={
+            !activeProject
+              ? '请先选择一个项目后再开启分屏对照'
+              : overviewOpen
+                ? '总览视图下不可开启分屏对照，请先切换到项目专题'
+                : '开启或关闭右侧文件分屏对照'
+          }
+        >
+          <span>{!overviewOpen && splitOpen ? '关闭分屏' : '分屏对照'}</span>
+        </button>
 
         {showZoomControl && onChangeZoom && (
           <div className="pm-zoom-wrap" ref={zoomWrapRef}>
