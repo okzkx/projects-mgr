@@ -131,3 +131,10 @@ export const IconFolderOpen: React.FC<IconProps> = ({ size = 13, className }) =>
     <path d="M2 7h12l-1 5.3a1.2 1.2 0 0 1-1.2 1H4.2a1.2 1.2 0 0 1-1.2-1L2 7z" />
   </svg>
 );
+
+export const IconCloudSync: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M4.5 11.8h7.2a2.6 2.6 0 0 0 .4-5.15A3.8 3.8 0 0 0 4.8 5.6a2.9 2.9 0 0 0-.3 6.2z" />
+    <path d="M8 7.5v3.2M6.7 9.4 8 10.7l1.3-1.3" />
+  </svg>
+);

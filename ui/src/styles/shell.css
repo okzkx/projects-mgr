@@ -1200,8 +1200,25 @@
 }
 
 .pm-root .pm-ps-filter-chip.has-dirty .pm-ps-filter-num {
-  color: var(--git-mod);
+  color: var(--warning);
   font-weight: 700;
+}
+
+.pm-root .pm-ps-filter-chip.has-dirty.is-active {
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
+  color: var(--warning);
+}
+
+.pm-root .pm-ps-filter-chip.has-sync .pm-ps-filter-num {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.pm-root .pm-ps-filter-chip.has-sync.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  color: var(--accent);
 }
 
 .pm-root .pm-ps-filter-num {
@@ -1500,7 +1517,7 @@
 }
 
 .pm-root .pm-pc-progress-track {
-  width: 48px;
+  width: 42px;
   height: 4px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--fg-muted) 20%, transparent);
@@ -1553,45 +1570,145 @@
   color: #ffffff;
 }
 
-.pm-root .pm-pc-branch-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-  font-size: 10px;
+.pm-root .pm-pc-nosteps-hint {
+  font-size: 10.5px;
   color: var(--fg-muted);
-  max-width: 110px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  cursor: pointer;
+  flex-shrink: 0;
 }
 
-.pm-root .pm-pc-branch-name {
+/* Row 3: 直观 Git 专属状态行（分支 + 高对比语义胶囊） */
+.pm-root .pm-pc-row-git {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+  min-width: 0;
+  margin-left: 8px;
+  padding: 2px 5px 2px 4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--fg-primary) 2.5%, transparent);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.pm-root .pm-pc-row-git:hover {
+  background: color-mix(in srgb, var(--fg-primary) 6%, var(--bg-surface));
+  border-color: var(--border);
+}
+
+.pm-root .pm-pc-row-git.is-conflict {
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+.pm-root .pm-pc-row-git.is-dirty {
+  background: color-mix(in srgb, var(--git-mod) 7%, transparent);
+  border-color: color-mix(in srgb, var(--git-mod) 18%, transparent);
+}
+
+.pm-root .pm-pc-row-git.is-sync {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.pm-root .pm-pc-git-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 10.5px;
+  color: var(--fg-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pm-root .pm-pc-git-branch-ico {
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.pm-root .pm-pc-git-branch-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pm-root .pm-pc-branch-hint:hover {
-  color: var(--fg-primary);
-}
-
-.pm-root .pm-pc-dirty-num {
-  color: var(--git-mod);
-  font-weight: 600;
+.pm-root .pm-pc-git-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   flex-shrink: 0;
 }
 
-.pm-root .pm-pc-sync-num {
+.pm-root .pm-pc-git-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 99px;
+  border: 1px solid transparent;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-root .pm-pc-git-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.pm-root .pm-pc-git-badge.is-conflict {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 38%, transparent);
+}
+
+.pm-root .pm-pc-git-badge.is-dirty {
+  background: color-mix(in srgb, var(--git-mod) 17%, transparent);
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--git-mod) 40%, transparent);
+}
+
+.pm-root .pm-pc-git-badge.is-ahead {
+  background: var(--accent-soft);
   color: var(--accent);
-  font-weight: 600;
-  flex-shrink: 0;
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
 }
 
-.pm-root .pm-pc-nosteps-hint {
-  font-size: 10.5px;
+.pm-root .pm-pc-git-badge.is-behind {
+  background: color-mix(in srgb, var(--git-untracked) 14%, transparent);
+  color: var(--git-untracked);
+  border-color: color-mix(in srgb, var(--git-untracked) 36%, transparent);
+}
+
+.pm-root .pm-pc-git-badge.is-unpub {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+}
+
+.pm-root .pm-pc-git-badge.is-synced {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 32%, transparent);
+  font-weight: 600;
+}
+
+.pm-root .pm-pc-git-badge.is-local {
+  background: var(--bg-elevated);
   color: var(--fg-muted);
+  border-color: var(--border);
+  font-weight: 500;
 }
 
 .pm-root .pm-pc-missing-path {
@@ -1711,6 +1828,56 @@
 
 .pm-root .pm-ps-foot-stat.is-fixes {
   color: var(--st-danger);
+}
+
+.pm-root .pm-ps-foot-stat.is-synced {
+  color: var(--success);
+}
+
+.pm-root .pm-ps-foot-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.pm-root .pm-ps-foot-btn:hover {
+  background: var(--bg-hover);
+}
+
+.pm-root .pm-ps-foot-btn.is-dirty {
+  color: var(--warning);
+}
+
+.pm-root .pm-ps-foot-btn.is-dirty.is-active {
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+}
+
+.pm-root .pm-ps-foot-btn.is-sync {
+  color: var(--accent);
+}
+
+.pm-root .pm-ps-foot-btn.is-sync.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.pm-root .pm-ps-foot-btn.is-fixes {
+  color: var(--st-danger);
+}
+
+.pm-root .pm-ps-foot-btn.is-fixes.is-active {
+  background: var(--st-danger-bg);
+  border-color: color-mix(in srgb, var(--st-danger) 40%, transparent);
 }
 
 .pm-root .pm-ps-footer-time {

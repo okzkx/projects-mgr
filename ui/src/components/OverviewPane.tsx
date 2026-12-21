@@ -26,6 +26,16 @@ function dirtyCountOf(s?: ProjectSummary): number {
   return s.git.staged + s.git.unstaged + s.git.untracked + s.git.conflicts;
 }
 
+function isUnpublishedOf(s?: ProjectSummary): boolean {
+  if (!s || !s.exists || !s.git.is_repo) return false;
+  return Boolean(s.git.has_remote && !s.git.upstream && !s.git.detached_head && s.git.branch);
+}
+
+function needsSyncOf(s?: ProjectSummary): boolean {
+  if (!s || !s.exists || !s.git.is_repo) return false;
+  return s.git.ahead > 0 || s.git.behind > 0 || isUnpublishedOf(s);
+}
+
 export const OverviewPane: React.FC<OverviewPaneProps> = ({
   projects,
   summaries,
@@ -51,7 +61,7 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
       const s = summaries[pathCompareKey(p.path)];
       if (!s) continue;
       if (dirtyCountOf(s) > 0) dirtyRepos += 1;
-      if (s.git.is_repo && (s.git.ahead > 0 || s.git.behind > 0)) needSync += 1;
+      if (needsSyncOf(s)) needSync += 1;
       if (s.steps.has_steps_dir) {
         withSteps += 1;
         if (s.steps.completed_segments < s.steps.total_segments) activeSteps += 1;
@@ -74,7 +84,7 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
       .filter((p) => {
         const s = summaries[pathCompareKey(p.path)];
         const dirty = dirtyCountOf(s);
-        const sync = Boolean(s?.git.is_repo && (s.git.ahead > 0 || s.git.behind > 0));
+        const sync = needsSyncOf(s);
         const hasSteps = Boolean(s?.steps.has_steps_dir);
         const inProgress = Boolean(
           hasSteps && s && s.steps.completed_segments < s.steps.total_segments,
@@ -241,13 +251,24 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
                   <div className="pm-ov-badges">
                     {s?.git.is_repo ? (
                       <>
-                        <span className={`pm-pill pm-mono ${dirty > 0 ? 'is-dirty' : ''}`}>
-                          {dirty > 0 ? `${dirty} 处变更` : '工作区干净'}
-                        </span>
-                        {(s.git.ahead > 0 || s.git.behind > 0) && (
-                          <span className="pm-pill pm-mono">
-                            ↑{s.git.ahead} ↓{s.git.behind}
-                          </span>
+                        {s.git.conflicts > 0 && (
+                          <span className="pm-pill is-danger pm-mono">冲突 {s.git.conflicts}</span>
+                        )}
+                        {dirty > 0 ? (
+                          <span className="pm-pill is-dirty pm-mono">未提交 {dirty}</span>
+                        ) : s.git.upstream && s.git.ahead === 0 && s.git.behind === 0 ? (
+                          <span className="pm-pill is-success">✓ 已与远端最新</span>
+                        ) : !isUnpublishedOf(s) && s.git.ahead === 0 && s.git.behind === 0 ? (
+                          <span className="pm-pill">{s.git.has_remote ? '工作区干净' : '纯本地'}</span>
+                        ) : null}
+                        {s.git.ahead > 0 && (
+                          <span className="pm-pill is-accent pm-mono">未推 ↑{s.git.ahead}</span>
+                        )}
+                        {s.git.behind > 0 && (
+                          <span className="pm-pill is-accent pm-mono">待拉 ↓{s.git.behind}</span>
+                        )}
+                        {isUnpublishedOf(s) && (
+                          <span className="pm-pill is-accent">分支未发布 ↑</span>
                         )}
                       </>
                     ) : (
