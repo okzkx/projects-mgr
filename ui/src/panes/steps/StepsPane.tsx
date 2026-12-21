@@ -4,6 +4,9 @@ import type { ProjectsMgrTransport } from '../../transport/types';
 import type { StepsWorkspaceDto } from '../../types/steps';
 import { pathCompareKey } from '../../types/workspace';
 import { DocReader } from './DocReader';
+import { DocsHubView } from './DocsHubView';
+import { ExtensionsView } from './ExtensionsView';
+import { FixesView } from './FixesView';
 import { RoadmapView } from './RoadmapView';
 import { SearchModal, type SearchHit } from './SearchModal';
 import { SinglePathEmptyState } from './SinglePathEmptyState';
@@ -56,6 +59,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   const [completedFoldExpanded, setCompletedFoldExpanded] = useState(false);
   const [openDocPath, setOpenDocPath] = useState<string | null>(null);
   const [docRefreshNonce, setDocRefreshNonce] = useState(0);
+  const [focusExtId, setFocusExtId] = useState<number | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
   const lastProjectKeyRef = useRef<string>('');
@@ -187,6 +191,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
       } else if (hit.kind === 'extension') {
         setActiveSubTab('extensions');
         setOpenDocPath(null);
+        setFocusExtId(hit.extId ?? null);
       } else if (hit.kind === 'note' && hit.docPath) {
         setActiveSubTab('notes');
         setOpenDocPath(hit.docPath);
@@ -356,15 +361,36 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
             </div>
           </>
         ) : (
-          <div className="steps-full-col">
-            <div className="steps-muted-box">
-              {activeSubTab === 'fixes'
-                ? '待修复清单视图将在 8.3.3 接入。'
-                : activeSubTab === 'extensions'
-                  ? '外置拓展视图将在 8.3.3 接入。'
-                  : '三视角项目笔记库将在 8.3.3 接入。'}
+          <>
+            <div className={`steps-full-col ${openDocPath ? 'has-reader' : ''}`}>
+              {activeSubTab === 'fixes' ? (
+                <FixesView workspace={workspace} onOpenDoc={handleOpenDoc} />
+              ) : activeSubTab === 'extensions' ? (
+                <ExtensionsView
+                  workspace={workspace}
+                  focusExtId={focusExtId}
+                  onConsumeFocusExt={() => setFocusExtId(null)}
+                  onJumpToStep={handleSelectStep}
+                  onOpenDoc={handleOpenDoc}
+                />
+              ) : (
+                <DocsHubView workspace={workspace} onOpenDoc={handleOpenDoc} />
+              )}
             </div>
-          </div>
+
+            {openDocPath && (
+              <div className="steps-right-col">
+                <DocReader
+                  repoPath={projectPath}
+                  relPath={openDocPath}
+                  transport={transport}
+                  refreshNonce={docRefreshNonce}
+                  backLabel="关闭阅读器"
+                  onClose={() => setOpenDocPath(null)}
+                />
+              </div>
+            )}
+          </>
         )}
       </div>
 
