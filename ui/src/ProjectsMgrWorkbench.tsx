@@ -428,6 +428,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               transport={transport}
               projectChangeNonce={gitRefreshNonce}
               onGitMutated={() => handleRefreshOne(activeProject.path)}
+              onRefreshAllProjects={handleRefreshAll}
               onToast={pushToast}
             />
           ) : (
