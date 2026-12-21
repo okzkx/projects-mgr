@@ -11,9 +11,10 @@
 - **纯 Rust 业务核心（根 crate `src/`）**：完整承载项目监控、Git、开发步骤解析、文件预览检索、导航栈、AI 引擎与 `.agents/skills` 管理，对外通过 `src/service/` 暴露纯 JSON 契约，**零 `tauri::` / GPUI 耦合**，可同时供独立桌面壳与外部宿主（如 AGY MCP App）100% 复用。
 - **薄桌面壳（`src-tauri/`）**：仅负责原生窗口恢复、系统目录对话框、事件转发（`pm://project-updated` / `pm://ai-stream`）与薄命令映射。
 - **多宿主解耦前端（`ui/src/`）**：
-  - 所有后端调用统一经由 `ProjectsMgrTransport` 接口，仅 `ui/src/transport/tauriTransport.ts` 允许导入 `@tauri-apps/api`。
-  - 宿主能力差异（目录选择器、窗口标题、主题变量接管、AI 模式 `builtin` / `host_session`、快捷键档位 `desktop_full` / `embedded_safe`）统一收口在 `HostBridge`（仅 `ui/src/host/tauriHostBridge.ts` 接触桌面原生接口）。
+  - 所有后端调用统一经由 `ProjectsMgrTransport` 接口：桌面端仅 `ui/src/transport/tauriTransport.ts` 允许导入 `@tauri-apps/api`，AGY 插件端仅 `ui/src/transport/mcpAppTransport.ts` 通过 `app.callServerTool` 转发至纯 Rust 无头 stdio MCP Server。
+  - 宿主能力差异（目录选择器、窗口标题、主题变量接管、AI 模式 `builtin` / `host_session` / `disabled`、快捷键档位 `desktop_full` / `embedded_safe`、侧栏打开源码文件）统一收口在 `HostBridge`（桌面端 `tauriHostBridge.ts`、AGY 插件端 `agyHostBridge.ts`）。
   - 所有组件样式严格挂载在 `.pm-root` 命名空间下，页面级复位独立存于 `ui/src/desktop-host.css`，不污染外部宿主页面。
+- **纯 Rust 无头 MCP Server（`src/mcp/` + `src/bin/projects-mgr-mcp.rs`）**：直接 1:1 复用 `src/service/` 全部 66 项纯 Rust 业务服务方法，经标准 SEP-1865 stdio JSON-RPC 2.0 协议为 Antigravity 提供 `ui://projects-mgr/app.html` 界面资源与 `open_projects_mgr` 侧栏（`aux_pane`）/ 全页（`global`）双入口，严禁暴露任何明文 API Key 或 DPAPI 密钥工具。
 
 ---
 
@@ -64,9 +65,9 @@
 # 安装前端依赖
 npm install
 
-# 前端类型检查与生产打包（输出至 dist/，供 Tauri 内嵌）
+# 前端类型检查与双端构建（dist/index.html 供 Tauri 内嵌 + dist/agy-app.html 供 AGY 单文件加载）
 npm run typecheck
-npm run build
+npm run build:all
 
 # 前端开发服务（仅桌面开发热重载时使用，监听 127.0.0.1:1420）
 npm run dev
@@ -75,9 +76,20 @@ npm run dev
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
+# 构建纯 Rust 无头 AGY MCP Server 二进制（无 Tauri/WebView 依赖）
+cargo build --release --bin projects-mgr-mcp
+
 # 构建 Windows Tauri Release 正式版（先 npm run build，启用 custom-protocol 将 dist/ 内嵌，无黑框独立启动）
 cargo build --release -p projects-mgr-desktop --features custom-protocol
+
+# 一键构建并幂等链接进本机 Antigravity（安全追加 "projects-mgr" 到 ~/.gemini/config/plugins.json）
+pwsh -NoProfile -File scripts/link-agy-plugin.ps1
 ```
+
+### Antigravity（AGY）插件形态与热迭代
+- **标准插件清单**：仓库根目录已内置 `plugin.json`、`mcp_config.json`、`assets/logo.svg`、`skills/projects-mgr/SKILL.md` 与 `hooks.json` / `hooks/track-workspace.mjs`。
+- **原位链接生效**：执行 `scripts/link-agy-plugin.ps1` 后，本仓库直接以本地源码目录挂载进本机 `~/.gemini/config/plugins.json`（不触碰 `~/.gemini/config/config.json`，也不影响其他同级插件），同时支持左侧导航全页视图（`global`）与对话右侧辅助栏（`aux_pane`）。
+- **前端单文件热迭代**：修改前端 UI 后只需执行 `npm run build:agy`（或设置环境变量 `PROJECTS_MGR_APP_HTML` 指向任意构建产物）并重新打开插件面板即可生效，无需重新编译 Rust 二进制。
 
 ### 命令行参数
 ```powershell

@@ -76,7 +76,18 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [loading, setLoading] = useState(true);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshotDto | null>(null);
-  const [uiState, setUiState] = useState<UiLayoutState>(DEFAULT_UI_STATE);
+  const [uiState, setUiState] = useState<UiLayoutState>(() => {
+    const hostMode = hostBridge.getHostThemeMode?.() ?? null;
+    const narrowEmbedded =
+      hostBridge.hostKind === 'agy' &&
+      typeof window !== 'undefined' &&
+      window.innerWidth < 760;
+    return {
+      ...DEFAULT_UI_STATE,
+      theme_id: hostMode ?? DEFAULT_UI_STATE.theme_id,
+      sidebar_collapsed: narrowEmbedded ? true : DEFAULT_UI_STATE.sidebar_collapsed,
+    };
+  });
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);

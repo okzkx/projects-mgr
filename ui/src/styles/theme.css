@@ -6,10 +6,10 @@
   --bg-surface: var(--pm-host-bg-secondary, var(--color-background-secondary, #f7f8fa));
   --bg-rail: var(--pm-host-bg-secondary, var(--color-background-secondary, #f6f7f9));
   --bg-elevated: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #eef0f4));
-  --bg-topbar: #f4f5f8;
-  --bg-statusbar: #eef0f4;
-  --bg-card: #ffffff;
-  --bg-input: #ffffff;
+  --bg-topbar: var(--pm-host-bg-secondary, var(--color-background-secondary, #f4f5f8));
+  --bg-statusbar: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #eef0f4));
+  --bg-card: var(--pm-host-bg-primary, var(--color-background-primary, #ffffff));
+  --bg-input: var(--pm-host-bg-primary, var(--color-background-primary, #ffffff));
   --bg-hover: color-mix(in srgb, var(--fg-primary) 5%, transparent);
   --bg-selected: color-mix(in srgb, var(--accent) 12%, transparent);
 

@@ -568,11 +568,16 @@
 }
 
 .pm-root .pm-topbar-left {
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.pm-root .pm-topbar-center {
+  flex: 0 0 auto;
 }
 
 .pm-root .pm-topbar-right {
-  flex: 1 1 0;
+  flex: 0 0 auto;
   justify-content: flex-end;
 }
 
@@ -1324,6 +1329,12 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.pm-root .pm-sb-right {
+  flex: 0 0 auto;
 }
 
 .pm-root .pm-status-path {
@@ -1517,7 +1528,34 @@
 }
 
 /* 窄屏 Aux Pane（420px–780px）响应式适配：防顶栏溢出与单列卡片收敛 */
-@media (max-width: 960px) {
+@media (max-width: 1360px) {
+  .pm-root .pm-topbar {
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .pm-root .pm-brand {
+    display: none;
+  }
+
+  .pm-root .pm-crumb-sep {
+    display: none;
+  }
+
+  .pm-root .pm-active-crumb {
+    max-width: 240px;
+  }
+
+  .pm-root .pm-topic-tab {
+    padding: 0 8px;
+  }
+
+  .pm-root .pm-btn {
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 1080px) {
   .pm-root .pm-topbar {
     height: auto;
     min-height: 38px;
@@ -1540,7 +1578,7 @@
   }
 
   .pm-root .pm-active-crumb {
-    max-width: 180px;
+    max-width: 200px;
   }
 
   .pm-root .pm-ov-kpis {
@@ -1552,8 +1590,30 @@
   .pm-root .pm-brand,
   .pm-root .pm-crumb-sep,
   .pm-root .pm-theme-switch,
-  .pm-root .pm-status-path {
+  .pm-root .pm-status-path,
+  .pm-root .pm-status-secondary {
     display: none;
+  }
+
+  .pm-root .pm-statusbar {
+    gap: 6px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .pm-root .pm-sb-left,
+  .pm-root .pm-sb-right {
+    gap: 6px;
+  }
+
+  .pm-root .pm-topbar {
+    gap: 5px;
+    padding: 5px 6px;
+  }
+
+  .pm-root .pm-topbar-left,
+  .pm-root .pm-topbar-right {
+    gap: 4px;
   }
 
   .pm-root .pm-topic-tab {
@@ -1562,8 +1622,9 @@
   }
 
   .pm-root .pm-btn {
-    padding: 0 7px;
-    font-size: 11.5px;
+    height: 25px;
+    padding: 0 6px;
+    font-size: 11px;
   }
 
   .pm-root .pm-overview {
