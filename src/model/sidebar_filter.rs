@@ -46,7 +46,7 @@ impl SidebarFilter {
             Self::ActiveSteps => summary.is_some_and(|s| s.exists && s.steps.is_in_progress()),
             Self::DirtyGit => summary.is_some_and(|s| s.exists && s.git.is_repo && s.git.is_dirty()),
             Self::SyncPending => {
-                summary.is_some_and(|s| s.exists && s.git.is_repo && s.git.has_sync_delta())
+                summary.is_some_and(|s| s.exists && s.git.is_repo && s.git.needs_remote_sync())
             }
             Self::HasFixes => {
                 summary.is_some_and(|s| s.exists && s.steps.has_steps_dir && s.steps.open_fixes > 0)
@@ -205,7 +205,7 @@ fn status_rank(summary: Option<&ProjectSummary>) -> u8 {
     if s.git.is_dirty() {
         return 3;
     }
-    if s.git.has_sync_delta() {
+    if s.git.needs_remote_sync() {
         return 4;
     }
     if s.steps.is_in_progress() {
@@ -367,5 +367,80 @@ mod tests {
             SidebarSort::StatusPriority,
         );
         assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn sync_pending_includes_unpublished_branch_with_remote_only() {
+        let projects = vec![
+            make_entry("unpub-remote", r"D:\Work\unpub-remote", false, 300),
+            make_entry("pure-local", r"D:\Work\pure-local", false, 200),
+            make_entry("synced-remote", r"D:\Work\synced-remote", false, 100),
+        ];
+
+        let mut summaries = HashMap::new();
+        summaries.insert(
+            path_compare_key(r"D:\Work\unpub-remote"),
+            ProjectSummary {
+                path: r"D:\Work\unpub-remote".to_string(),
+                exists: true,
+                git: GitSummary {
+                    is_repo: true,
+                    branch: Some("step/12.1".to_string()),
+                    has_remote: true,
+                    ..Default::default()
+                },
+                steps: StepsSummary::default(),
+                collected_at_ms: 0,
+            },
+        );
+        summaries.insert(
+            path_compare_key(r"D:\Work\pure-local"),
+            ProjectSummary {
+                path: r"D:\Work\pure-local".to_string(),
+                exists: true,
+                git: GitSummary {
+                    is_repo: true,
+                    branch: Some("main".to_string()),
+                    has_remote: false,
+                    ..Default::default()
+                },
+                steps: StepsSummary::default(),
+                collected_at_ms: 0,
+            },
+        );
+        summaries.insert(
+            path_compare_key(r"D:\Work\synced-remote"),
+            ProjectSummary {
+                path: r"D:\Work\synced-remote".to_string(),
+                exists: true,
+                git: GitSummary {
+                    is_repo: true,
+                    branch: Some("main".to_string()),
+                    upstream: Some("origin/main".to_string()),
+                    has_remote: true,
+                    ..Default::default()
+                },
+                steps: StepsSummary::default(),
+                collected_at_ms: 0,
+            },
+        );
+
+        let sync_only = filter_and_sort_projects(
+            &projects,
+            &summaries,
+            "",
+            SidebarFilter::SyncPending,
+            SidebarSort::Default,
+        );
+        assert_eq!(sync_only, vec![0]);
+
+        let by_status = filter_and_sort_projects(
+            &projects,
+            &summaries,
+            "",
+            SidebarFilter::All,
+            SidebarSort::StatusPriority,
+        );
+        assert_eq!(by_status[0], 0, "未发布分支应优先排在干净仓库前");
     }
 }

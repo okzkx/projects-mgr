@@ -10,6 +10,7 @@ import {
   IconAlert,
   IconBranch,
   IconCheck,
+  IconCloudSync,
   IconPin,
   IconPinFilled,
   IconPlus,
@@ -26,6 +27,7 @@ interface ProjectSidebarProps {
   parentHints: Record<string, string>;
   selectedProjectPath: string | null;
   refreshing: boolean;
+  fetchingAll?: boolean;
   lastUpdatedAt?: number | null;
   onResizeWidth: (width: number) => void;
   onResizeCommit: (width: number) => void;
@@ -34,6 +36,7 @@ interface ProjectSidebarProps {
   onSelectProjectToFixes?: (path: string) => void;
   onTogglePin: (path: string) => void;
   onRefreshAll: () => void;
+  onFetchAll?: () => void;
   onRefreshOne: (path: string) => void;
   onRemoveProject: (path: string, name: string) => void;
   onOpenAddModal: () => void;
@@ -58,6 +61,70 @@ const SORT_DEFS: { id: SidebarSort; label: string }[] = [
 function totalDirty(s: ProjectSummary | undefined): number {
   if (!s) return 0;
   return s.git.staged + s.git.unstaged + s.git.untracked + s.git.conflicts;
+}
+
+function isUnpublishedBranch(s: ProjectSummary | undefined): boolean {
+  if (!s || !s.exists || !s.git.is_repo) return false;
+  return Boolean(
+    s.git.has_remote && !s.git.upstream && !s.git.detached_head && s.git.branch,
+  );
+}
+
+function needsRemoteSync(s: ProjectSummary | undefined): boolean {
+  if (!s || !s.exists || !s.git.is_repo) return false;
+  return s.git.ahead > 0 || s.git.behind > 0 || isUnpublishedBranch(s);
+}
+
+function isSyncedWithRemote(s: ProjectSummary | undefined): boolean {
+  if (!s || !s.exists || !s.git.is_repo) return false;
+  return Boolean(
+    s.git.upstream && s.git.ahead === 0 && s.git.behind === 0 && totalDirty(s) === 0,
+  );
+}
+
+function displayBranchName(s: ProjectSummary): string {
+  if (s.git.branch) {
+    return s.git.detached_head ? `游离@${s.git.branch}` : s.git.branch;
+  }
+  return s.git.detached_head ? '游离 HEAD' : '未知分支';
+}
+
+function buildGitDetailLines(s: ProjectSummary): string[] {
+  if (!s.git.is_repo) return [];
+  const branchText = displayBranchName(s);
+  const lines: string[] = [
+    `Git 分支：${branchText}${s.git.upstream ? ` → ${s.git.upstream}` : ''}`,
+  ];
+  if (s.git.error) {
+    lines.push(`Git 状态异常：${s.git.error}`);
+    return lines;
+  }
+  const dirty = totalDirty(s);
+  if (dirty > 0) {
+    const parts: string[] = [];
+    if (s.git.conflicts > 0) parts.push(`冲突 ${s.git.conflicts}`);
+    if (s.git.staged > 0) parts.push(`已暂存 ${s.git.staged}`);
+    if (s.git.unstaged > 0) parts.push(`未暂存 ${s.git.unstaged}`);
+    if (s.git.untracked > 0) parts.push(`未跟踪 ${s.git.untracked}`);
+    lines.push(`本地未提交：共 ${dirty} 项（${parts.join(' / ')}）`);
+  } else {
+    lines.push('本地工作区：干净（无未提交变更）');
+  }
+  if (s.git.upstream) {
+    if (s.git.ahead === 0 && s.git.behind === 0) {
+      lines.push(`远端同步：与 ${s.git.upstream} 保持最新`);
+    } else {
+      const syncParts: string[] = [];
+      if (s.git.ahead > 0) syncParts.push(`领先 ${s.git.ahead} 笔待推送`);
+      if (s.git.behind > 0) syncParts.push(`落后 ${s.git.behind} 笔待拉取`);
+      lines.push(`远端同步：${syncParts.join('，')}`);
+    }
+  } else if (isUnpublishedBranch(s)) {
+    lines.push('远端同步：已配置远端，但当前分支尚未推送发布');
+  } else if (!s.git.has_remote) {
+    lines.push('远端同步：纯本地仓库（未配置远端）');
+  }
+  return lines;
 }
 
 function isStepsInProgress(s: ProjectSummary | undefined): boolean {
@@ -94,7 +161,7 @@ function matchesFilter(filter: SidebarFilter, s: ProjectSummary | undefined): bo
     case 'dirty_git':
       return Boolean(s && s.exists && s.git.is_repo && totalDirty(s) > 0);
     case 'sync_pending':
-      return Boolean(s && s.exists && s.git.is_repo && (s.git.ahead > 0 || s.git.behind > 0));
+      return needsRemoteSync(s);
   }
 }
 
@@ -104,11 +171,11 @@ function statusRank(s: ProjectSummary | undefined): number {
   if (s.git.conflicts > 0) return 0;
   if (isStepsInProgress(s)) return 2;
   if (s.steps.open_fixes > 0) return 3;
+  if (totalDirty(s) > 0) return 4;
+  if (needsRemoteSync(s)) return 5;
   if (s.steps.has_steps_dir && s.steps.total_steps > 0 && s.steps.completed_steps < s.steps.total_steps) {
-    return 4;
+    return 6;
   }
-  if (totalDirty(s) > 0) return 5;
-  if (s.steps.has_steps_dir) return 6;
   return 7;
 }
 
@@ -127,6 +194,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   parentHints,
   selectedProjectPath,
   refreshing,
+  fetchingAll = false,
   lastUpdatedAt,
   onResizeWidth,
   onResizeCommit,
@@ -135,6 +203,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   onSelectProjectToFixes,
   onTogglePin,
   onRefreshAll,
+  onFetchAll,
   onRefreshOne,
   onRemoveProject,
   onOpenAddModal,
@@ -165,8 +234,10 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     let fixes = 0;
     let dirty = 0;
     let sync = 0;
+    let repos = 0;
     for (const p of projects) {
       const s = summaries[pathCompareKey(p.path)];
+      if (s && s.exists && s.git.is_repo) repos += 1;
       if (matchesFilter('has_steps', s)) roadmap += 1;
       if (matchesFilter('active_steps', s)) active += 1;
       if (matchesFilter('has_fixes', s)) fixes += 1;
@@ -175,6 +246,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     }
     return {
       total: projects.length,
+      repos,
       roadmap,
       active,
       fixes,
@@ -288,6 +360,17 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
           >
             <IconPlus size={13} />
           </button>
+          {onFetchAll && (
+            <button
+              type="button"
+              className={`pm-icon-btn pm-ps-icon-btn ${fetchingAll ? 'is-active' : ''}`}
+              onClick={onFetchAll}
+              disabled={fetchingAll || fleetStats.repos === 0}
+              title="对全部有远端的监控仓库执行安全 git fetch，刷新最新领先/落后状态（绝不自动 push）"
+            >
+              <IconCloudSync size={13} className={fetchingAll ? 'pm-spin' : undefined} />
+            </button>
+          )}
           <button
             type="button"
             className="pm-icon-btn pm-ps-icon-btn"
@@ -417,7 +500,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               onClick={() => setFilter(filter === 'dirty_git' ? 'all' : 'dirty_git')}
               title="筛选有本地未提交 Git 变更的项目"
             >
-              <span>变更</span>
+              <span>未提交</span>
               <span className="pm-mono pm-ps-filter-num">{fleetStats.dirty}</span>
             </button>
           )}
@@ -427,11 +510,11 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               type="button"
               role="tab"
               aria-selected={filter === 'sync_pending'}
-              className={`pm-ps-filter-chip ${filter === 'sync_pending' ? 'is-active' : ''}`}
+              className={`pm-ps-filter-chip has-sync ${filter === 'sync_pending' ? 'is-active' : ''}`}
               onClick={() => setFilter(filter === 'sync_pending' ? 'all' : 'sync_pending')}
-              title="筛选存在领先/落后提交待同步的项目"
+              title="筛选有待推送、待拉取或尚未发布分支的项目"
             >
-              <span>同步</span>
+              <span>待同步</span>
               <span className="pm-mono pm-ps-filter-num">{fleetStats.sync}</span>
             </button>
           )}
@@ -497,13 +580,21 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                   )
                 : 0;
 
+              const gitDetailLines = sum && sum.exists ? buildGitDetailLines(sum) : [];
+              const nonConflictDirty = sum
+                ? sum.git.staged + sum.git.unstaged + sum.git.untracked
+                : 0;
+              const unpubBranch = isUnpublishedBranch(sum);
+              const syncedRemote = isSyncedWithRemote(sum);
+
               const cardTooltip = [
                 proj.path,
+                ...gitDetailLines,
                 sum
                   ? !sum.exists
                     ? '状态：目录不可访问或已被移动'
                     : !sum.steps.has_steps_dir
-                      ? '状态：未发现开发步骤目录（仅识别 .agents/steps）'
+                      ? '步骤：未发现开发步骤目录（仅识别 .agents/steps）'
                       : [
                           `步骤进度：${sum.steps.completed_steps}/${sum.steps.total_steps} 已完成 · ${sum.steps.in_progress_steps ?? 0} 进行中 · ${plannedSteps} 待开工`,
                           sum.steps.total_segments > 0
@@ -517,7 +608,16 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                           .filter(Boolean)
                           .join('\n')
                   : '正在读取项目状态...',
-              ].join('\n');
+              ]
+                .filter(Boolean)
+                .join('\n');
+
+              const gitRowTooltip = [
+                ...gitDetailLines,
+                '点击直达该项目 Git 管理工作台',
+              ]
+                .filter(Boolean)
+                .join('\n');
 
               return (
                 <div
@@ -599,7 +699,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                     </div>
                   </div>
 
-                  {/* Row 2: Slim Progress Bar + % + Fixes Chip + Clickable Branch */}
+                  {/* Row 2: Slim Progress Bar + % + Fixes Chip + Next Segment Preview */}
                   <div className="pm-pc-row-meta">
                     {!sum ? (
                       <span className="pm-pc-skeleton-line short" />
@@ -636,93 +736,131 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                             修{sum.steps.open_fixes}
                           </button>
                         )}
-                        {sum.git.is_repo && sum.git.branch && (
-                          <span
-                            className="pm-pc-branch-hint pm-mono"
-                            title={`Git 分支：${sum.git.branch}${dirty > 0 ? `（${dirty} 处本地变更）` : ''}${sum.git.ahead > 0 ? ` · 领先 ${sum.git.ahead}` : ''}${sum.git.behind > 0 ? ` · 落后 ${sum.git.behind}` : ''}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (onSelectProjectToGit) {
-                                onSelectProjectToGit(proj.path);
-                              } else {
-                                onSelectProject(proj.path);
-                              }
-                            }}
-                          >
-                            <IconBranch size={9} />
-                            <span className="pm-pc-branch-name">{sum.git.branch}</span>
-                            {dirty > 0 && <span className="pm-pc-dirty-num">·{dirty}</span>}
-                            {sum.git.ahead > 0 && (
-                              <span className="pm-pc-sync-num">↑{sum.git.ahead}</span>
+                        {sum.steps.next_segment ? (
+                          <span className="pm-pc-focus-preview">
+                            <span className="pm-pc-focus-tag pm-mono">{sum.steps.next_segment}</span>
+                            {(sum.steps.next_segment_title || sum.steps.current_step_title) && (
+                              <span className="pm-pc-focus-text">
+                                {sum.steps.next_segment_title || sum.steps.current_step_title}
+                              </span>
                             )}
-                            {sum.git.behind > 0 && (
-                              <span className="pm-pc-sync-num">↓{sum.git.behind}</span>
+                          </span>
+                        ) : sum.steps.current_step != null ? (
+                          <span className="pm-pc-focus-preview">
+                            <span className="pm-pc-focus-tag pm-mono">
+                              {String(sum.steps.current_step).padStart(2, '0')}
+                            </span>
+                            {sum.steps.current_step_title && (
+                              <span className="pm-pc-focus-text">
+                                {sum.steps.current_step_title}
+                              </span>
                             )}
+                          </span>
+                        ) : (
+                          <span className="pm-pc-focus-empty">
+                            {sum.steps.completed_steps > 0 ? '全部步骤已收官' : '暂无步骤条目'}
                           </span>
                         )}
                       </>
                     ) : (
                       <>
-                        <span className="pm-pc-nosteps-hint">未建开发步骤</span>
-                        {sum.git.is_repo && sum.git.branch && (
-                          <span
-                            className="pm-pc-branch-hint pm-mono"
-                            title={`Git 分支：${sum.git.branch}${dirty > 0 ? `（${dirty} 处本地变更）` : ''}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (onSelectProjectToGit) {
-                                onSelectProjectToGit(proj.path);
-                              } else {
-                                onSelectProject(proj.path);
-                              }
-                            }}
-                          >
-                            <IconBranch size={9} />
-                            <span className="pm-pc-branch-name">{sum.git.branch}</span>
-                            {dirty > 0 && <span className="pm-pc-dirty-num">·{dirty}</span>}
-                          </span>
-                        )}
+                        <span className="pm-pc-nosteps-hint">未建步骤</span>
+                        <span className="pm-pc-focus-empty pm-mono" title={proj.path}>
+                          {hint ? `${hint}/${proj.name}` : proj.path}
+                        </span>
                       </>
                     )}
                   </div>
 
-                  {/* Row 3: Next Focus / Current Step / Path Hint */}
-                  <div className="pm-pc-row-bottom">
-                    {!sum ? (
+                  {/* Row 3: Dedicated Git Status Row (or Missing Warning / Loading) */}
+                  {!sum ? (
+                    <div className="pm-pc-row-bottom">
                       <span className="pm-pc-skeleton-line long" />
-                    ) : !sum.exists ? (
+                    </div>
+                  ) : !sum.exists ? (
+                    <div className="pm-pc-row-bottom">
                       <div className="pm-pc-missing-msg">
                         <IconAlert size={11} />
                         <span>目录不存在</span>
                       </div>
-                    ) : sum.steps.has_steps_dir ? (
-                      sum.steps.next_segment ? (
-                        <span className="pm-pc-focus-preview">
-                          <span className="pm-pc-focus-tag pm-mono">{sum.steps.next_segment}</span>
-                          <span className="pm-pc-focus-text">
-                            {sum.steps.next_segment_title || sum.steps.current_step_title || ''}
-                          </span>
-                        </span>
-                      ) : sum.steps.current_step != null ? (
-                        <span className="pm-pc-focus-preview">
-                          <span className="pm-pc-focus-tag pm-mono">
-                            {String(sum.steps.current_step).padStart(2, '0')}
-                          </span>
-                          <span className="pm-pc-focus-text">
-                            {sum.steps.current_step_title || ''}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="pm-pc-focus-empty">
-                          {sum.steps.completed_steps > 0 ? '全部步骤已收官' : '暂无步骤条目'}
-                        </span>
-                      )
-                    ) : (
-                      <span className="pm-pc-focus-empty pm-mono" title={proj.path}>
-                        {hint ? `${hint}/${proj.name}` : proj.path}
+                    </div>
+                  ) : sum.git.is_repo ? (
+                    <div
+                      className={`pm-pc-row-git ${
+                        sum.git.conflicts > 0
+                          ? 'is-conflict'
+                          : dirty > 0
+                            ? 'is-dirty'
+                            : sum.git.ahead > 0 || sum.git.behind > 0 || unpubBranch
+                              ? 'is-sync'
+                              : syncedRemote
+                                ? 'is-synced'
+                                : ''
+                      }`}
+                      title={gitRowTooltip}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onSelectProjectToGit) {
+                          onSelectProjectToGit(proj.path);
+                        } else {
+                          onSelectProject(proj.path);
+                        }
+                      }}
+                    >
+                      <span className="pm-pc-git-branch pm-mono">
+                        <IconBranch size={10} className="pm-pc-git-branch-ico" />
+                        <span className="pm-pc-git-branch-name">{displayBranchName(sum)}</span>
                       </span>
-                    )}
-                  </div>
+
+                      <span className="pm-pc-git-badges">
+                        {sum.git.error ? (
+                          <span className="pm-pc-git-badge is-conflict">Git异常</span>
+                        ) : (
+                          <>
+                            {sum.git.conflicts > 0 && (
+                              <span className="pm-pc-git-badge is-conflict pm-mono">
+                                冲突 {sum.git.conflicts}
+                              </span>
+                            )}
+                            {nonConflictDirty > 0 && (
+                              <span className="pm-pc-git-badge is-dirty pm-mono">
+                                <span className="pm-pc-git-dot" />
+                                未提交 {nonConflictDirty}
+                              </span>
+                            )}
+                            {sum.git.ahead > 0 && (
+                              <span className="pm-pc-git-badge is-ahead pm-mono">
+                                未推 ↑{sum.git.ahead}
+                              </span>
+                            )}
+                            {sum.git.behind > 0 && (
+                              <span className="pm-pc-git-badge is-behind pm-mono">
+                                待拉 ↓{sum.git.behind}
+                              </span>
+                            )}
+                            {unpubBranch && (
+                              <span className="pm-pc-git-badge is-unpub">未发布 ↑</span>
+                            )}
+                            {syncedRemote && (
+                              <span className="pm-pc-git-badge is-synced">
+                                <IconCheck size={9} />
+                                <span>已最新</span>
+                              </span>
+                            )}
+                            {!syncedRemote &&
+                              dirty === 0 &&
+                              sum.git.ahead === 0 &&
+                              sum.git.behind === 0 &&
+                              !unpubBranch && (
+                                <span className="pm-pc-git-badge is-local">
+                                  {sum.git.has_remote ? '游离' : '纯本地'}
+                                </span>
+                              )}
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -737,12 +875,43 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             <span className="pm-ps-footer-muted">尚未加入监控项目</span>
           ) : (
             <>
-              <span className="pm-ps-foot-stat is-roadmap">{fleetStats.roadmap} 路线图</span>
-              {fleetStats.active > 0 && (
-                <span className="pm-ps-foot-stat is-active">{fleetStats.active} 进行中</span>
+              {fleetStats.dirty > 0 && (
+                <button
+                  type="button"
+                  className={`pm-ps-foot-btn is-dirty ${filter === 'dirty_git' ? 'is-active' : ''}`}
+                  onClick={() => setFilter(filter === 'dirty_git' ? 'all' : 'dirty_git')}
+                  title="点击筛选有本地未提交变更的仓库"
+                >
+                  {fleetStats.dirty} 未提交
+                </button>
+              )}
+              {fleetStats.sync > 0 && (
+                <button
+                  type="button"
+                  className={`pm-ps-foot-btn is-sync ${filter === 'sync_pending' ? 'is-active' : ''}`}
+                  onClick={() => setFilter(filter === 'sync_pending' ? 'all' : 'sync_pending')}
+                  title="点击筛选待推送/待拉取或未发布分支的仓库"
+                >
+                  {fleetStats.sync} 待同步
+                </button>
+              )}
+              {fleetStats.repos > 0 && fleetStats.dirty === 0 && fleetStats.sync === 0 && (
+                <span className="pm-ps-foot-stat is-synced" title="所有已关联上游的监控仓库均干净且与远端一致">
+                  ✓ Git 干净
+                </span>
               )}
               {fleetStats.fixes > 0 && (
-                <span className="pm-ps-foot-stat is-fixes">{fleetStats.fixes} 待修</span>
+                <button
+                  type="button"
+                  className={`pm-ps-foot-btn is-fixes ${filter === 'has_fixes' ? 'is-active' : ''}`}
+                  onClick={() => setFilter(filter === 'has_fixes' ? 'all' : 'has_fixes')}
+                  title="点击筛选存在待修复项的项目"
+                >
+                  {fleetStats.fixes} 待修
+                </button>
+              )}
+              {fleetStats.dirty === 0 && fleetStats.sync === 0 && fleetStats.fixes === 0 && (
+                <span className="pm-ps-foot-stat is-roadmap">{fleetStats.roadmap} 路线图</span>
               )}
             </>
           )}

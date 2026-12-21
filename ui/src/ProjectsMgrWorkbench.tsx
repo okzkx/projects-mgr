@@ -1334,6 +1334,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             parentHints={workspace?.parent_hints ?? {}}
             selectedProjectPath={activeProject?.path ?? null}
             refreshing={refreshing}
+            fetchingAll={fetchingAll}
             lastUpdatedAt={lastUpdatedAt}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, sidebar_width: w }))}
             onResizeCommit={(w) => persistUiPatch({ sidebar_width: w }, true)}
@@ -1354,6 +1355,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             }
             onTogglePin={handleTogglePin}
             onRefreshAll={handleRefreshAll}
+            onFetchAll={handleFetchAllRepos}
             onRefreshOne={handleRefreshOne}
             onRemoveProject={handleRemoveProject}
             onOpenAddModal={() => setAddModalOpen(true)}
