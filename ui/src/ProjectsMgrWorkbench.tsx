@@ -127,10 +127,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [splitDragging, setSplitDragging] = useState(false);
   const [splitFileFocus, setSplitFileFocus] = useState<FileFocusRequest | null>(null);
 
-  // 全局命令面板 / 跨专题搜索 + 全量 Fetch 状态
+  // 全局命令面板 / 跨专题搜索 + 全量 Fetch / Pull / Push 状态
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteMode, setPaletteMode] = useState<PaletteMode>('commands');
   const [fetchingAll, setFetchingAll] = useState(false);
+  const [pullingAll, setPullingAll] = useState(false);
+  const [pushingAll, setPushingAll] = useState(false);
 
   // AI 设置、技能中心与流式工作流状态
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -856,6 +858,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           { tone: res.failed > 0 ? 'error' : 'info' },
         );
         handleRefreshAll();
+        setGitRefreshNonce((n) => n + 1);
       })
       .catch((err) => {
         pushToast(`全量 Fetch 失败：${err instanceof Error ? err.message : String(err)}`, {
@@ -864,6 +867,58 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       })
       .finally(() => setFetchingAll(false));
   }, [fetchingAll, handleRefreshAll, pushToast, transport]);
+
+  const handlePullAllRepos = useCallback(() => {
+    if (pullingAll || pushingAll) return;
+    setPullingAll(true);
+    void transport
+      .gitPullAllRepos()
+      .then((res) => {
+        const failedNames = res.items
+          .filter((i) => i.status === 'failed')
+          .map((i) => `${i.repoName}（${i.message}）`)
+          .slice(0, 2)
+          .join('；');
+        const summary = `全量 Git Pull 完成：更新 ${res.synced} 个，跳过/最新 ${res.skipped} 个${
+          res.failed > 0 ? `，失败 ${res.failed} 个${failedNames ? `：${failedNames}` : ''}` : ''
+        }`;
+        pushToast(summary, { tone: res.failed > 0 ? 'error' : 'info' });
+        handleRefreshAll();
+        setGitRefreshNonce((n) => n + 1);
+      })
+      .catch((err) => {
+        pushToast(`全量 Pull 失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      })
+      .finally(() => setPullingAll(false));
+  }, [handleRefreshAll, pullingAll, pushToast, pushingAll, transport]);
+
+  const handlePushAllRepos = useCallback(() => {
+    if (pushingAll || pullingAll) return;
+    setPushingAll(true);
+    void transport
+      .gitPushAllRepos()
+      .then((res) => {
+        const failedNames = res.items
+          .filter((i) => i.status === 'failed')
+          .map((i) => `${i.repoName}（${i.message}）`)
+          .slice(0, 2)
+          .join('；');
+        const summary = `全量 Git Push 完成：推送 ${res.synced} 个，跳过/无需推送 ${res.skipped} 个${
+          res.failed > 0 ? `，失败 ${res.failed} 个${failedNames ? `：${failedNames}` : ''}` : ''
+        }`;
+        pushToast(summary, { tone: res.failed > 0 ? 'error' : 'info' });
+        handleRefreshAll();
+        setGitRefreshNonce((n) => n + 1);
+      })
+      .catch((err) => {
+        pushToast(`全量 Push 失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      })
+      .finally(() => setPushingAll(false));
+  }, [handleRefreshAll, pullingAll, pushToast, pushingAll, transport]);
 
   const launchBuiltinWorkflow = useCallback(
     async (fullReq: AiStartWorkflowReq) => {
@@ -1016,6 +1071,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         case 'fetch_all':
           handleFetchAllRepos();
           break;
+        case 'pull_all':
+          handlePullAllRepos();
+          break;
+        case 'push_all':
+          handlePushAllRepos();
+          break;
         case 'open_add_project':
           setAddModalOpen(true);
           break;
@@ -1067,6 +1128,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       handleChangeTheme,
       handleChangeZoom,
       handleFetchAllRepos,
+      handlePullAllRepos,
+      handlePushAllRepos,
       handleRefreshAll,
       handleStepZoom,
       hostBridge.aiMode,
@@ -1337,6 +1400,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             sort={uiState.sidebar_sort ?? 'default'}
             refreshing={refreshing}
             fetchingAll={fetchingAll}
+            pullingAll={pullingAll}
+            pushingAll={pushingAll}
             lastUpdatedAt={lastUpdatedAt}
             onChangeSort={(nextSort) => persistUiPatch({ sidebar_sort: nextSort }, true)}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, sidebar_width: w }))}
@@ -1359,6 +1424,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onTogglePin={handleTogglePin}
             onRefreshAll={handleRefreshAll}
             onFetchAll={handleFetchAllRepos}
+            onPullAll={handlePullAllRepos}
+            onPushAll={handlePushAllRepos}
             onRefreshOne={handleRefreshOne}
             onRemoveProject={handleRemoveProject}
             onOpenAddModal={() => setAddModalOpen(true)}
@@ -1431,8 +1498,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               parentHints={workspace?.parent_hints ?? {}}
               refreshing={refreshing}
               fetchingAll={fetchingAll}
+              pullingAll={pullingAll}
+              pushingAll={pushingAll}
               onRefreshAll={handleRefreshAll}
               onFetchAll={handleFetchAllRepos}
+              onPullAll={handlePullAllRepos}
+              onPushAll={handlePushAllRepos}
               onOpenAddModal={() => setAddModalOpen(true)}
               onOpenProjectTopic={(projectPath, topic) =>
                 applyNavigationTarget({

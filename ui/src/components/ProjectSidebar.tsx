@@ -14,6 +14,8 @@ import {
   IconPin,
   IconPinFilled,
   IconPlus,
+  IconPull,
+  IconPush,
   IconRefresh,
   IconSearch,
   IconSort,
@@ -29,6 +31,8 @@ interface ProjectSidebarProps {
   sort?: SidebarSort;
   refreshing: boolean;
   fetchingAll?: boolean;
+  pullingAll?: boolean;
+  pushingAll?: boolean;
   lastUpdatedAt?: number | null;
   onChangeSort?: (sort: SidebarSort) => void;
   onResizeWidth: (width: number) => void;
@@ -39,6 +43,8 @@ interface ProjectSidebarProps {
   onTogglePin: (path: string) => void;
   onRefreshAll: () => void;
   onFetchAll?: () => void;
+  onPullAll?: () => void;
+  onPushAll?: () => void;
   onRefreshOne: (path: string) => void;
   onRemoveProject: (path: string, name: string) => void;
   onOpenAddModal: () => void;
@@ -214,6 +220,8 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   sort: controlledSort,
   refreshing,
   fetchingAll = false,
+  pullingAll = false,
+  pushingAll = false,
   lastUpdatedAt,
   onChangeSort,
   onResizeWidth,
@@ -224,6 +232,8 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   onTogglePin,
   onRefreshAll,
   onFetchAll,
+  onPullAll,
+  onPushAll,
   onRefreshOne,
   onRemoveProject,
   onOpenAddModal,
@@ -261,9 +271,15 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     let dirty = 0;
     let sync = 0;
     let repos = 0;
+    let behindRepos = 0;
+    let aheadRepos = 0;
     for (const p of projects) {
       const s = summaries[pathCompareKey(p.path)];
-      if (s && s.exists && s.git.is_repo) repos += 1;
+      if (s && s.exists && s.git.is_repo) {
+        repos += 1;
+        if (s.git.behind > 0) behindRepos += 1;
+        if (s.git.ahead > 0 || isUnpublishedBranch(s)) aheadRepos += 1;
+      }
       if (matchesFilter('has_steps', s)) roadmap += 1;
       if (matchesFilter('active_steps', s)) active += 1;
       if (matchesFilter('has_fixes', s)) fixes += 1;
@@ -278,6 +294,8 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
       fixes,
       dirty,
       sync,
+      behindRepos,
+      aheadRepos,
     };
   }, [projects, summaries]);
 
@@ -402,9 +420,43 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               className={`pm-icon-btn pm-ps-icon-btn ${fetchingAll ? 'is-active' : ''}`}
               onClick={onFetchAll}
               disabled={fetchingAll || fleetStats.repos === 0}
-              title="对全部有远端的监控仓库执行安全 git fetch，刷新最新领先/落后状态（绝不自动 push）"
+              title="对全部有远端的监控仓库执行安全 git fetch，刷新最新领先/落后状态"
             >
               <IconCloudSync size={13} className={fetchingAll ? 'pm-spin' : undefined} />
+            </button>
+          )}
+          {onPullAll && (
+            <button
+              type="button"
+              className={`pm-icon-btn pm-ps-icon-btn ${pullingAll || fleetStats.behindRepos > 0 ? 'is-active' : ''}`}
+              onClick={onPullAll}
+              disabled={pullingAll || pushingAll || fleetStats.repos === 0}
+              title={
+                pullingAll
+                  ? '正在并发拉取全部监控仓库...'
+                  : fleetStats.behindRepos > 0
+                    ? `一键全量 Git Pull（当前 ${fleetStats.behindRepos} 个项目落后远端待拉取）`
+                    : '一键全量 Git Pull（并发拉取全部有远端监控仓库当前分支更新）'
+              }
+            >
+              <IconPull size={13} />
+            </button>
+          )}
+          {onPushAll && (
+            <button
+              type="button"
+              className={`pm-icon-btn pm-ps-icon-btn ${pushingAll || fleetStats.aheadRepos > 0 ? 'is-active' : ''}`}
+              onClick={onPushAll}
+              disabled={pushingAll || pullingAll || fleetStats.repos === 0}
+              title={
+                pushingAll
+                  ? '正在并发推送全部有待推提交的仓库...'
+                  : fleetStats.aheadRepos > 0
+                    ? `一键全量 Git Push（当前 ${fleetStats.aheadRepos} 个项目有待推送提交或未发布分支，绝不 --force）`
+                    : '一键全量 Git Push（并发安全推送全部有待推提交的监控仓库，绝不 --force）'
+              }
+            >
+              <IconPush size={13} />
             </button>
           )}
           <button

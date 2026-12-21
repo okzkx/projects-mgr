@@ -123,7 +123,9 @@ export const GitPane: React.FC<GitPaneProps> = ({
   const [fetching, setFetching] = useState(false);
   const [fetchingAll, setFetchingAll] = useState(false);
   const [pulling, setPulling] = useState(false);
+  const [pullingAll, setPullingAll] = useState(false);
   const [pushing, setPushing] = useState(false);
+  const [pushingAll, setPushingAll] = useState(false);
   const [mergeChainDialog, setMergeChainDialog] = useState<{
     open: boolean;
     cutoff: MergeChainCutoff | null;
@@ -813,6 +815,56 @@ export const GitPane: React.FC<GitPaneProps> = ({
     }
   }, [loadBundle, onGitMutated, onToast, projectPath, pulling, transport]);
 
+  const handlePullAll = useCallback(async () => {
+    if (pullingAll || pushingAll) return;
+    setPullingAll(true);
+    try {
+      const res = await transport.gitPullAllRepos();
+      const failedNames = res.items
+        .filter((i) => i.status === 'failed')
+        .map((i) => `${i.repoName}（${i.message}）`)
+        .slice(0, 2)
+        .join('；');
+      const summary = `全仓 Pull 完成：更新 ${res.synced} 个，跳过/最新 ${res.skipped} 个${
+        res.failed > 0 ? `，失败 ${res.failed} 个${failedNames ? `：${failedNames}` : ''}` : ''
+      }`;
+      onToast(summary, { tone: res.failed > 0 ? 'error' : 'info' });
+      await loadBundle(projectPath, { silent: true });
+      onRefreshAllProjects();
+    } catch (err) {
+      onToast(`全仓 Pull 失败：${err instanceof Error ? err.message : String(err)}`, {
+        tone: 'error',
+      });
+    } finally {
+      setPullingAll(false);
+    }
+  }, [loadBundle, onRefreshAllProjects, onToast, projectPath, pullingAll, pushingAll, transport]);
+
+  const handlePushAll = useCallback(async () => {
+    if (pushingAll || pullingAll) return;
+    setPushingAll(true);
+    try {
+      const res = await transport.gitPushAllRepos();
+      const failedNames = res.items
+        .filter((i) => i.status === 'failed')
+        .map((i) => `${i.repoName}（${i.message}）`)
+        .slice(0, 2)
+        .join('；');
+      const summary = `全仓 Push 完成：推送 ${res.synced} 个，跳过/无需推送 ${res.skipped} 个${
+        res.failed > 0 ? `，失败 ${res.failed} 个${failedNames ? `：${failedNames}` : ''}` : ''
+      }`;
+      onToast(summary, { tone: res.failed > 0 ? 'error' : 'info' });
+      await loadBundle(projectPath, { silent: true });
+      onRefreshAllProjects();
+    } catch (err) {
+      onToast(`全仓 Push 失败：${err instanceof Error ? err.message : String(err)}`, {
+        tone: 'error',
+      });
+    } finally {
+      setPushingAll(false);
+    }
+  }, [loadBundle, onRefreshAllProjects, onToast, projectPath, pullingAll, pushingAll, transport]);
+
   const handlePushCurrent = useCallback(async () => {
     if (pushing) return;
     setPushing(true);
@@ -1030,19 +1082,8 @@ export const GitPane: React.FC<GitPaneProps> = ({
 
               <button
                 type="button"
-                className="tool-btn"
-                disabled={fetchingAll || loading}
-                onClick={() => void handleFetchAll()}
-                title="并发 Fetch 左侧所有监控项目（无远端仓库安静跳过）"
-              >
-                <IconFetch size={12} />
-                <span className="btn-label">{fetchingAll ? '全仓同步中...' : '全仓 Fetch'}</span>
-              </button>
-
-              <button
-                type="button"
                 className={`tool-btn wb-pull-btn ${overview.behind > 0 ? 'has-pending' : ''}`}
-                disabled={!canPull || pulling || pushing || fetching || actionBusy}
+                disabled={!canPull || pulling || pushing || fetching || pullingAll || pushingAll || actionBusy}
                 onClick={() => void handlePullCurrent()}
                 title={
                   canPull
@@ -1062,7 +1103,7 @@ export const GitPane: React.FC<GitPaneProps> = ({
               <button
                 type="button"
                 className={`tool-btn wb-push-btn ${overview.ahead > 0 ? 'has-pending' : ''}`}
-                disabled={!canPush || pushing || pulling || fetching || actionBusy}
+                disabled={!canPush || pushing || pulling || fetching || pullingAll || pushingAll || actionBusy}
                 onClick={() => void handlePushCurrent()}
                 title={
                   canPush
@@ -1078,6 +1119,43 @@ export const GitPane: React.FC<GitPaneProps> = ({
                   <span className="push-count-pill mono">↑{overview.ahead}</span>
                 )}
               </button>
+
+              <span className="git-wb-sep" aria-hidden="true" />
+
+              <button
+                type="button"
+                className="tool-btn"
+                disabled={fetchingAll || loading}
+                onClick={() => void handleFetchAll()}
+                title="并发 Fetch 左侧所有监控项目（无远端仓库安静跳过）"
+              >
+                <IconFetch size={12} />
+                <span className="btn-label">{fetchingAll ? '全仓同步中...' : '全仓 Fetch'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="tool-btn"
+                disabled={pullingAll || pushingAll || loading || actionBusy}
+                onClick={() => void handlePullAll()}
+                title="并发 Pull 左侧所有有远端的监控项目（已是最新或无远端自动跳过）"
+              >
+                <IconPull size={12} />
+                <span className="btn-label">{pullingAll ? '全仓拉取中...' : '全仓 Pull'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="tool-btn"
+                disabled={pushingAll || pullingAll || loading || actionBusy}
+                onClick={() => void handlePushAll()}
+                title="并发安全 Push 左侧所有有待推提交或未发布分支的监控项目（绝不 --force）"
+              >
+                <IconPush size={12} />
+                <span className="btn-label">{pushingAll ? '全仓推送中...' : '全仓 Push'}</span>
+              </button>
+
+              <span className="git-wb-sep" aria-hidden="true" />
 
               <button
                 type="button"

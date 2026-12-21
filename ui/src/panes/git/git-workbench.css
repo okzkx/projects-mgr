@@ -92,6 +92,14 @@
   flex-wrap: wrap;
 }
 
+.pm-root .pane-git .git-wb-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+  margin: 0 1px;
+  flex-shrink: 0;
+}
+
 .pm-root .pane-git .bar-pill {
   display: inline-flex;
   align-items: center;

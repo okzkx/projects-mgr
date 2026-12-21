@@ -5,7 +5,17 @@ import {
   type ProjectEntry,
   type ProjectSummary,
 } from '../types/workspace';
-import { IconBranch, IconFiles, IconPin, IconPlus, IconRefresh, IconSteps } from './Icons';
+import {
+  IconBranch,
+  IconCloudSync,
+  IconFiles,
+  IconPin,
+  IconPlus,
+  IconPull,
+  IconPush,
+  IconRefresh,
+  IconSteps,
+} from './Icons';
 
 interface OverviewPaneProps {
   projects: ProjectEntry[];
@@ -13,8 +23,12 @@ interface OverviewPaneProps {
   parentHints: Record<string, string>;
   refreshing: boolean;
   fetchingAll: boolean;
+  pullingAll?: boolean;
+  pushingAll?: boolean;
   onRefreshAll: () => void;
   onFetchAll: () => void;
+  onPullAll?: () => void;
+  onPushAll?: () => void;
   onOpenAddModal: () => void;
   onOpenProjectTopic: (projectPath: string, topic: ActiveTopic) => void;
 }
@@ -43,8 +57,12 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
   parentHints,
   refreshing,
   fetchingAll,
+  pullingAll = false,
+  pushingAll = false,
   onRefreshAll,
   onFetchAll,
+  onPullAll,
+  onPushAll,
   onOpenAddModal,
   onOpenProjectTopic,
 }) => {
@@ -55,6 +73,8 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
   const metrics = useMemo(() => {
     let dirtyRepos = 0;
     let needSync = 0;
+    let behindRepos = 0;
+    let aheadRepos = 0;
     let activeSteps = 0;
     let openFixesTotal = 0;
     let withSteps = 0;
@@ -64,6 +84,10 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
       if (!s) continue;
       if (dirtyCountOf(s) > 0) dirtyRepos += 1;
       if (needsSyncOf(s)) needSync += 1;
+      if (s.exists && s.git.is_repo) {
+        if (s.git.behind > 0) behindRepos += 1;
+        if (s.git.ahead > 0 || isUnpublishedOf(s)) aheadRepos += 1;
+      }
       if (s.steps.has_steps_dir) {
         withSteps += 1;
         if (s.steps.completed_segments < s.steps.total_segments) activeSteps += 1;
@@ -74,6 +98,8 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
       total: projects.length,
       dirtyRepos,
       needSync,
+      behindRepos,
+      aheadRepos,
       activeSteps,
       openFixesTotal,
       withSteps,
@@ -143,9 +169,45 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
                 onClick={onFetchAll}
                 title="对所有含远端的监控仓库执行安全 git fetch"
               >
-                <IconBranch size={12} />
-                <span>{fetchingAll ? '全量 Fetch 中...' : '全量 Git Fetch'}</span>
+                <IconCloudSync size={12} />
+                <span>{fetchingAll ? '全量 Fetch 中...' : '全量 Fetch'}</span>
               </button>
+              {onPullAll && (
+                <button
+                  type="button"
+                  className="pm-btn"
+                  disabled={pullingAll || pushingAll}
+                  onClick={onPullAll}
+                  title="并发拉取全部监控仓库当前分支的远端更新（无远端或已是最新自动跳过）"
+                >
+                  <IconPull size={12} />
+                  <span>
+                    {pullingAll
+                      ? '全量 Pull 中...'
+                      : metrics.behindRepos > 0
+                        ? `全量 Pull (↓${metrics.behindRepos})`
+                        : '全量 Pull'}
+                  </span>
+                </button>
+              )}
+              {onPushAll && (
+                <button
+                  type="button"
+                  className="pm-btn"
+                  disabled={pushingAll || pullingAll}
+                  onClick={onPushAll}
+                  title="并发安全推送全部有待推提交或未发布分支的监控仓库（绝不 --force）"
+                >
+                  <IconPush size={12} />
+                  <span>
+                    {pushingAll
+                      ? '全量 Push 中...'
+                      : metrics.aheadRepos > 0
+                        ? `全量 Push (↑${metrics.aheadRepos})`
+                        : '全量 Push'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 className="pm-btn"
