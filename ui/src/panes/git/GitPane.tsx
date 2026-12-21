@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './git-workbench.css';
 import type { ProjectsMgrTransport } from '../../transport/types';
-import type { AiStartWorkflowReq } from '../../types/ai';
+import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
   GitCommitDetailDto,
   GitCommitFileDto,
@@ -45,6 +45,7 @@ export interface GitPaneProps {
   onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
   aiCommitDraft?: { text: string; nonce: number } | null;
   onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
 
@@ -74,6 +75,7 @@ export const GitPane: React.FC<GitPaneProps> = ({
   onJumpToFile,
   aiCommitDraft,
   onRunAiWorkflow,
+  onAttachAiContext,
   onToast,
 }) => {
   const [subTab, setSubTab] = useState<'changes' | 'history'>('history');
@@ -955,6 +957,7 @@ export const GitPane: React.FC<GitPaneProps> = ({
             onJumpToFile={onJumpToFile}
             aiCommitDraft={aiCommitDraft}
             onRunAiWorkflow={onRunAiWorkflow}
+            onAttachAiContext={onAttachAiContext}
           />
         ) : (
           <HistoryView
@@ -990,6 +993,7 @@ export const GitPane: React.FC<GitPaneProps> = ({
             }
             onJumpToStep={onJumpToStep}
             onJumpToFile={onJumpToFile}
+            onAttachAiContext={onAttachAiContext}
           />
         )}
       </div>

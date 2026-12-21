@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './steps-workbench.css';
 import type { ProjectsMgrTransport } from '../../transport/types';
-import type { AiStartWorkflowReq } from '../../types/ai';
+import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type { StepsWorkspaceDto } from '../../types/steps';
 import { pathCompareKey } from '../../types/workspace';
 import { DocReader } from './DocReader';
@@ -39,6 +39,7 @@ export interface StepsPaneProps {
   onJumpToGitBranch?: (branchName: string) => void;
   onJumpToFile?: (relPath: string, line?: number | null, openInSplit?: boolean) => void;
   onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
 
@@ -64,6 +65,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   onJumpToGitBranch,
   onJumpToFile,
   onRunAiWorkflow,
+  onAttachAiContext,
   onToast,
 }) => {
   const [workspace, setWorkspace] = useState<StepsWorkspaceDto | null>(null);
@@ -437,6 +439,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                       ? (kind, targetId, title) => onRunAiWorkflow({ kind, targetId, title })
                       : undefined
                   }
+                  onAttachAiContext={onAttachAiContext}
                 />
               ) : (
                 <div className="steps-muted-box">请在左侧选择一个开发步骤查看详情。</div>
@@ -451,6 +454,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                   workspace={workspace}
                   onOpenDoc={handleOpenDoc}
                   onJumpToCodeLocation={handleJumpToCodeLocation}
+                  onAttachAiContext={onAttachAiContext}
                 />
               ) : activeSubTab === 'extensions' ? (
                 <ExtensionsView

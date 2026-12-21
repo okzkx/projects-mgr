@@ -3,6 +3,7 @@ import './styles/theme.css';
 import './styles/shell.css';
 import './styles/ai.css';
 import { AddProjectModal } from './components/AddProjectModal';
+import { AiChatDrawer } from './components/AiChatDrawer';
 import {
   AiWorkflowDrawer,
   type ActiveWorkflowRunState,
@@ -23,7 +24,7 @@ import { GitPane, type GitFocusRequest } from './panes/git/GitPane';
 import { StepsPane, type StepsFocusRequest } from './panes/steps/StepsPane';
 import type { HostBridge } from './host/types';
 import type { ProjectsMgrTransport } from './transport/types';
-import type { AiStartWorkflowReq, AiWorkflowKind } from './types/ai';
+import type { AiStartWorkflowReq, AiWorkflowKind, ChatContextChipInput } from './types/ai';
 import type { NavigationTarget } from './types/files';
 import type { NavStateDto, PaletteActionDto } from './types/navigation';
 import type { SkillPreflightDto } from './types/skills';
@@ -116,6 +117,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     missing: SkillPreflightDto[];
   } | null>(null);
   const [aiCommitDraft, setAiCommitDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const [pendingChatChips, setPendingChatChips] = useState<ChatContextChipInput[]>([]);
 
   const toastIdRef = useRef(1);
   const focusSeqRef = useRef(1);
@@ -342,6 +344,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       }
       setSplitOpen(false);
       setSplitFileFocus(null);
+      setPendingChatChips([]);
       persistUiPatch({ last_selected_project: projectPath }, true);
       void transport
         .selectProject(projectPath)
@@ -489,6 +492,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         } else if (!e.shiftKey && k === 'b') {
           e.preventDefault();
           persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+        } else if (!e.shiftKey && k === 'j' && hostBridge.aiMode === 'builtin') {
+          e.preventDefault();
+          persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true);
         } else if (!e.shiftKey && k === '0') {
           e.preventDefault();
           applyNavigationTarget({ kind: 'overview' });
@@ -806,6 +812,42 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [activeProject, hostBridge, launchBuiltinWorkflow, pushToast, transport],
   );
 
+  const handleAttachAiContext = useCallback(
+    (chip: ChatContextChipInput) => {
+      if (hostBridge.aiMode === 'host_session' && hostBridge.dispatchHostPrompt) {
+        void hostBridge
+          .dispatchHostPrompt({
+            title: `附带上下文：${chip.label}`,
+            prompt: `以下是来自「${activeProject?.name ?? '当前项目'}」的上下文（${chip.label} ${chip.detail}）：\n\n${chip.content.slice(0, 12_000)}`,
+            projectPath: activeProject?.path,
+          })
+          .then(() => pushToast(`已将「${chip.label}」派发到当前宿主对话`))
+          .catch((err) =>
+            pushToast(`派发宿主上下文失败：${err instanceof Error ? err.message : String(err)}`, {
+              tone: 'error',
+            }),
+          );
+        return;
+      }
+      if (hostBridge.aiMode !== 'builtin') {
+        pushToast('当前宿主模式不支持内置 AI 对话', { tone: 'error' });
+        return;
+      }
+      setPendingChatChips((prev) => {
+        const exists = prev.some((c) => c.id === chip.id);
+        if (exists) {
+          return prev.map((c) => (c.id === chip.id ? chip : c));
+        }
+        return [...prev, chip];
+      });
+      if (!uiStateRef.current.chat_drawer_open) {
+        persistUiPatch({ chat_drawer_open: true }, true);
+      }
+      pushToast(`已带入 AI 上下文：${chip.label}`);
+    },
+    [activeProject, hostBridge, persistUiPatch, pushToast],
+  );
+
   const handleExecutePaletteAction = useCallback(
     (action: PaletteActionDto) => {
       switch (action.kind) {
@@ -850,8 +892,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           setSettingsOpen(true);
           break;
         case 'toggle_chat_drawer':
+          if (hostBridge.aiMode === 'builtin') {
+            persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true);
+          } else {
+            pushToast('当前宿主环境使用外部宿主对话流，未挂载右侧抽屉。');
+          }
+          break;
         case 'open_shortcuts':
-          pushToast('右侧上下文 AI 对话抽屉与快捷键速查表将在后续小步接入。');
+          pushToast('快捷键速查表将在 8.5.3 接入。');
           break;
       }
     },
@@ -904,6 +952,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             })
           }
           onRunAiWorkflow={runOrDispatchWorkflow}
+          onAttachAiContext={handleAttachAiContext}
           onToast={pushToast}
         />
       );
@@ -937,6 +986,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           }
           aiCommitDraft={aiCommitDraft}
           onRunAiWorkflow={runOrDispatchWorkflow}
+          onAttachAiContext={handleAttachAiContext}
           onToast={pushToast}
         />
       );
@@ -976,6 +1026,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           })
         }
         onFileSaved={() => handleRefreshOne(activeProject.path)}
+        onAttachAiContext={handleAttachAiContext}
         onToast={pushToast}
       />
     );
@@ -1034,6 +1085,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           setSettingsTab(hostBridge.aiMode === 'builtin' ? tab : 'skills');
           setSettingsOpen(true);
         }}
+        showAiChatToggle={hostBridge.aiMode === 'builtin'}
+        chatDrawerOpen={uiState.chat_drawer_open}
+        onToggleChatDrawer={() =>
+          persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true)
+        }
       />
 
       <div className="pm-body">
@@ -1106,6 +1162,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
                       })
                     }
                     onFileSaved={() => handleRefreshOne(activeProject.path)}
+                    onAttachAiContext={handleAttachAiContext}
                     onToast={pushToast}
                   />
                 </div>
@@ -1142,6 +1199,25 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             />
           )}
         </main>
+
+        {hostBridge.aiMode === 'builtin' && uiState.chat_drawer_open && activeProject && (
+          <AiChatDrawer
+            projectPath={activeProject.path}
+            projectName={activeProject.name}
+            width={uiState.chat_drawer_width}
+            transport={transport}
+            pendingChips={pendingChatChips}
+            onRemoveChip={(id) =>
+              setPendingChatChips((prev) => prev.filter((c) => c.id !== id))
+            }
+            onClearChips={() => setPendingChatChips([])}
+            onResizeWidth={(w) => setUiState((prev) => ({ ...prev, chat_drawer_width: w }))}
+            onResizeCommit={(w) => persistUiPatch({ chat_drawer_width: w }, true)}
+            onClose={() => persistUiPatch({ chat_drawer_open: false }, true)}
+            onNavigateTarget={(target) => applyNavigationTarget(target)}
+            onToast={pushToast}
+          />
+        )}
       </div>
 
       <StatusBar

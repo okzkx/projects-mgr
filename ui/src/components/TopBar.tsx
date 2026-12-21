@@ -32,6 +32,9 @@ interface TopBarProps {
   onOpenAddModal: () => void;
   onOpenPalette?: (mode: 'commands' | 'cross_search') => void;
   onOpenSettings?: (tab: 'ai' | 'skills') => void;
+  showAiChatToggle?: boolean;
+  chatDrawerOpen?: boolean;
+  onToggleChatDrawer?: () => void;
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
@@ -62,6 +65,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAddModal,
   onOpenPalette,
   onOpenSettings,
+  showAiChatToggle = false,
+  chatDrawerOpen = false,
+  onToggleChatDrawer,
 }) => {
   const dirtyCount = activeSummary
     ? activeSummary.git.staged +
@@ -230,6 +236,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <IconRefresh size={13} className={refreshing ? 'pm-spin' : undefined} />
         </button>
+
+        {showAiChatToggle && onToggleChatDrawer && (
+          <button
+            type="button"
+            className={`pm-btn pm-btn-subtle ${chatDrawerOpen ? 'is-active-pill' : ''}`}
+            onClick={onToggleChatDrawer}
+            title="展开或收起右侧上下文 AI 对话抽屉 (Ctrl+J)"
+          >
+            <span>AI 对话</span>
+          </button>
+        )}
 
         {onOpenSettings && (
           <button

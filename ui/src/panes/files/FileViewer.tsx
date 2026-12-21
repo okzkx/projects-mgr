@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectsMgrTransport } from '../../transport/types';
+import type { ChatContextChipInput } from '../../types/ai';
 import type { FilesReadDto, NavigationTarget } from '../../types/files';
 import { escapeHtml, highlightCode } from '../steps/highlight';
 import { renderMarkdownSafe, resolveRelativeDocPath } from '../steps/markdown';
@@ -53,6 +54,7 @@ interface FileViewerProps {
   onNavigateGitFileHistory?: (relPath: string) => void;
   onNavigateGitChangeFile?: (relPath: string) => void;
   onOpenInSplit?: (relPath: string, line?: number | null) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
 }
 
 function formatSize(bytes: number): string {
@@ -134,6 +136,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
   onNavigateGitFileHistory,
   onNavigateGitChangeFile,
   onOpenInSplit,
+  onAttachAiContext,
 }) => {
   const [wordWrap, setWordWrap] = useState(false);
   const [imgZoom100, setImgZoom100] = useState(false);
@@ -437,6 +440,29 @@ export const FileViewer: React.FC<FileViewerProps> = ({
                 </button>
               )}
             </>
+          )}
+
+          {onAttachAiContext && data?.content && (
+            <button
+              type="button"
+              className="pm-ai-attach-btn"
+              onClick={() => {
+                const sel = window.getSelection()?.toString().trim() ?? '';
+                const isSel = sel.length > 0;
+                onAttachAiContext({
+                  id: isSel ? `sel:${activeTab.relPath}:${sel.slice(0, 32)}` : `file:${activeTab.relPath}`,
+                  kind: isSel ? 'code_selection' : 'file',
+                  label: isSel ? `${activeTab.name}（选区）` : activeTab.relPath,
+                  detail: activeTab.focusLine
+                    ? `${activeTab.relPath}:${activeTab.focusLine}`
+                    : activeTab.relPath,
+                  content: isSel ? sel : data.content ?? '',
+                });
+              }}
+              title="将当前选中代码或完整文件内容一键带入 AI 上下文对话"
+            >
+              + AI
+            </button>
           )}
 
           {data?.stepsBackTarget && onNavigateSteps && (

@@ -1,3 +1,5 @@
+import type { NavigationTarget } from './files';
+
 export type AiProviderKind = 'local_cli' | 'open_ai_compat' | 'anthropic';
 
 export type CliStreamFormat = 'plain_text' | 'stream_json';
@@ -142,4 +144,65 @@ export interface AiStreamEventPayload {
   stream_kind: 'started' | 'stage' | 'chunk' | 'finished' | 'failed' | 'cancelled' | string;
   text: string | null;
   elapsed_ms: number | null;
+}
+
+export type ChatRole = 'user' | 'assistant';
+
+export type ChatContextKind =
+  | 'file'
+  | 'code_selection'
+  | 'git_diff'
+  | 'git_commit'
+  | 'step_segment'
+  | 'fix_item';
+
+export interface ChatContextChipInput {
+  id: string;
+  kind: ChatContextKind;
+  label: string;
+  detail: string;
+  content: string;
+}
+
+export interface AiReplyLinkDto {
+  kind: 'file' | 'commit' | 'step' | string;
+  tag: string;
+  label: string;
+  target: NavigationTarget;
+}
+
+export interface AiChatMessageDto {
+  id: string;
+  role: ChatRole;
+  text: string;
+  contextLabels: string[];
+  timestamp: string;
+  replyLinks: AiReplyLinkDto[];
+}
+
+export interface AiChatSessionDto {
+  id: string;
+  title: string;
+  updatedAt: string;
+  messages: AiChatMessageDto[];
+}
+
+export interface AiChatStoreDto {
+  projectPath: string;
+  activeSessionId: string | null;
+  sessions: AiChatSessionDto[];
+}
+
+export interface AiChatSendReq {
+  repoPath: string;
+  message: string;
+  chips: ChatContextChipInput[];
+  profileId?: string | null;
+}
+
+export interface AiChatSendResultDto {
+  runId: string;
+  profileName: string;
+  truncated: boolean;
+  store: AiChatStoreDto;
 }

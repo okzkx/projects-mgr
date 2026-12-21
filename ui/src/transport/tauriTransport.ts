@@ -1,9 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  AiChatSendReq,
+  AiChatSendResultDto,
+  AiChatStoreDto,
   AiOverviewDto,
   AiParsedCommitMsgDto,
   AiProbeResultDto,
+  AiReplyLinkDto,
   AiSaveProfileReq,
   AiSetSecretReq,
   AiStartWorkflowReq,
@@ -430,6 +434,30 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   aiParseCommitMessage(raw: string): Promise<AiParsedCommitMsgDto> {
     return invoke<AiParsedCommitMsgDto>('ai_parse_commit_message', { raw });
+  }
+
+  aiChatLoad(repoPath: string): Promise<AiChatStoreDto> {
+    return invoke<AiChatStoreDto>('ai_chat_load', { repoPath });
+  }
+
+  aiChatNewSession(repoPath: string): Promise<AiChatStoreDto> {
+    return invoke<AiChatStoreDto>('ai_chat_new_session', { repoPath });
+  }
+
+  aiChatSelectSession(repoPath: string, sessionId: string): Promise<AiChatStoreDto> {
+    return invoke<AiChatStoreDto>('ai_chat_select_session', { repoPath, sessionId });
+  }
+
+  aiChatClearSession(repoPath: string): Promise<AiChatStoreDto> {
+    return invoke<AiChatStoreDto>('ai_chat_clear_session', { repoPath });
+  }
+
+  aiChatSend(req: AiChatSendReq): Promise<AiChatSendResultDto> {
+    return invoke<AiChatSendResultDto>('ai_chat_send', { req });
+  }
+
+  aiExtractReplyLinks(repoPath: string, text: string): Promise<AiReplyLinkDto[]> {
+    return invoke<AiReplyLinkDto[]>('ai_extract_reply_links', { repoPath, text });
   }
 
   subscribeAiStream(handler: (event: AiStreamEventPayload) => void): () => void {

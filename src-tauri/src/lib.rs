@@ -136,6 +136,12 @@ pub fn run(opts: CliOptions) {
             commands::ai::ai_start_workflow,
             commands::ai::ai_cancel_run,
             commands::ai::ai_parse_commit_message,
+            commands::ai::ai_chat_load,
+            commands::ai::ai_chat_new_session,
+            commands::ai::ai_chat_select_session,
+            commands::ai::ai_chat_clear_session,
+            commands::ai::ai_chat_send,
+            commands::ai::ai_extract_reply_links,
         ])
         .run(tauri::generate_context!())
         .expect("运行 projects-mgr Tauri 应用失败");

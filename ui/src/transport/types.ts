@@ -1,7 +1,11 @@
 import type {
+  AiChatSendReq,
+  AiChatSendResultDto,
+  AiChatStoreDto,
   AiOverviewDto,
   AiParsedCommitMsgDto,
   AiProbeResultDto,
+  AiReplyLinkDto,
   AiSaveProfileReq,
   AiSetSecretReq,
   AiStartWorkflowReq,
@@ -190,5 +194,11 @@ export interface ProjectsMgrTransport {
   aiStartWorkflow(req: AiStartWorkflowReq): Promise<AiWorkflowStartDto>;
   aiCancelRun(runId: string): Promise<boolean>;
   aiParseCommitMessage(raw: string): Promise<AiParsedCommitMsgDto>;
+  aiChatLoad(repoPath: string): Promise<AiChatStoreDto>;
+  aiChatNewSession(repoPath: string): Promise<AiChatStoreDto>;
+  aiChatSelectSession(repoPath: string, sessionId: string): Promise<AiChatStoreDto>;
+  aiChatClearSession(repoPath: string): Promise<AiChatStoreDto>;
+  aiChatSend(req: AiChatSendReq): Promise<AiChatSendResultDto>;
+  aiExtractReplyLinks(repoPath: string, text: string): Promise<AiReplyLinkDto[]>;
   subscribeAiStream(handler: (event: AiStreamEventPayload) => void): () => void;
 }

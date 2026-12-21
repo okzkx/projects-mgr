@@ -9,16 +9,21 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 
 use crate::ai::{
-    AiConfigStore, AiProfile, AiProviderKind, AiRunLogEntry, AiRunRequest, AiStreamEvent,
-    AiTaskKind, AiTaskRecord, AiTaskStatus, CliStreamFormat, DetectedCli, SecretRef, SecretStore,
-    build_auto_commit_prompt, build_commit_message_prompt, build_diff_explain_prompt,
-    build_step_design_prompt, build_step_finish_prompt, build_step_init_prompt,
-    build_step_work_prompt, collect_step_init_clues, detect_local_clis, load_recent_run_logs,
-    load_task_history, new_cancel_token, parse_generated_commit_message, run_ai_request_streaming,
+    AiConfigStore, AiProfile, AiProviderKind, AiReplyLink, AiReplyLinkKind, AiRunLogEntry,
+    AiRunRequest, AiStreamEvent, AiTaskKind, AiTaskRecord, AiTaskStatus, ChatContextChip,
+    ChatContextKind, ChatMessage, ChatRole, ChatSession, CliStreamFormat, DetectedCli,
+    ProjectChatStore, SecretRef, SecretStore, attach_context_chip_dedup, build_auto_commit_prompt,
+    build_commit_message_prompt, build_diff_explain_prompt, build_step_design_prompt,
+    build_step_finish_prompt, build_step_init_prompt, build_step_work_prompt,
+    collect_step_init_clues, compose_chat_prompt, detect_local_clis, extract_ai_reply_links,
+    load_project_chat_store, load_recent_run_logs, load_task_history, new_cancel_token,
+    parse_generated_commit_message, run_ai_request_streaming, save_project_chat_store,
     save_task_history, test_profile_connectivity,
 };
 use crate::git::run_git_text;
+use crate::navigation::NavigationTarget;
 use crate::service::{ServiceEvent, WorkspaceService};
+use crate::steps::{StepsWorkspaceData, parse_steps_workspace};
 
 static RUN_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -204,6 +209,73 @@ pub struct AiParsedCommitMsgDto {
     pub subject: String,
     pub body: String,
     pub full_message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatContextChipInput {
+    pub id: String,
+    pub kind: ChatContextKind,
+    pub label: String,
+    pub detail: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiReplyLinkDto {
+    /// "file" | "commit" | "step"
+    pub kind: String,
+    pub tag: String,
+    pub label: String,
+    pub target: NavigationTarget,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatMessageDto {
+    pub id: String,
+    pub role: ChatRole,
+    pub text: String,
+    pub context_labels: Vec<String>,
+    pub timestamp: String,
+    pub reply_links: Vec<AiReplyLinkDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatSessionDto {
+    pub id: String,
+    pub title: String,
+    pub updated_at: String,
+    pub messages: Vec<AiChatMessageDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatStoreDto {
+    pub project_path: String,
+    pub active_session_id: Option<String>,
+    pub sessions: Vec<AiChatSessionDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatSendReq {
+    pub repo_path: String,
+    pub message: String,
+    #[serde(default)]
+    pub chips: Vec<ChatContextChipInput>,
+    pub profile_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatSendResultDto {
+    pub run_id: String,
+    pub profile_name: String,
+    pub truncated: bool,
+    pub store: AiChatStoreDto,
 }
 
 fn map_profile_dto(profile: &AiProfile, secrets: &SecretStore) -> AiProfileDto {
@@ -733,6 +805,265 @@ pub fn ai_parse_commit_message(raw: &str) -> AiParsedCommitMsgDto {
     }
 }
 
+fn collect_repo_link_context(repo_dir: &std::path::Path) -> (Vec<String>, Option<StepsWorkspaceData>) {
+    let commits = run_git_text(repo_dir, &["log", "-n", "120", "--format=%H"], true)
+        .map(|raw| {
+            raw.lines()
+                .map(str::trim)
+                .filter(|l| l.len() >= 7)
+                .map(ToOwned::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let parsed = parse_steps_workspace(repo_dir);
+    let steps = parsed.has_steps_dir.then_some(parsed);
+    (commits, steps)
+}
+
+fn map_reply_link(link: AiReplyLink) -> AiReplyLinkDto {
+    let kind = match link.kind {
+        AiReplyLinkKind::File => "file",
+        AiReplyLinkKind::Commit => "commit",
+        AiReplyLinkKind::Step => "step",
+    }
+    .to_string();
+    AiReplyLinkDto {
+        kind,
+        tag: link.kind.short_tag().to_string(),
+        label: link.label,
+        target: link.target,
+    }
+}
+
+fn map_chat_store_dto(store: ProjectChatStore, repo_dir: &std::path::Path) -> AiChatStoreDto {
+    let has_assistant_msgs = store
+        .sessions
+        .iter()
+        .any(|s| s.messages.iter().any(|m| m.role == ChatRole::Assistant));
+    let (known_commits, steps_data) = if has_assistant_msgs && repo_dir.is_dir() {
+        collect_repo_link_context(repo_dir)
+    } else {
+        (Vec::new(), None)
+    };
+
+    let sessions = store
+        .sessions
+        .into_iter()
+        .map(|s: ChatSession| AiChatSessionDto {
+            id: s.id,
+            title: s.title,
+            updated_at: s.updated_at,
+            messages: s
+                .messages
+                .into_iter()
+                .map(|m: ChatMessage| {
+                    let reply_links = if m.role == ChatRole::Assistant && repo_dir.is_dir() {
+                        extract_ai_reply_links(&m.text, repo_dir, &known_commits, steps_data.as_ref())
+                            .into_iter()
+                            .map(map_reply_link)
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    AiChatMessageDto {
+                        id: m.id,
+                        role: m.role,
+                        text: m.text,
+                        context_labels: m.context_labels,
+                        timestamp: m.timestamp,
+                        reply_links,
+                    }
+                })
+                .collect(),
+        })
+        .collect();
+
+    AiChatStoreDto {
+        project_path: store.project_path,
+        active_session_id: store.active_session_id,
+        sessions,
+    }
+}
+
+pub fn ai_chat_load(svc: &WorkspaceService, repo_path: &str) -> Result<AiChatStoreDto> {
+    let clean = repo_path.trim();
+    if clean.is_empty() {
+        bail!("项目路径不能为空");
+    }
+    let store = load_project_chat_store(svc.data_dir(), clean);
+    Ok(map_chat_store_dto(store, &PathBuf::from(clean)))
+}
+
+pub fn ai_chat_new_session(svc: &WorkspaceService, repo_path: &str) -> Result<AiChatStoreDto> {
+    let clean = repo_path.trim();
+    if clean.is_empty() {
+        bail!("项目路径不能为空");
+    }
+    let mut store = load_project_chat_store(svc.data_dir(), clean);
+    store.create_new_session();
+    save_project_chat_store(svc.data_dir(), &store)?;
+    Ok(map_chat_store_dto(store, &PathBuf::from(clean)))
+}
+
+pub fn ai_chat_select_session(
+    svc: &WorkspaceService,
+    repo_path: &str,
+    session_id: &str,
+) -> Result<AiChatStoreDto> {
+    let clean = repo_path.trim();
+    let mut store = load_project_chat_store(svc.data_dir(), clean);
+    if store.sessions.iter().any(|s| s.id == session_id.trim()) {
+        store.active_session_id = Some(session_id.trim().to_string());
+        save_project_chat_store(svc.data_dir(), &store)?;
+    }
+    Ok(map_chat_store_dto(store, &PathBuf::from(clean)))
+}
+
+pub fn ai_chat_clear_session(svc: &WorkspaceService, repo_path: &str) -> Result<AiChatStoreDto> {
+    let clean = repo_path.trim();
+    let mut store = load_project_chat_store(svc.data_dir(), clean);
+    store.clear_active_session();
+    save_project_chat_store(svc.data_dir(), &store)?;
+    Ok(map_chat_store_dto(store, &PathBuf::from(clean)))
+}
+
+pub fn ai_extract_reply_links(repo_path: &str, text: &str) -> Vec<AiReplyLinkDto> {
+    let repo_dir = PathBuf::from(repo_path.trim());
+    if !repo_dir.is_dir() || text.trim().is_empty() {
+        return Vec::new();
+    }
+    let (known_commits, steps_data) = collect_repo_link_context(&repo_dir);
+    extract_ai_reply_links(text, &repo_dir, &known_commits, steps_data.as_ref())
+        .into_iter()
+        .map(map_reply_link)
+        .collect()
+}
+
+pub fn ai_chat_send(svc: &WorkspaceService, req: AiChatSendReq) -> Result<AiChatSendResultDto> {
+    let clean_repo = req.repo_path.trim().to_string();
+    let repo_dir = PathBuf::from(&clean_repo);
+    if !repo_dir.is_dir() {
+        bail!("项目目录不存在：{}", repo_dir.display());
+    }
+    let user_text = req.message.trim().to_string();
+    if user_text.is_empty() {
+        bail!("请输入要发送给 AI 的问题");
+    }
+
+    let (profile, api_key) = select_profile_for_run(svc, req.profile_id.as_deref(), true)?;
+
+    // 去重并做 12,000 字符上限保护
+    let mut deduped_chips: Vec<ChatContextChip> = Vec::new();
+    for input in req.chips {
+        let chip = ChatContextChip::new(
+            input.id,
+            input.kind,
+            input.label,
+            input.detail,
+            &input.content,
+        );
+        attach_context_chip_dedup(&mut deduped_chips, chip);
+    }
+
+    let mut store = load_project_chat_store(svc.data_dir(), &clean_repo);
+    let project_name = repo_dir
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| clean_repo.clone());
+
+    let (system_prompt, prompt_body, truncated, target_session_id) = {
+        let session = store.ensure_active_session_mut();
+        let (sys, usr, trunc) =
+            compose_chat_prompt(&project_name, &session.messages, &deduped_chips, &user_text);
+        let ctx_labels: Vec<String> = deduped_chips
+            .iter()
+            .map(|c| format!("[{}] {}", c.kind.short_tag(), c.label))
+            .collect();
+        if session.messages.is_empty() && session.title == "新对话" {
+            let short_title: String = user_text.chars().take(18).collect();
+            session.title = if user_text.chars().count() > 18 {
+                format!("{short_title}…")
+            } else {
+                short_title
+            };
+        }
+        session.updated_at = Local::now().format("%m-%d %H:%M").to_string();
+        session
+            .messages
+            .push(ChatMessage::new(ChatRole::User, user_text, ctx_labels));
+        (sys, usr, trunc, session.id.clone())
+    };
+    save_project_chat_store(svc.data_dir(), &store)?;
+
+    let run_id = next_run_id("chat");
+    let cancel = new_cancel_token();
+    svc.register_ai_cancel(run_id.clone(), cancel.clone());
+
+    let profile_name = profile.name.clone();
+    let timeout_secs = profile.timeout_secs.max(30);
+    let run_req = AiRunRequest {
+        profile,
+        api_key,
+        working_dir: repo_dir.clone(),
+        system_prompt: Some(system_prompt),
+        user_prompt: prompt_body,
+        timeout_secs,
+    };
+
+    let svc_bg = svc.clone();
+    let run_id_bg = run_id.clone();
+    let repo_path_bg = clean_repo.clone();
+    let log_dir = svc.data_dir().join("ai_logs");
+
+    thread::Builder::new()
+        .name(format!("pm-chat-{run_id_bg}"))
+        .spawn(move || {
+            let res = run_ai_request_streaming(run_req, cancel, Some(&log_dir), |ev| {
+                let (stream_kind, text, elapsed_ms) = match ev {
+                    AiStreamEvent::Started => ("started".to_string(), None, None),
+                    AiStreamEvent::Stage(s) => ("stage".to_string(), Some(s), None),
+                    AiStreamEvent::Chunk(c) => ("chunk".to_string(), Some(c), None),
+                    AiStreamEvent::Finished {
+                        full_text,
+                        elapsed_ms,
+                    } => ("finished".to_string(), Some(full_text), Some(elapsed_ms)),
+                    AiStreamEvent::Failed(e) => ("failed".to_string(), Some(e), None),
+                    AiStreamEvent::Cancelled => ("cancelled".to_string(), None, None),
+                };
+                svc_bg.emit_service_event(ServiceEvent::AiStream {
+                    run_id: run_id_bg.clone(),
+                    stream_kind,
+                    text,
+                    elapsed_ms,
+                });
+            });
+
+            if let Ok(full_reply) = res
+                && !full_reply.trim().is_empty()
+            {
+                let mut latest = load_project_chat_store(svc_bg.data_dir(), &repo_path_bg);
+                if let Some(sess) = latest.sessions.iter_mut().find(|s| s.id == target_session_id) {
+                    sess.updated_at = Local::now().format("%m-%d %H:%M").to_string();
+                    sess.messages.push(ChatMessage::new(
+                        ChatRole::Assistant,
+                        full_reply,
+                        Vec::new(),
+                    ));
+                    let _ = save_project_chat_store(svc_bg.data_dir(), &latest);
+                }
+            }
+            svc_bg.unregister_ai_cancel(&run_id_bg);
+        })
+        .map_err(|e| anyhow!("启动后台对话流线程失败：{e}"))?;
+
+    Ok(AiChatSendResultDto {
+        run_id,
+        profile_name,
+        truncated,
+        store: map_chat_store_dto(store, &repo_dir),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -812,5 +1143,37 @@ mod tests {
         );
         assert_eq!(parsed.subject, "feat(8.5.1): 接入AI服务层");
         assert!(parsed.full_message.contains("支持多通道与DPAPI加密"));
+    }
+
+    #[test]
+    fn ai_chat_store_isolates_projects_and_validates_reply_links() {
+        let tmp = TempDir::new().unwrap();
+        let svc = WorkspaceService::new_in_dir(tmp.path().join("state")).unwrap();
+        let repo_a = tmp.path().join("repo-alpha");
+        let repo_b = tmp.path().join("repo-beta");
+        fs::create_dir_all(repo_a.join("src")).unwrap();
+        fs::create_dir_all(&repo_b).unwrap();
+        fs::write(repo_a.join("src/main.rs"), "fn main() {}\n").unwrap();
+
+        let path_a = repo_a.to_string_lossy().to_string();
+        let path_b = repo_b.to_string_lossy().to_string();
+
+        let loaded_a = ai_chat_load(&svc, &path_a).unwrap();
+        assert_eq!(loaded_a.sessions.len(), 1);
+        let new_a = ai_chat_new_session(&svc, &path_a).unwrap();
+        assert_eq!(new_a.sessions.len(), 2);
+
+        // 项目 B 与项目 A 完全隔离，互不串联
+        let loaded_b = ai_chat_load(&svc, &path_b).unwrap();
+        assert_eq!(loaded_b.sessions.len(), 1);
+
+        // 反向跳转链接严格校验真实存在性（保留 src/main.rs:1，拒绝假路径与 3.14）
+        let links = ai_extract_reply_links(
+            &path_a,
+            "请检查 `src/main.rs:1` 以及不存在的 `src/ghost.rs:9` 和小数 3.14。",
+        );
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].kind, "file");
+        assert_eq!(links[0].label, "src/main.rs:1");
     }
 }

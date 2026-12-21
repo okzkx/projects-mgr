@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './files-workbench.css';
 import type { ProjectsMgrTransport } from '../../transport/types';
+import type { ChatContextChipInput } from '../../types/ai';
 import type {
   FilesEntryDto,
   FilesGitBadgesDto,
@@ -42,6 +43,7 @@ export interface FilesPaneProps {
   onNavigateGitChangeFile?: (relPath: string) => void;
   onOpenInSplit?: (relPath: string, line?: number | null) => void;
   onFileSaved?: () => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
 
@@ -72,6 +74,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   onNavigateGitChangeFile,
   onOpenInSplit,
   onFileSaved,
+  onAttachAiContext,
   onToast,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(!compactMode);
@@ -682,6 +685,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
             onNavigateGitFileHistory={onNavigateGitFileHistory}
             onNavigateGitChangeFile={onNavigateGitChangeFile}
             onOpenInSplit={onOpenInSplit}
+            onAttachAiContext={onAttachAiContext}
           />
         </div>
       </div>

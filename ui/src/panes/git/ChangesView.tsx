@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { AiStartWorkflowReq } from '../../types/ai';
+import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
   GitParsedDiffDto,
   GitStepContextDto,
@@ -50,6 +50,7 @@ interface ChangesViewProps {
   onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
   aiCommitDraft?: { text: string; nonce: number } | null;
   onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
 }
 
 function serializeParsedDiff(diff: GitParsedDiffDto | null): string {
@@ -103,6 +104,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   onJumpToFile,
   aiCommitDraft,
   onRunAiWorkflow,
+  onAttachAiContext,
 }) => {
   const [commitMsg, setCommitMsg] = useState('');
   const [amend, setAmend] = useState(false);
@@ -308,6 +310,24 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
 
   const extraDiffActions = selected ? (
     <>
+      {onAttachAiContext && diff && !diff.isBinary && diff.hunks.length > 0 && (
+        <button
+          type="button"
+          className="pm-ai-attach-btn"
+          onClick={() =>
+            onAttachAiContext({
+              id: `diff:${selected.section}:${selected.path}`,
+              kind: 'git_diff',
+              label: selected.path,
+              detail: `${selected.section} (+${diff.additions}/-${diff.deletions})`,
+              content: serializeParsedDiff(diff),
+            })
+          }
+          title="将当前文件 Diff 一键带入 AI 上下文对话"
+        >
+          + AI
+        </button>
+      )}
       {onRunAiWorkflow && diff && !diff.isBinary && diff.hunks.length > 0 && (
         <button
           type="button"

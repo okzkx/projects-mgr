@@ -9,11 +9,13 @@ pub mod steps;
 pub mod workspace;
 
 pub use ai::{
-    AiOverviewDto, AiParsedCommitMsgDto, AiProbeResultDto, AiProfileDto, AiRunLogEntryDto,
-    AiSaveProfileReq, AiSetSecretReq, AiStartWorkflowReq, AiTaskRecordDto, AiWorkflowStartDto,
-    DetectedCliDto, ai_cancel_run, ai_delete_profile, ai_get_overview, ai_parse_commit_message,
-    ai_probe_profile, ai_save_profile, ai_set_default_profile, ai_set_profile_secret,
-    ai_start_workflow,
+    AiChatMessageDto, AiChatSendReq, AiChatSendResultDto, AiChatSessionDto, AiChatStoreDto,
+    AiOverviewDto, AiParsedCommitMsgDto, AiProbeResultDto, AiProfileDto, AiReplyLinkDto,
+    AiRunLogEntryDto, AiSaveProfileReq, AiSetSecretReq, AiStartWorkflowReq, AiTaskRecordDto,
+    AiWorkflowStartDto, ChatContextChipInput, DetectedCliDto, ai_cancel_run, ai_chat_clear_session,
+    ai_chat_load, ai_chat_new_session, ai_chat_select_session, ai_chat_send, ai_delete_profile,
+    ai_extract_reply_links, ai_get_overview, ai_parse_commit_message, ai_probe_profile,
+    ai_save_profile, ai_set_default_profile, ai_set_profile_secret, ai_start_workflow,
 };
 
 pub use files::{
