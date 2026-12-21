@@ -41,13 +41,13 @@ docs:
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+施工中（2026-12-21）：分段 `8.1` 已完成 `archive/gpui` 存档、纯 Rust 服务层与 Tauri v2/React 底座、容器化主壳及 125% DPI 真机启动验收并合入 `step/8`，即将推进分段 `8.2`（移植 `agy-git` 可视化 Git 工作台）。
 
 ## 施工顺序
 
 | 段 | 文件夹 | 计划做什么 | 实际结果 | 状态 |
 |---|---|---|---|---|
-| 8.1 | [8.1-GPUI分支存档与Tauri工程底座](8.1-GPUI分支存档与Tauri工程底座/README.md) | 创建 `archive/gpui` 存档分支，剥离纯 Rust 内核对 GPUI 的零星依赖并立起纯 Rust 业务服务层，搭建 Tauri v2 + React/Vite 底座、前端 `Transport`/`HostBridge` 抽象与容器化多项目主壳 | 尚未开工 | ⬜ 待开工 |
+| 8.1 | [8.1-GPUI分支存档与Tauri工程底座](8.1-GPUI分支存档与Tauri工程底座/README.md) | 创建 `archive/gpui` 存档分支，剥离纯 Rust 内核对 GPUI 的零星依赖并立起纯 Rust 业务服务层，搭建 Tauri v2 + React/Vite 底座、前端 `Transport`/`HostBridge` 抽象与容器化多项目主壳 | `archive/gpui` 存档就绪，Workspace 双包与纯 Rust 服务层零 `tauri::` 耦合，容器化三主题主壳与多项目侧栏 125% DPI 真机截屏验收通过，101 项测试与 Clippy 零警告全绿 | ✅ 收官 |
 | 8.2 | [8.2-移植agy-git可视化Git工作台](8.2-移植agy-git可视化Git工作台/README.md) | 封装现有纯 Rust Git 引擎为 Tauri 命令，移植 `agy-git` 的本地变更、双模式词级 Diff、多车道提交分支图、分支/Stash 与 Merge Chain 弹窗 | 尚未开工 | ⬜ 待开工 |
 | 8.3 | [8.3-移植agy-steps开发步骤看板](8.3-移植agy-steps开发步骤看板/README.md) | 封装严格单路径 `.agents/steps` 引擎为 Tauri 命令，移植 `agy-steps` 的路线图看板、步骤分段详情、待修复/外置拓展、分类文档库与阅读器并自举验收 | 尚未开工 | ⬜ 待开工 |
 | 8.4 | [8.4-移植agy-files文件管理与三大专题联动](8.4-移植agy-files文件管理与三大专题联动/README.md) | 移植 `agy-files` 的目录树、多标签富预览编辑与全文搜索，打通统一导航栈、三专题 6 向双向跳转、左右分屏对照、全局项目总览与命令面板 | 尚未开工 | ⬜ 待开工 |
