@@ -90,6 +90,10 @@ pub fn run(opts: CliOptions) {
             commands::git::git_push_branch,
             commands::git::git_preview_merge_chain,
             commands::git::git_execute_merge_chain,
+            commands::steps::steps_load_workspace,
+            commands::steps::steps_get_signature,
+            commands::steps::steps_read_doc,
+            commands::steps::steps_read_local_asset,
         ])
         .run(tauri::generate_context!())
         .expect("运行 projects-mgr Tauri 应用失败");
