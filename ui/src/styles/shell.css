@@ -724,6 +724,10 @@
   background: var(--bg-canvas);
 }
 
+.pm-root .pm-main.is-pane {
+  overflow: hidden;
+}
+
 .pm-root .pm-placeholder-wrap {
   max-width: 820px;
   width: 100%;

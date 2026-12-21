@@ -1,7 +1,25 @@
 //! 纯 Rust 业务服务层：统一纯 JSON 契约，零界面框架（无 `tauri::`）耦合，同时支持主动事件推送与轻量状态指纹探针。
 
+pub mod git;
 pub mod workspace;
 
+pub use git::{
+    GitBranchCheckoutReq, GitBranchCreateReq, GitBranchDeleteReq, GitBranchInfoDto,
+    GitCommitDetailDto, GitCommitDetailReq, GitCommitFileDiffReq, GitCommitFileDto,
+    GitCommitFullMetaDto, GitCommitHistoryPageDto, GitCommitReq, GitCommitStatsDto,
+    GitCommitSummaryDto, GitDiffHunkDto, GitDiffLineDto, GitDiscardReq, GitFetchAllResultDto,
+    GitFetchItemDto, GitHistoryReq, GitInlineSpanDto, GitLoadBundleDto, GitLoadBundleReq,
+    GitMergeChainExecuteReq, GitMergeChainOutcomeDto, GitMergeChainPreviewDto,
+    GitMergeChainPreviewReq, GitParsedDiffDto, GitPushTargetDto, GitRefBadgeDto,
+    GitRepoOverviewDto, GitRepoStateDto, GitRepoStateReq, GitStageReq, GitStashEntryDto,
+    GitStashReq, GitTagInfoDto, GitWorkingCountsDto, GitWorkingDiffReq, GitWorkingFileDto,
+    GitWorkingStatusDto, GitWorktreeEntryDto, build_inline_spans, git_checkout_branch, git_commit,
+    git_create_branch, git_delete_branch, git_discard, git_execute_merge_chain,
+    git_fetch_all_repos, git_fetch_repo, git_get_commit_detail, git_get_commit_file_diff,
+    git_get_history, git_get_repo_state, git_get_working_diff, git_get_working_status,
+    git_load_bundle, git_preview_merge_chain, git_push_branch, git_stage, git_stash_action,
+    git_unstage,
+};
 pub use workspace::{
     AddProjectResultDto, BatchAddResultDto, BootstrapDto, ImportLegacyResultDto,
     RemoveProjectResultDto, ServiceEvent, ServiceEventListener, StateSignatureDto,

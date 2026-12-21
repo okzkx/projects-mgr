@@ -198,6 +198,14 @@ impl WorkspaceService {
         &self.inner.startup
     }
 
+    pub fn all_project_paths(&self) -> Vec<String> {
+        self.inner
+            .store
+            .lock()
+            .map(|g| g.projects().iter().map(|p| p.path.clone()).collect())
+            .unwrap_or_default()
+    }
+
     pub fn get_bootstrap(&self) -> Result<BootstrapDto> {
         let ui_state = self.inner.ui_store.load();
         let workspace = self.list_projects()?;
