@@ -4,8 +4,8 @@ kind: step
 id: 9
 title: Agy插件化封装与本地链接
 milestone: M9
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 零重写复用步骤 8 沉淀的纯 Rust 业务服务层与容器化 React UI，补齐纯 Rust 无头 stdio MCP Server、AGY 单文件前端适配层与插件清单，并直接链接进本机 Antigravity 作为可视化插件运行
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 9：Agy 插件化封装与本地链接
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 直接复用步骤 8 已经切分干净的纯 Rust 业务服务层与容器化 React 界面，把 `projects-mgr` 封装成标准的 Antigravity（AGY）可视化 MCP App 插件并链接进本机 AGY 客户端，实现一套 Rust 内核、一套 React 前端同时服务独立 Tauri 桌面软件与 AGY 侧边栏/全屏插件；本步骤不改动桌面版核心体验，也不涵盖 DSH 与 Codex 的插件外壳打包（继续留在外置拓展 `#6`）。
 
@@ -41,13 +41,13 @@ docs:
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+施工中（2026-12-21）：分段 `9.1`（纯 Rust 无头 stdio MCP Server 与 66 项 app-only 业务复用及端到端管道测试）已收官验收，即将推进分段 `9.2`（前端 AGY 适配层与单文件打包）。
 
 ## 施工顺序
 
 | 段 | 文件夹 | 计划做什么 | 实际结果 | 状态 |
 |---|---|---|---|---|
-| 9.1 | [9.1-纯Rust无头MCP服务与业务复用](9.1-纯Rust无头MCP服务与业务复用/README.md) | 在纯 Rust 核心库实现 SEP-1865 stdio MCP Server，复用步骤 8 全部纯 Rust 服务方法，暴露界面资源、`open_projects_mgr` 双入口与端到端协议测试 | 尚未开工 | ⬜ 待开工 |
+| 9.1 | [9.1-纯Rust无头MCP服务与业务复用](9.1-纯Rust无头MCP服务与业务复用/README.md) | 在纯 Rust 核心库实现 SEP-1865 stdio MCP Server，复用步骤 8 全部纯 Rust 服务方法，暴露界面资源、`open_projects_mgr` 双入口与端到端协议测试 | 纯 Rust `src/mcp/` 与无 Tauri 入口 `projects-mgr-mcp` 零耦合落地，1:1 复用 66 项纯 Rust 服务并补齐 `m9_mcp_server_tests` 端到端管道测试，119 项测试全绿 | ✅ 收官 |
 | 9.2 | [9.2-前端AGY适配层与单文件打包](9.2-前端AGY适配层与单文件打包/README.md) | 新增 `McpAppTransport` 与 `AgyHostBridge` 零复制复用全套 React 界面，接入 AGY 宿主主题、对话上下文与侧栏开文件，输出单文件 `dist/agy-app.html` | 尚未开工 | ⬜ 待开工 |
 | 9.3 | [9.3-AGY插件清单与本地链接终验](9.3-AGY插件清单与本地链接终验/README.md) | 补齐 `plugin.json`/`mcp_config.json`/Skill/工作区钩子，注册链接进本机 `~/.gemini/config/plugins.json`，完成 `GetAllPlugins`、MCP 冒烟与双端真机终验 | 尚未开工 | ⬜ 待开工 |
 
