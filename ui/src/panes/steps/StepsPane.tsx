@@ -1,0 +1,379 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './steps-workbench.css';
+import type { ProjectsMgrTransport } from '../../transport/types';
+import type { StepsWorkspaceDto } from '../../types/steps';
+import { pathCompareKey } from '../../types/workspace';
+import { DocReader } from './DocReader';
+import { RoadmapView } from './RoadmapView';
+import { SearchModal, type SearchHit } from './SearchModal';
+import { SinglePathEmptyState } from './SinglePathEmptyState';
+import { StepDetailView } from './StepDetailView';
+import {
+  IconBranch,
+  IconExtensions,
+  IconFixes,
+  IconNotes,
+  IconRefresh,
+  IconRoadmap,
+  IconSearch,
+} from './StepsIcons';
+
+export interface StepsPaneProps {
+  projectPath: string;
+  transport: ProjectsMgrTransport;
+  projectChangeNonce: number;
+  onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
+}
+
+type StepsSubTab = 'roadmap' | 'fixes' | 'extensions' | 'notes';
+
+function pickInitialStepId(ws: StepsWorkspaceDto): number | null {
+  if (ws.currentStep !== null && ws.steps.some((s) => s.id === ws.currentStep)) {
+    return ws.currentStep;
+  }
+  const active = ws.steps.find((s) => s.status === 'in_progress');
+  if (active) return active.id;
+  const planned = ws.steps.find((s) => s.status === 'planned');
+  if (planned) return planned.id;
+  return ws.steps[0]?.id ?? null;
+}
+
+export const StepsPane: React.FC<StepsPaneProps> = ({
+  projectPath,
+  transport,
+  projectChangeNonce,
+  onToast,
+}) => {
+  const [workspace, setWorkspace] = useState<StepsWorkspaceDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // 持久化的面板交互状态（同项目防抖刷新时全部保留）
+  const [activeSubTab, setActiveSubTab] = useState<StepsSubTab>('roadmap');
+  const [selectedStepId, setSelectedStepId] = useState<number | null>(null);
+  const [expandedSegId, setExpandedSegId] = useState<string | null>(null);
+  const [completedFoldExpanded, setCompletedFoldExpanded] = useState(false);
+  const [openDocPath, setOpenDocPath] = useState<string | null>(null);
+  const [docRefreshNonce, setDocRefreshNonce] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const lastProjectKeyRef = useRef<string>('');
+  const signatureRef = useRef<string>('');
+  const refreshTimerRef = useRef<number | null>(null);
+
+  const loadFull = useCallback(
+    async (silent: boolean) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      } else {
+        setRefreshing(true);
+      }
+      try {
+        const data = await transport.stepsLoadWorkspace({ repoPath: projectPath });
+        setWorkspace(data);
+        signatureRef.current = data.signature;
+
+        const key = pathCompareKey(projectPath);
+        const switchedProject = key !== lastProjectKeyRef.current;
+        if (switchedProject) {
+          lastProjectKeyRef.current = key;
+          setActiveSubTab('roadmap');
+          setCompletedFoldExpanded(false);
+          setOpenDocPath(null);
+          if (data.found) {
+            const initStep = pickInitialStepId(data);
+            setSelectedStepId(initStep);
+            const focusSeg =
+              data.stats.nextFocus && data.stats.nextFocus.stepId === initStep
+                ? data.stats.nextFocus.segmentId
+                : null;
+            setExpandedSegId(focusSeg);
+          } else {
+            setSelectedStepId(null);
+            setExpandedSegId(null);
+          }
+        } else if (data.found) {
+          // 同项目静默刷新：仅当原选中的步骤被删除时回退，绝不丢失当前展开状态
+          setSelectedStepId((prev) =>
+            prev !== null && data.steps.some((s) => s.id === prev)
+              ? prev
+              : pickInitialStepId(data),
+          );
+          setDocRefreshNonce((n) => n + 1);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!silent) {
+          setError(msg);
+        } else {
+          onToast(`刷新开发步骤失败：${msg}`, { tone: 'error' });
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [onToast, projectPath, transport],
+  );
+
+  // 项目切换时全量加载
+  useEffect(() => {
+    void loadFull(false);
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+  }, [loadFull]);
+
+  // 文件监听触发防抖静默刷新（比对目录指纹后再重载，保留所有展开态）
+  useEffect(() => {
+    if (projectChangeNonce === 0) return;
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      void transport
+        .stepsGetSignature(projectPath)
+        .then((sig) => {
+          const prevFound = Boolean(workspace?.found);
+          if (sig.found !== prevFound || sig.signature !== signatureRef.current) {
+            void loadFull(true);
+          }
+        })
+        .catch(() => {});
+    }, 300);
+  }, [loadFull, projectChangeNonce, projectPath, transport, workspace?.found]);
+
+  const selectedStep = useMemo(() => {
+    if (!workspace || !workspace.found) return null;
+    return (
+      workspace.steps.find((s) => s.id === selectedStepId) ??
+      workspace.steps[0] ??
+      null
+    );
+  }, [selectedStepId, workspace]);
+
+  const handleSelectStep = useCallback((stepId: number, segmentId?: string | null) => {
+    setActiveSubTab('roadmap');
+    setSelectedStepId(stepId);
+    setOpenDocPath(null);
+    if (segmentId !== undefined) {
+      setExpandedSegId(segmentId);
+    }
+  }, []);
+
+  const handleToggleSegment = useCallback((segId: string) => {
+    setExpandedSegId((prev) => (prev === segId ? null : segId));
+  }, []);
+
+  const handleOpenDoc = useCallback((relPath: string) => {
+    setOpenDocPath(relPath);
+  }, []);
+
+  const handleSearchHit = useCallback(
+    (hit: SearchHit) => {
+      if (hit.kind === 'step' && hit.stepId !== undefined) {
+        handleSelectStep(hit.stepId, null);
+      } else if ((hit.kind === 'segment' || hit.kind === 'task') && hit.stepId !== undefined) {
+        handleSelectStep(hit.stepId, hit.segmentId ?? null);
+      } else if (hit.kind === 'fix') {
+        setActiveSubTab('fixes');
+        setOpenDocPath(null);
+      } else if (hit.kind === 'extension') {
+        setActiveSubTab('extensions');
+        setOpenDocPath(null);
+      } else if (hit.kind === 'note' && hit.docPath) {
+        setActiveSubTab('notes');
+        setOpenDocPath(hit.docPath);
+      }
+    },
+    [handleSelectStep],
+  );
+
+  if (loading && !workspace) {
+    return (
+      <div className="pane-steps">
+        <div className="steps-muted-box">正在加载项目开发步骤与只读 Git 提交记录...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="pane-steps">
+        <div className="steps-error-box">加载开发步骤失败：{error}</div>
+      </div>
+    );
+  }
+
+  if (!workspace || !workspace.found) {
+    return (
+      <div className="pane-steps">
+        <SinglePathEmptyState rootPath={projectPath} />
+      </div>
+    );
+  }
+
+  const openFixesCount = workspace.stats.openFixes + workspace.stats.partialFixes;
+
+  return (
+    <div className="pane-steps">
+      {/* 顶部专题子导航条 */}
+      <div className="pane-steps-bar">
+        <div className="steps-subtabs" role="tablist" aria-label="开发步骤子视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'roadmap'}
+            className={`steps-tab-btn ${activeSubTab === 'roadmap' ? 'is-active' : ''}`}
+            onClick={() => setActiveSubTab('roadmap')}
+          >
+            <IconRoadmap size={13} />
+            <span>路线图</span>
+            <span className="steps-tab-count">{workspace.stats.totalSteps}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'fixes'}
+            className={`steps-tab-btn ${activeSubTab === 'fixes' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveSubTab('fixes');
+              setOpenDocPath(null);
+            }}
+          >
+            <IconFixes size={13} />
+            <span>待修复</span>
+            <span className={`steps-tab-count ${openFixesCount > 0 ? 'is-warn' : ''}`}>
+              {openFixesCount > 0 ? openFixesCount : workspace.fixes.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'extensions'}
+            className={`steps-tab-btn ${activeSubTab === 'extensions' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveSubTab('extensions');
+              setOpenDocPath(null);
+            }}
+          >
+            <IconExtensions size={13} />
+            <span>外置拓展</span>
+            <span className="steps-tab-count">{workspace.stats.totalExtensions}</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'notes'}
+            className={`steps-tab-btn ${activeSubTab === 'notes' ? 'is-active' : ''}`}
+            onClick={() => {
+              setActiveSubTab('notes');
+              setOpenDocPath(null);
+            }}
+          >
+            <IconNotes size={13} />
+            <span>项目笔记</span>
+            <span className="steps-tab-count">{workspace.stats.totalNotes}</span>
+          </button>
+        </div>
+
+        <div className="steps-bar-right">
+          {workspace.gitContext.isGitRepo && workspace.gitContext.currentBranch && (
+            <span
+              className="git-readonly-pill is-current"
+              title="当前仓库分支（只读展示）"
+            >
+              <IconBranch size={11} />
+              <span>{workspace.gitContext.currentBranch}</span>
+            </span>
+          )}
+          <button
+            type="button"
+            className="steps-bar-btn"
+            onClick={() => setSearchOpen(true)}
+            title="在当前项目的步骤、缺陷、拓展与笔记中搜索"
+          >
+            <IconSearch size={13} />
+            <span>搜索</span>
+          </button>
+          <button
+            type="button"
+            className={`steps-bar-btn ${refreshing ? 'is-spinning' : ''}`}
+            onClick={() => void loadFull(true)}
+            title="手动重新扫描 .agents/steps"
+          >
+            <IconRefresh size={13} />
+            <span>刷新</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 主体区域 */}
+      <div className="steps-split-body">
+        {activeSubTab === 'roadmap' ? (
+          <>
+            <div className="steps-left-col">
+              <RoadmapView
+                workspace={workspace}
+                selectedStepId={selectedStep?.id ?? null}
+                completedFoldExpanded={completedFoldExpanded}
+                onToggleCompletedFold={() => setCompletedFoldExpanded((v) => !v)}
+                onSelectStep={handleSelectStep}
+                onOpenDoc={handleOpenDoc}
+              />
+            </div>
+
+            <div className="steps-right-col">
+              {openDocPath ? (
+                <DocReader
+                  repoPath={projectPath}
+                  relPath={openDocPath}
+                  transport={transport}
+                  refreshNonce={docRefreshNonce}
+                  backLabel="返回步骤详情"
+                  onClose={() => setOpenDocPath(null)}
+                />
+              ) : selectedStep ? (
+                <StepDetailView
+                  step={selectedStep}
+                  expandedSegId={expandedSegId}
+                  nextSegmentId={workspace.nextSegment}
+                  onToggleSegment={handleToggleSegment}
+                  onOpenDoc={handleOpenDoc}
+                />
+              ) : (
+                <div className="steps-muted-box">请在左侧选择一个开发步骤查看详情。</div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="steps-full-col">
+            <div className="steps-muted-box">
+              {activeSubTab === 'fixes'
+                ? '待修复清单视图将在 8.3.3 接入。'
+                : activeSubTab === 'extensions'
+                  ? '外置拓展视图将在 8.3.3 接入。'
+                  : '三视角项目笔记库将在 8.3.3 接入。'}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <SearchModal
+        open={searchOpen}
+        workspace={workspace}
+        onClose={() => setSearchOpen(false)}
+        onSelectHit={handleSearchHit}
+      />
+    </div>
+  );
+};

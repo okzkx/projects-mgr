@@ -8,6 +8,7 @@ import { ToastBar, type ToastItem } from './components/ToastBar';
 import { TopBar } from './components/TopBar';
 import { TopicPlaceholder } from './components/TopicPlaceholder';
 import { GitPane } from './panes/git/GitPane';
+import { StepsPane } from './panes/steps/StepsPane';
 import type { HostBridge } from './host/types';
 import type { ProjectsMgrTransport } from './transport/types';
 import {
@@ -58,6 +59,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [legacyPreview, setLegacyPreview] = useState<LegacyImportPreview | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
+  const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [hostCssVars, setHostCssVars] = useState<Record<string, string>>(
     () => hostBridge.getHostThemeVariables?.() ?? {},
@@ -163,6 +165,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       });
       if (pathCompareKey(ev.path) === pathCompareKey(uiStateRef.current.last_selected_project)) {
         setGitRefreshNonce((n) => n + 1);
+        setStepsRefreshNonce((n) => n + 1);
       }
       setLastUpdatedAt(Date.now());
     });
@@ -409,7 +412,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
         <main
           className={`pm-main ${
-            !fatalError && !loading && !overviewOpen && activeProject && uiState.active_topic === 'git'
+            !fatalError &&
+            !loading &&
+            !overviewOpen &&
+            activeProject &&
+            (uiState.active_topic === 'git' || uiState.active_topic === 'steps')
               ? 'is-pane'
               : ''
           }`}
@@ -422,6 +429,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             <div className="pm-placeholder-wrap">
               <div className="pm-slot-note">正在加载本地项目清册与监控摘要...</div>
             </div>
+          ) : !overviewOpen && activeProject && uiState.active_topic === 'steps' ? (
+            <StepsPane
+              projectPath={activeProject.path}
+              transport={transport}
+              projectChangeNonce={stepsRefreshNonce}
+              onToast={pushToast}
+            />
           ) : !overviewOpen && activeProject && uiState.active_topic === 'git' ? (
             <GitPane
               projectPath={activeProject.path}
