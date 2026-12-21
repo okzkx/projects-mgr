@@ -26,6 +26,7 @@ export interface GitSummary {
   branch: string | null;
   detached_head: boolean;
   upstream: string | null;
+  has_remote?: boolean;
   ahead: number;
   behind: number;
   staged: number;
