@@ -94,6 +94,31 @@ export const IconPin: React.FC<IconProps> = ({ size = 12, className }) => (
   </svg>
 );
 
+export const IconPinFilled: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    fill="currentColor"
+    stroke="currentColor"
+    strokeWidth={1.2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M5.5 2.5h5l-.8 3.6 2 2v1.2H4.3V8.1l2-2-.8-3.6z" />
+    <path d="M8 9.3v4.2" fill="none" strokeWidth={1.5} />
+  </svg>
+);
+
+export const IconAlert: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="8" cy="8" r="5.8" />
+    <path d="M8 5.2v3.3M8 11h.01" />
+  </svg>
+);
+
 export const IconCheck: React.FC<IconProps> = ({ size = 12, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M3 8.2 6.2 11.5 13 4.5" />
