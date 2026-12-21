@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::model::{ActiveTopic, ThemeId, metrics};
+use crate::model::{ActiveTopic, SidebarSort, ThemeId, metrics};
 use crate::storage::atomic::{atomic_write_json, read_json_with_recovery};
 
 pub const UI_STATE_FILE_NAME: &str = "ui_state.json";
@@ -54,6 +54,8 @@ pub struct UiLayoutState {
     pub theme_id: ThemeId,
     #[serde(default = "default_ui_zoom")]
     pub ui_zoom: f64,
+    #[serde(default)]
+    pub sidebar_sort: SidebarSort,
 }
 
 fn default_window_width() -> f32 {
@@ -92,6 +94,7 @@ impl Default for UiLayoutState {
             chat_drawer_width: default_chat_drawer_width(),
             theme_id: ThemeId::Light,
             ui_zoom: DEFAULT_UI_ZOOM,
+            sidebar_sort: SidebarSort::Default,
         }
     }
 }
@@ -344,11 +347,13 @@ mod tests {
             chat_drawer_width: 400.0,
             theme_id: ThemeId::WarmBeige,
             ui_zoom: 1.2,
+            sidebar_sort: SidebarSort::LatestGitCommit,
         };
         store.save(&state).unwrap();
 
         let reloaded = store.load();
         assert_eq!(reloaded, state);
+        assert_eq!(reloaded.sidebar_sort, SidebarSort::LatestGitCommit);
     }
 
     #[test]
@@ -368,6 +373,7 @@ mod tests {
         .unwrap();
         let legacy = store.load();
         assert_eq!(legacy.ui_zoom, DEFAULT_UI_ZOOM);
+        assert_eq!(legacy.sidebar_sort, SidebarSort::Default);
 
         std::fs::write(store.file_path(), r#"{"ui_zoom":3.5}"#).unwrap();
         assert_eq!(store.load().ui_zoom, MAX_UI_ZOOM);

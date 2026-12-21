@@ -20,6 +20,7 @@ interface OverviewPaneProps {
 }
 
 type OverviewFilter = 'all' | 'active' | 'dirty' | 'sync' | 'fixes' | 'steps';
+type OverviewSort = 'recent_opened' | 'latest_git_commit' | 'name_asc';
 
 function dirtyCountOf(s?: ProjectSummary): number {
   if (!s || !s.git.is_repo) return 0;
@@ -48,6 +49,7 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
   onOpenProjectTopic,
 }) => {
   const [filter, setFilter] = useState<OverviewFilter>('all');
+  const [sortMode, setSortMode] = useState<OverviewSort>('recent_opened');
   const [query, setQuery] = useState('');
 
   const metrics = useMemo(() => {
@@ -103,8 +105,24 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
         }
         return true;
       })
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.last_opened - a.last_opened);
-  }, [filter, projects, query, summaries]);
+      .sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        if (sortMode === 'latest_git_commit') {
+          const ta = summaries[pathCompareKey(a.path)]?.git.last_commit_at ?? null;
+          const tb = summaries[pathCompareKey(b.path)]?.git.last_commit_at ?? null;
+          if (ta !== tb) {
+            if (ta == null) return 1;
+            if (tb == null) return -1;
+            return tb - ta;
+          }
+          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        }
+        if (sortMode === 'name_asc') {
+          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        }
+        return b.last_opened - a.last_opened;
+      });
+  }, [filter, projects, query, sortMode, summaries]);
 
   return (
     <div className="pm-overview">
@@ -192,6 +210,26 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
               >
                 <span>{label}</span>
                 <span className="pm-ov-pill-num">{cnt}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="pm-ov-filters">
+            {(
+              [
+                ['recent_opened', '最近打开'],
+                ['latest_git_commit', '最新 Git 提交'],
+                ['name_asc', '名称 A-Z'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                className={`pm-ov-pill ${sortMode === k ? 'is-active' : ''}`}
+                onClick={() => setSortMode(k)}
+                title={`按${label}排序（置顶项目始终最前）`}
+              >
+                <span>{label}</span>
               </button>
             ))}
           </div>

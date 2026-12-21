@@ -96,9 +96,12 @@ pub fn probe_git_summary(project_dir: &Path, timeout: Duration) -> GitSummary {
     match exit_status {
         Ok(status) if status.success() => {
             let text = String::from_utf8_lossy(&stdout_bytes);
-            let mut summary = parse_porcelain_v2(&text);
+            let (mut summary, has_head_commit) = parse_porcelain_v2_with_head_flag(&text);
             if !summary.has_remote {
                 summary.has_remote = detect_has_remote(project_dir, timeout);
+            }
+            if has_head_commit {
+                summary.last_commit_at = detect_last_commit_at(project_dir, timeout);
             }
             summary
         }
@@ -124,6 +127,10 @@ pub fn probe_git_summary(project_dir: &Path, timeout: Duration) -> GitSummary {
 
 /// 解析 `git status --porcelain=v2 --branch` 输出
 pub fn parse_porcelain_v2(output: &str) -> GitSummary {
+    parse_porcelain_v2_with_head_flag(output).0
+}
+
+fn parse_porcelain_v2_with_head_flag(output: &str) -> (GitSummary, bool) {
     let mut summary = GitSummary {
         is_repo: true,
         ..Default::default()
@@ -178,11 +185,66 @@ pub fn parse_porcelain_v2(output: &str) -> GitSummary {
         }
     }
 
+    let has_head_commit = head_oid.is_some();
     if summary.detached_head && summary.branch.is_none() {
         summary.branch = head_oid;
     }
 
-    summary
+    (summary, has_head_commit)
+}
+
+/// 轻量读取 HEAD 最新一次提交的 Unix 秒级时间戳（仅读单笔 commit 对象，带超时与隐藏窗口保护）
+fn detect_last_commit_at(project_dir: &Path, timeout: Duration) -> Option<i64> {
+    let mut cmd = Command::new("git");
+    cmd.args(["--no-optional-locks", "log", "-1", "--format=%ct"])
+        .current_dir(project_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+
+    let mut child = cmd.spawn().ok()?;
+    let stdout_handle = child.stdout.take().map(|mut pipe| {
+        thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    });
+
+    let limit = timeout.min(Duration::from_secs(1));
+    let start = Instant::now();
+    let ok = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.success(),
+            Ok(None) => {
+                if start.elapsed() >= limit {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break false;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => break false,
+        }
+    };
+
+    let stdout_bytes = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    if !ok {
+        return None;
+    }
+    String::from_utf8_lossy(&stdout_bytes)
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|&ts| ts > 0)
 }
 
 /// 轻量检测仓库是否配置了至少一个远端（优先零子进程读取 `.git/config`，worktree 或含 include 时回退 `git remote`）
@@ -331,6 +393,12 @@ u UU N... 100644 100644 100644 100644 a b c conflict.rs
         run_git_ok(&repo, &["init", "-b", "main"]);
         run_git_ok(&repo, &["config", "user.email", "tester@example.com"]);
         run_git_ok(&repo, &["config", "user.name", "Tester"]);
+
+        // 0. 刚初始化尚无任何提交的空仓库：last_commit_at 应为 None
+        let s_empty = probe_git_summary(&repo, DEFAULT_GIT_PROBE_TIMEOUT);
+        assert!(s_empty.is_repo);
+        assert!(s_empty.last_commit_at.is_none());
+
         fs::write(repo.join("README.md"), "init\n").unwrap();
         run_git_ok(&repo, &["add", "README.md"]);
         run_git_ok(&repo, &["commit", "-m", "init"]);
@@ -344,6 +412,10 @@ u UU N... 100644 100644 100644 100644 a b c conflict.rs
 
         let s_local = probe_git_summary(&repo, DEFAULT_GIT_PROBE_TIMEOUT);
         assert!(s_local.is_repo);
+        assert!(
+            s_local.last_commit_at.is_some_and(|ts| ts > 1_000_000_000),
+            "已有提交的仓库应采集到有效 Unix 提交时间戳"
+        );
         assert!(!s_local.has_remote);
         assert!(s_local.upstream.is_none());
         assert!(!s_local.is_unpublished_branch());
