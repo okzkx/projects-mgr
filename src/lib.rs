@@ -5,6 +5,7 @@ pub mod cli;
 pub mod files;
 pub mod git;
 pub mod logging;
+pub mod mcp;
 pub mod model;
 pub mod monitor;
 pub mod navigation;
