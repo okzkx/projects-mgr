@@ -67,6 +67,10 @@ import type {
   GitHistoryReq,
   GitLoadBundleDto,
   GitLoadBundleReq,
+  GitAutoCommitCancelDto,
+  GitAutoCommitJobDto,
+  GitAutoCommitStartReq,
+  GitAutoCommitStatusDto,
   GitMergeChainExecuteReq,
   GitMergeChainOutcomeDto,
   GitMergeChainPreviewDto,
@@ -282,6 +286,22 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto> {
     return invoke<GitMergeChainOutcomeDto>('git_execute_merge_chain', { req });
+  }
+
+  gitAutoCommitStatus(repoPath: string): Promise<GitAutoCommitStatusDto> {
+    return invoke<GitAutoCommitStatusDto>('git_auto_commit_status', { repoPath });
+  }
+
+  gitAutoCommitStart(req: GitAutoCommitStartReq): Promise<GitAutoCommitJobDto> {
+    return invoke<GitAutoCommitJobDto>('git_auto_commit_start', { req });
+  }
+
+  gitAutoCommitCancel(repoPath: string): Promise<GitAutoCommitCancelDto> {
+    return invoke<GitAutoCommitCancelDto>('git_auto_commit_cancel', { repoPath });
+  }
+
+  gitAutoCommitDismiss(repoPath: string): Promise<boolean> {
+    return invoke<boolean>('git_auto_commit_dismiss', { repoPath });
   }
 
   // 开发步骤专题转发

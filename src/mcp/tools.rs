@@ -12,7 +12,8 @@ use crate::model::{ActiveTopic, path_compare_key};
 use crate::navigation::NavigationTarget;
 use crate::service::{
     FilesContentSearchReq, FilesCreateReq, FilesFuzzySearchReq, FilesListDirReq, FilesPathReq,
-    FilesReadReq, FilesRenameReq, FilesResolveLocationReq, FilesSaveReq, GitBranchCheckoutReq,
+    FilesReadReq, FilesRenameReq, FilesResolveLocationReq, FilesSaveReq, GitAutoCommitStartReq,
+    GitBranchCheckoutReq,
     GitBranchCreateReq, GitBranchDeleteReq, GitCommitDetailReq, GitCommitFileDiffReq,
     GitCommitReq, GitDiscardReq, GitHistoryReq, GitLoadBundleReq, GitMergeChainExecuteReq,
     GitMergeChainPreviewReq, GitRepoStateReq, GitStageReq, GitStashReq, GitWorkingDiffReq,
@@ -62,6 +63,10 @@ const APP_ONLY_TOOL_SPECS: &[(&str, &str)] = &[
     ("pm_git_push_branch", "用户显式确认后推送当前分支到远端"),
     ("pm_git_preview_merge_chain", "预览灯笼合并分支计划与冲突"),
     ("pm_git_execute_merge_chain", "执行灯笼合并分支计划"),
+    ("pm_git_auto_commit_status", "查询本地 AI 自动分步提交 CLI 状态与当前任务"),
+    ("pm_git_auto_commit_start", "在后台启动本地 AI 自动分步提交任务"),
+    ("pm_git_auto_commit_cancel", "取消正在运行的自动分步提交后台任务"),
+    ("pm_git_auto_commit_dismiss", "关闭已完成或失败的自动提交横幅记录"),
     // 开发步骤看板（严格单路径 .agents/steps，4）
     ("pm_steps_load_workspace", "解析项目 .agents/steps 完整路线图与登记处"),
     ("pm_steps_get_signature", "获取 .agents/steps 目录指纹"),
@@ -339,6 +344,22 @@ pub fn dispatch_tool_call(
         "pm_git_execute_merge_chain" => {
             let req: GitMergeChainExecuteReq = parse_req(args)?;
             wrap_ok(git_svc::git_execute_merge_chain(&req).map_err(err_s)?)
+        }
+        "pm_git_auto_commit_status" => {
+            let repo_path = req_str(args, "repoPath")?;
+            wrap_ok(svc.auto_commit_runner().status(&repo_path))
+        }
+        "pm_git_auto_commit_start" => {
+            let req: GitAutoCommitStartReq = parse_req(args)?;
+            wrap_ok(svc.auto_commit_runner().start(&req).map_err(err_s)?)
+        }
+        "pm_git_auto_commit_cancel" => {
+            let repo_path = req_str(args, "repoPath")?;
+            wrap_ok(svc.auto_commit_runner().cancel(&repo_path))
+        }
+        "pm_git_auto_commit_dismiss" => {
+            let repo_path = req_str(args, "repoPath")?;
+            wrap_ok(svc.auto_commit_runner().dismiss(&repo_path))
         }
 
         // Steps（4）

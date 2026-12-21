@@ -369,3 +369,40 @@ export interface GitMergeChainOutcomeDto {
   remainingRebased: number;
   summary: string;
 }
+
+export interface GitAutoCommitStartReq {
+  repoPath: string;
+  branch?: string | null;
+  split?: boolean;
+  push?: boolean;
+}
+
+export interface GitAutoCommitJobDto {
+  id: string;
+  repoPath: string;
+  branch: string;
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled';
+  split: boolean;
+  push: boolean;
+  startedAt: number;
+  finishedAt: number | null;
+  phase: string;
+  stepCount: number;
+  commitsCreated: number;
+  remainingDirty: number | null;
+  summary: string;
+  error: string | null;
+  conversationId: string | null;
+}
+
+export interface GitAutoCommitStatusDto {
+  available: boolean;
+  cliBin: string | null;
+  cliSource: string;
+  job: GitAutoCommitJobDto | null;
+}
+
+export interface GitAutoCommitCancelDto {
+  cancelled: boolean;
+  job: GitAutoCommitJobDto | null;
+}

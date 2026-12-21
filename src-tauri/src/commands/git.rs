@@ -3,6 +3,7 @@
 use tauri::State;
 
 use projects_mgr::service::{
+    GitAutoCommitCancelDto, GitAutoCommitJobDto, GitAutoCommitStartReq, GitAutoCommitStatusDto,
     GitBranchCheckoutReq, GitBranchCreateReq, GitBranchDeleteReq, GitCommitDetailDto,
     GitCommitDetailReq, GitCommitFileDiffReq, GitCommitHistoryPageDto, GitCommitReq,
     GitDiscardReq, GitFetchAllResultDto, GitFetchItemDto, GitHistoryReq, GitLoadBundleDto,
@@ -182,5 +183,50 @@ pub async fn git_execute_merge_chain(
     tauri::async_runtime::spawn_blocking(move || git_svc::git_execute_merge_chain(&req))
         .await
         .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn git_auto_commit_status(
+    state: State<'_, AppState>,
+    repo_path: String,
+) -> Result<GitAutoCommitStatusDto, String> {
+    let runner = state.workspace.auto_commit_runner();
+    tauri::async_runtime::spawn_blocking(move || runner.status(&repo_path))
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn git_auto_commit_start(
+    state: State<'_, AppState>,
+    req: GitAutoCommitStartReq,
+) -> Result<GitAutoCommitJobDto, String> {
+    let runner = state.workspace.auto_commit_runner();
+    tauri::async_runtime::spawn_blocking(move || runner.start(&req))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn git_auto_commit_cancel(
+    state: State<'_, AppState>,
+    repo_path: String,
+) -> Result<GitAutoCommitCancelDto, String> {
+    let runner = state.workspace.auto_commit_runner();
+    tauri::async_runtime::spawn_blocking(move || runner.cancel(&repo_path))
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn git_auto_commit_dismiss(
+    state: State<'_, AppState>,
+    repo_path: String,
+) -> Result<bool, String> {
+    let runner = state.workspace.auto_commit_runner();
+    tauri::async_runtime::spawn_blocking(move || runner.dismiss(&repo_path))
+        .await
         .map_err(map_err)
 }

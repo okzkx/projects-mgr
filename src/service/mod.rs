@@ -1,6 +1,7 @@
 //! 纯 Rust 业务服务层：统一纯 JSON 契约，零界面框架（无 `tauri::`）耦合，同时支持主动事件推送与轻量状态指纹探针。
 
 pub mod ai;
+pub mod auto_commit;
 pub mod files;
 pub mod git;
 pub mod navigation;
@@ -16,6 +17,11 @@ pub use ai::{
     ai_chat_load, ai_chat_new_session, ai_chat_select_session, ai_chat_send, ai_delete_profile,
     ai_extract_reply_links, ai_get_overview, ai_parse_commit_message, ai_probe_profile,
     ai_save_profile, ai_set_default_profile, ai_set_profile_secret, ai_start_workflow,
+};
+
+pub use auto_commit::{
+    AutoCommitRunner, GitAutoCommitCancelDto, GitAutoCommitJobDto, GitAutoCommitStartReq,
+    GitAutoCommitStatusDto,
 };
 
 pub use files::{

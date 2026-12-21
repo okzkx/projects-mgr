@@ -48,6 +48,10 @@ import type {
   GitHistoryReq,
   GitLoadBundleDto,
   GitLoadBundleReq,
+  GitAutoCommitCancelDto,
+  GitAutoCommitJobDto,
+  GitAutoCommitStartReq,
+  GitAutoCommitStatusDto,
   GitMergeChainExecuteReq,
   GitMergeChainOutcomeDto,
   GitMergeChainPreviewDto,
@@ -357,6 +361,22 @@ export class McpAppTransport implements ProjectsMgrTransport {
 
   gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto> {
     return this.callTool<GitMergeChainOutcomeDto>('pm_git_execute_merge_chain', { req });
+  }
+
+  gitAutoCommitStatus(repoPath: string): Promise<GitAutoCommitStatusDto> {
+    return this.callTool<GitAutoCommitStatusDto>('pm_git_auto_commit_status', { repoPath });
+  }
+
+  gitAutoCommitStart(req: GitAutoCommitStartReq): Promise<GitAutoCommitJobDto> {
+    return this.callTool<GitAutoCommitJobDto>('pm_git_auto_commit_start', { req });
+  }
+
+  gitAutoCommitCancel(repoPath: string): Promise<GitAutoCommitCancelDto> {
+    return this.callTool<GitAutoCommitCancelDto>('pm_git_auto_commit_cancel', { repoPath });
+  }
+
+  gitAutoCommitDismiss(repoPath: string): Promise<boolean> {
+    return this.callTool<boolean>('pm_git_auto_commit_dismiss', { repoPath });
   }
 
   // 开发步骤专题
