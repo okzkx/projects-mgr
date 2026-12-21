@@ -21,7 +21,7 @@ impl ThemeId {
 
     pub const fn short_label(self) -> &'static str {
         match self {
-            Self::Light => "清爽浅色（默认）",
+            Self::Light => "暖纸浅色（默认）",
             Self::Dark => "深色",
             Self::WarmBeige => "米黄羊皮纸",
         }
@@ -89,40 +89,40 @@ pub mod metrics {
 }
 
 impl ThemePalette {
-    /// 默认清爽浅色（对齐 agy-git / agy-steps / agy-files 浅色语义）
+    /// 默认暖纸浮卡浅色（暖米画布 + 象牙白浮卡 + 深墨蓝主色，对齐用户级 Tauri UI 基线）
     pub const fn light() -> Self {
         Self {
             id: ThemeId::Light,
-            name: "清爽浅色（默认）",
+            name: "暖纸浅色（默认）",
 
-            bg_canvas: 0xFFFFFF,
-            bg_topbar: 0xF6F7F9,
-            bg_sidebar: 0xF6F7F9,
-            bg_statusbar: 0xEEF0F4,
-            bg_panel: 0xFFFFFF,
-            bg_card: 0xF7F8FA,
-            bg_card_hover: 0xEEF0F4,
-            bg_card_active: 0xE6ECF7,
-            bg_input: 0xFFFFFF,
-            bg_track: 0xE2E6EC,
-            bg_modal_backdrop: 0x0F172A,
+            bg_canvas: 0xF8F4D8,
+            bg_topbar: 0xEFE9CA,
+            bg_sidebar: 0xF4EFD2,
+            bg_statusbar: 0xEFE9CA,
+            bg_panel: 0xFCFCF3,
+            bg_card: 0xFCFCF3,
+            bg_card_hover: 0xF4F0D8,
+            bg_card_active: 0xE6E9E0,
+            bg_input: 0xFCFCF3,
+            bg_track: 0xDDD6B8,
+            bg_modal_backdrop: 0x2A2412,
 
-            border_subtle: 0xECEFF4,
-            border_strong: 0xD2D8E2,
+            border_subtle: 0xEAE4CA,
+            border_strong: 0xDDD6B8,
 
-            text_primary: 0x181A1F,
-            text_secondary: 0x525A67,
-            text_muted: 0x7A8394,
-            text_on_accent: 0xFFFFFF,
+            text_primary: 0x2C2A24,
+            text_secondary: 0x5A574D,
+            text_muted: 0x7F7B6E,
+            text_on_accent: 0xFCFCF3,
 
-            accent_primary: 0x1D5FD6,
-            accent_emerald: 0x157A4B,
-            accent_amber: 0xA85C08,
-            accent_rose: 0xC81E3E,
-            accent_violet: 0x6D3FD6,
+            accent_primary: 0x1B568E,
+            accent_emerald: 0x16794F,
+            accent_amber: 0xA6520A,
+            accent_rose: 0xC23030,
+            accent_violet: 0x6D47A8,
 
-            font_ui: "Segoe UI Variable",
-            font_mono: "Cascadia Code",
+            font_ui: "Inter Variable",
+            font_mono: "JetBrains Mono Variable",
         }
     }
 

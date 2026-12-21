@@ -16,8 +16,8 @@ pub struct ShortcutEntry {
 pub const SHORTCUT_REGISTRY: &[ShortcutEntry] = &[
     ShortcutEntry {
         id: "topic_overview",
-        binding: "ctrl-0",
-        display_keys: "Ctrl+0",
+        binding: "ctrl-4",
+        display_keys: "Ctrl+4",
         label: "打开全部项目总览指挥台",
         category: "导航与专题",
     },
@@ -120,6 +120,27 @@ pub const SHORTCUT_REGISTRY: &[ShortcutEntry] = &[
         category: "编辑与工作区",
     },
     ShortcutEntry {
+        id: "zoom_in",
+        binding: "ctrl-=",
+        display_keys: "Ctrl+=",
+        label: "放大桌面界面缩放 (+10%)",
+        category: "视图与缩放",
+    },
+    ShortcutEntry {
+        id: "zoom_out",
+        binding: "ctrl--",
+        display_keys: "Ctrl+-",
+        label: "缩小桌面界面缩放 (-10%)",
+        category: "视图与缩放",
+    },
+    ShortcutEntry {
+        id: "zoom_reset",
+        binding: "ctrl-0",
+        display_keys: "Ctrl+0",
+        label: "重置桌面界面缩放到 100%",
+        category: "视图与缩放",
+    },
+    ShortcutEntry {
         id: "shortcuts_help",
         binding: "ctrl-/",
         display_keys: "Ctrl+/",
@@ -167,7 +188,9 @@ mod tests {
             assert!(!entry.display_keys.is_empty());
             assert!(!entry.label.is_empty());
         }
-        assert_eq!(shortcut_hint("topic_overview"), Some("Ctrl+0"));
+        assert_eq!(shortcut_hint("topic_overview"), Some("Ctrl+4"));
+        assert_eq!(shortcut_hint("zoom_reset"), Some("Ctrl+0"));
+        assert_eq!(shortcut_hint("zoom_in"), Some("Ctrl+="));
         assert_eq!(shortcut_hint("toggle_chat"), Some("Ctrl+J"));
         assert_eq!(shortcut_hint("shortcuts_help"), Some("Ctrl+/"));
     }

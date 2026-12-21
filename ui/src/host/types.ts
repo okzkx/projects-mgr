@@ -23,8 +23,11 @@ export interface HostBridge {
   readonly shortcutProfile: ShortcutProfile;
   readonly canPickDirectory: boolean;
   readonly canControlWindow: boolean;
+  readonly canToggleTheme: boolean;
+  readonly canZoomUi: boolean;
   pickDirectory(title?: string, defaultPath?: string): Promise<string | null>;
   setWindowTitle(title: string): Promise<void>;
+  setUiZoom?(zoom: number): Promise<number>;
   dispatchHostPrompt?(payload: HostPromptDispatchPayload): Promise<void>;
   openHostFile?(absPath: string): Promise<boolean>;
   getHostThemeVariables?(): Record<string, string>;

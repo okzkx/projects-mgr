@@ -9,7 +9,26 @@ use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WindowEvent};
 use projects_mgr::cli::CliOptions;
 use projects_mgr::logging;
 use projects_mgr::service::{ServiceEvent, WorkspaceService};
-use projects_mgr::storage::{DisplayRect, sanitize_window_bounds};
+use projects_mgr::storage::{DisplayRect, clamp_ui_zoom, sanitize_window_bounds};
+
+#[tauri::command]
+fn set_ui_zoom(app: tauri::AppHandle, zoom: f64) -> Result<f64, String> {
+    let clamped = clamp_ui_zoom(zoom);
+    if let Some(win) = app.get_webview_window("main") {
+        win.set_zoom(clamped)
+            .map_err(|e| format!("设置原生界面缩放失败：{e}"))?;
+    }
+    Ok(clamped)
+}
+
+#[tauri::command]
+fn force_close_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("main") {
+        win.destroy()
+            .map_err(|e| format!("关闭窗口失败：{e}"))?;
+    }
+    Ok(())
+}
 
 pub struct AppState {
     pub workspace: WorkspaceService,
@@ -62,6 +81,8 @@ pub fn run(opts: CliOptions) {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_ui_zoom,
+            force_close_window,
             commands::workspace::workspace_bootstrap,
             commands::workspace::workspace_list_projects,
             commands::workspace::workspace_state_signature,
@@ -172,6 +193,10 @@ fn restore_window_bounds(window: &tauri::WebviewWindow, svc: &WorkspaceService) 
     let _ = window.set_position(LogicalPosition::new(f64::from(safe.x), f64::from(safe.y)));
     if saved.maximized {
         let _ = window.maximize();
+    }
+    let clamped_zoom = clamp_ui_zoom(saved.ui_zoom);
+    if (clamped_zoom - 1.0).abs() > f64::EPSILON {
+        let _ = window.set_zoom(clamped_zoom);
     }
 }
 

@@ -19,6 +19,8 @@
   font-family: var(--font-ui);
   font-size: 13px;
   line-height: 1.45;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -29,6 +31,21 @@
 .pm-root select {
   font-family: inherit;
   color: inherit;
+}
+
+/* 去除鼠标点击产生的原生粗黑焦点框，保留键盘导航柔和墨蓝光环 */
+.pm-root :focus {
+  outline: none;
+}
+
+.pm-root button:focus-visible,
+.pm-root [role='button']:focus-visible,
+.pm-root a:focus-visible,
+.pm-root input:focus-visible,
+.pm-root select:focus-visible,
+.pm-root textarea:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 36%, transparent);
 }
 
 .pm-root .pm-mono {
@@ -259,13 +276,16 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-card);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .pm-root .pm-ov-card:hover {
   border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .pm-root .pm-ov-card-head {
@@ -549,6 +569,8 @@
 .pm-root .pm-topbar {
   height: 40px;
   flex: none;
+  position: relative;
+  z-index: 25;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -769,6 +791,123 @@
   background: var(--success-soft);
   color: var(--success);
   border-color: color-mix(in srgb, var(--success) 28%, transparent);
+}
+
+/* 桌面端原生 UI 缩放胶囊（80%–150%，AGY 插件端按能力标志隐藏） */
+.pm-root .pm-zoom-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pm-root .pm-zoom-capsule {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 2px;
+  border-radius: 99px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+  gap: 1px;
+}
+
+.pm-root .pm-zoom-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.pm-root .pm-zoom-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+
+.pm-root .pm-zoom-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+
+.pm-root .pm-zoom-val {
+  min-width: 42px;
+  height: 22px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.pm-root .pm-zoom-val:hover {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+
+.pm-root .pm-zoom-val.is-custom {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pm-root .pm-zoom-menu {
+  position: absolute;
+  top: 32px;
+  right: 0;
+  width: 138px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pm-root .pm-zoom-menu-head {
+  padding: 4px 8px;
+  font-size: 10.5px;
+  color: var(--fg-muted);
+}
+
+.pm-root .pm-zoom-opt {
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-primary);
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  text-align: left;
+}
+
+.pm-root .pm-zoom-opt:hover {
+  background: var(--bg-hover);
+}
+
+.pm-root .pm-zoom-opt.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* 主题切换控件 */
@@ -1023,16 +1162,18 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
+  box-shadow: var(--shadow-card);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.14s ease;
 }
 
 .pm-root .pm-proj-card:hover {
   border-color: var(--border-strong);
   background: var(--bg-hover);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .pm-root .pm-proj-card.is-selected {
@@ -1239,6 +1380,7 @@
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1276,6 +1418,7 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-card);
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 6px;

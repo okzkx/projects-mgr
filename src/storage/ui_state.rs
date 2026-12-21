@@ -13,6 +13,17 @@ pub const DEFAULT_WINDOW_WIDTH: f32 = 1320.0;
 pub const DEFAULT_WINDOW_HEIGHT: f32 = 820.0;
 pub const MIN_WINDOW_WIDTH: f32 = 880.0;
 pub const MIN_WINDOW_HEIGHT: f32 = 560.0;
+pub const DEFAULT_UI_ZOOM: f64 = 1.0;
+pub const MIN_UI_ZOOM: f64 = 0.8;
+pub const MAX_UI_ZOOM: f64 = 1.5;
+
+/// 将桌面原生 WebView 缩放系数安全钳位在 `[0.8, 1.5]` 并保留两位小数（非法浮点回退 `1.0`）
+pub fn clamp_ui_zoom(zoom: f64) -> f64 {
+    if !zoom.is_finite() {
+        return DEFAULT_UI_ZOOM;
+    }
+    (zoom.clamp(MIN_UI_ZOOM, MAX_UI_ZOOM) * 100.0).round() / 100.0
+}
 
 /// 持久化于 `%LOCALAPPDATA%\projects-mgr\ui_state.json` 的界面布局记忆
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -41,6 +52,8 @@ pub struct UiLayoutState {
     pub chat_drawer_width: f32,
     #[serde(default)]
     pub theme_id: ThemeId,
+    #[serde(default = "default_ui_zoom")]
+    pub ui_zoom: f64,
 }
 
 fn default_window_width() -> f32 {
@@ -59,6 +72,10 @@ fn default_chat_drawer_width() -> f32 {
     360.0
 }
 
+fn default_ui_zoom() -> f64 {
+    DEFAULT_UI_ZOOM
+}
+
 impl Default for UiLayoutState {
     fn default() -> Self {
         Self {
@@ -74,6 +91,7 @@ impl Default for UiLayoutState {
             chat_drawer_open: false,
             chat_drawer_width: default_chat_drawer_width(),
             theme_id: ThemeId::Light,
+            ui_zoom: DEFAULT_UI_ZOOM,
         }
     }
 }
@@ -206,6 +224,7 @@ impl UiStateStore {
         state.sidebar_width = state
             .sidebar_width
             .clamp(metrics::MIN_SIDEBAR_WIDTH, metrics::MAX_SIDEBAR_WIDTH);
+        state.ui_zoom = clamp_ui_zoom(state.ui_zoom);
         state
     }
 
@@ -324,10 +343,36 @@ mod tests {
             chat_drawer_open: true,
             chat_drawer_width: 400.0,
             theme_id: ThemeId::WarmBeige,
+            ui_zoom: 1.2,
         };
         store.save(&state).unwrap();
 
         let reloaded = store.load();
         assert_eq!(reloaded, state);
+    }
+
+    #[test]
+    fn defaults_and_clamps_ui_zoom_for_legacy_and_extreme_values() {
+        assert_eq!(clamp_ui_zoom(f64::NAN), DEFAULT_UI_ZOOM);
+        assert_eq!(clamp_ui_zoom(f64::INFINITY), DEFAULT_UI_ZOOM);
+        assert_eq!(clamp_ui_zoom(0.2), MIN_UI_ZOOM);
+        assert_eq!(clamp_ui_zoom(2.8), MAX_UI_ZOOM);
+        assert_eq!(clamp_ui_zoom(1.246), 1.25);
+
+        let tmp = TempDir::new().unwrap();
+        let store = UiStateStore::in_data_dir(tmp.path());
+        std::fs::write(
+            store.file_path(),
+            r#"{"window_width":1320.0,"window_height":820.0,"theme_id":"light"}"#,
+        )
+        .unwrap();
+        let legacy = store.load();
+        assert_eq!(legacy.ui_zoom, DEFAULT_UI_ZOOM);
+
+        std::fs::write(store.file_path(), r#"{"ui_zoom":3.5}"#).unwrap();
+        assert_eq!(store.load().ui_zoom, MAX_UI_ZOOM);
+
+        std::fs::write(store.file_path(), r#"{"ui_zoom":0.3}"#).unwrap();
+        assert_eq!(store.load().ui_zoom, MIN_UI_ZOOM);
     }
 }

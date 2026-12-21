@@ -1,5 +1,6 @@
 import {
   applyDocumentTheme,
+  applyHostFonts,
   applyHostStyleVariables,
   type App as McpApp,
 } from '@modelcontextprotocol/ext-apps';
@@ -74,6 +75,8 @@ export class AgyHostBridge implements HostBridge {
   readonly shortcutProfile = 'embedded_safe' as const;
   readonly canPickDirectory = false;
   readonly canControlWindow = false;
+  readonly canToggleTheme = false;
+  readonly canZoomUi = false;
 
   private readonly app: McpApp;
   private readonly canSendMessage: boolean;
@@ -85,6 +88,9 @@ export class AgyHostBridge implements HostBridge {
 
   constructor(app: McpApp) {
     this.app = app;
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.host = 'mcp';
+    }
     const caps = app.getHostCapabilities() as
       | { message?: unknown; updateModelContext?: unknown }
       | undefined;
@@ -100,6 +106,7 @@ export class AgyHostBridge implements HostBridge {
       applyDocumentTheme(ctx.theme);
       if (typeof document !== 'undefined') {
         document.documentElement.dataset.theme = ctx.theme;
+        document.documentElement.style.colorScheme = ctx.theme;
       }
       this.themeMode = ctx.theme;
       for (const cb of this.modeListeners) {
@@ -112,6 +119,10 @@ export class AgyHostBridge implements HostBridge {
       for (const cb of this.varListeners) {
         cb(this.themeVars);
       }
+    }
+    const cssFonts = (ctx.styles as { css?: { fonts?: string } } | undefined)?.css?.fonts;
+    if (typeof cssFonts === 'string' && cssFonts.trim().length > 0) {
+      applyHostFonts(cssFonts);
     }
   }
 

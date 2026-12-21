@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './styles/fonts.css';
 import './styles/theme.css';
 import './styles/shell.css';
 import './styles/ai.css';
@@ -30,6 +31,9 @@ import type { NavigationTarget } from './types/files';
 import type { NavStateDto, PaletteActionDto } from './types/navigation';
 import type { SkillPreflightDto } from './types/skills';
 import {
+  DEFAULT_UI_ZOOM,
+  UI_ZOOM_STEP,
+  clampUiZoom,
   pathCompareKey,
   type ActiveTopic,
   type LegacyImportPreview,
@@ -62,6 +66,7 @@ const DEFAULT_UI_STATE: UiLayoutState = {
   chat_drawer_open: false,
   chat_drawer_width: 360,
   theme_id: 'light',
+  ui_zoom: DEFAULT_UI_ZOOM,
 };
 
 export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
@@ -74,6 +79,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   liveNavNonce = 0,
 }) => {
   const [loading, setLoading] = useState(true);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceSnapshotDto | null>(null);
   const [uiState, setUiState] = useState<UiLayoutState>(() => {
@@ -141,6 +147,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const toastIdRef = useRef(1);
   const focusSeqRef = useRef(1);
   const saveTimerRef = useRef<number | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const splitWrapRef = useRef<HTMLDivElement | null>(null);
   const uiStateRef = useRef<UiLayoutState>(uiState);
   uiStateRef.current = uiState;
@@ -188,6 +195,18 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [transport],
   );
 
+  // 同步文档 colorScheme（原生滚动条/表单控件与明暗主题一致）
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.colorScheme = uiState.theme_id === 'dark' ? 'dark' : 'light';
+  }, [uiState.theme_id]);
+
+  // 桌面原生 WebView 缩放同步（防启动闪烁铁律：必须门控在 prefsLoaded && canZoomUi）
+  useEffect(() => {
+    if (!prefsLoaded || !hostBridge.canZoomUi || !hostBridge.setUiZoom) return;
+    void hostBridge.setUiZoom(clampUiZoom(uiState.ui_zoom)).catch(() => {});
+  }, [hostBridge, prefsLoaded, uiState.ui_zoom]);
+
   // 订阅外部宿主注入的主题 CSS 变量与浅/深色模式切换（为 AGY / DSH 主题接管服务）
   useEffect(() => {
     const unsubVars = hostBridge.subscribeHostTheme?.((vars) => {
@@ -223,6 +242,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             ? 'files'
             : (initialTopic ?? boot.startup.initial_topic ?? boot.ui_state.active_topic ?? 'steps');
         const hostMode = hostBridge.getHostThemeMode?.() ?? null;
+        const resolvedTheme =
+          !hostBridge.canToggleTheme && hostMode !== null
+            ? hostMode
+            : (hostMode ?? boot.ui_state.theme_id);
         const narrowEmbedded =
           hostBridge.hostKind === 'agy' &&
           typeof window !== 'undefined' &&
@@ -231,10 +254,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           ...boot.ui_state,
           last_selected_project: resolvedProject,
           active_topic: resolvedTopic,
-          theme_id: hostMode ?? boot.ui_state.theme_id,
+          theme_id: resolvedTheme,
+          ui_zoom: clampUiZoom(boot.ui_state.ui_zoom),
           sidebar_collapsed: narrowEmbedded ? true : boot.ui_state.sidebar_collapsed,
         };
         setUiState(mergedUi);
+        setPrefsLoaded(true);
         const startOverview =
           initialOverview !== undefined ? initialOverview : Boolean(boot.startup.overview);
         setOverviewOpen(startOverview);
@@ -497,6 +522,41 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       .catch(() => {});
   }, [applyNavigationTarget, transport]);
 
+  const handleChangeZoom = useCallback(
+    (nextZoom: number) => {
+      if (!hostBridge.canZoomUi) return;
+      const clamped = clampUiZoom(nextZoom);
+      if (Math.abs(clamped - clampUiZoom(uiStateRef.current.ui_zoom)) < 0.001) return;
+      persistUiPatch({ ui_zoom: clamped }, true);
+    },
+    [hostBridge.canZoomUi, persistUiPatch],
+  );
+
+  const handleStepZoom = useCallback(
+    (delta: number) => {
+      if (!hostBridge.canZoomUi) return;
+      const current = clampUiZoom(uiStateRef.current.ui_zoom);
+      handleChangeZoom(clampUiZoom(current + delta));
+    },
+    [handleChangeZoom, hostBridge.canZoomUi],
+  );
+
+  // 桌面端 Ctrl+滚轮 持久化原生缩放（图片预览区自动避让）
+  useEffect(() => {
+    if (!hostBridge.canZoomUi) return;
+    const el = rootRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.deltaY === 0) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.fv-image-stage')) return;
+      e.preventDefault();
+      handleStepZoom(e.deltaY < 0 ? UI_ZOOM_STEP : -UI_ZOOM_STEP);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [handleStepZoom, hostBridge.canZoomUi]);
+
   // 键盘快捷键（尊重 HostBridge.shortcutProfile：embedded_safe 避让宿主冲突键位，desktop_full 启用全量键位）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -553,7 +613,28 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               .catch(() => {})
               .finally(() => setRefreshing(false));
           }
-        } else if (!e.shiftKey && k === '0') {
+        } else if (
+          hostBridge.canZoomUi &&
+          !e.shiftKey &&
+          (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd')
+        ) {
+          e.preventDefault();
+          handleStepZoom(UI_ZOOM_STEP);
+        } else if (
+          hostBridge.canZoomUi &&
+          !e.shiftKey &&
+          (e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract')
+        ) {
+          e.preventDefault();
+          handleStepZoom(-UI_ZOOM_STEP);
+        } else if (
+          hostBridge.canZoomUi &&
+          !e.shiftKey &&
+          (k === '0' || e.code === 'Digit0' || e.code === 'Numpad0')
+        ) {
+          e.preventDefault();
+          handleChangeZoom(DEFAULT_UI_ZOOM);
+        } else if (!e.shiftKey && k === '4') {
           e.preventDefault();
           applyNavigationTarget({ kind: 'overview' });
         } else if (!e.shiftKey && k === '1' && activeProject) {
@@ -595,9 +676,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   }, [
     activeProject,
     applyNavigationTarget,
+    handleChangeZoom,
     handleGoBack,
     handleGoForward,
+    handleStepZoom,
     hostBridge.aiMode,
+    hostBridge.canZoomUi,
     hostBridge.shortcutProfile,
     persistUiPatch,
     refreshing,
@@ -754,9 +838,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
   const handleChangeTheme = useCallback(
     (theme: ThemeId) => {
+      if (!hostBridge.canToggleTheme) return;
       persistUiPatch({ theme_id: theme }, true);
     },
-    [persistUiPatch],
+    [hostBridge.canToggleTheme, persistUiPatch],
   );
 
   const handleFetchAllRepos = useCallback(() => {
@@ -964,14 +1049,25 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         case 'open_shortcuts':
           setShortcutsOpen(true);
           break;
+        case 'zoom_in':
+          handleStepZoom(UI_ZOOM_STEP);
+          break;
+        case 'zoom_out':
+          handleStepZoom(-UI_ZOOM_STEP);
+          break;
+        case 'zoom_reset':
+          handleChangeZoom(DEFAULT_UI_ZOOM);
+          break;
       }
     },
     [
       activeProject,
       applyNavigationTarget,
       handleChangeTheme,
+      handleChangeZoom,
       handleFetchAllRepos,
       handleRefreshAll,
+      handleStepZoom,
       hostBridge.aiMode,
       persistUiPatch,
       pushToast,
@@ -1153,6 +1249,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
   return (
     <div
+      ref={rootRef}
       className="pm-root"
       data-theme={uiState.theme_id}
       style={hostCssVars as React.CSSProperties}
@@ -1193,7 +1290,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             applyNavigationTarget({ kind: 'overview' });
           }
         }}
+        showThemeSwitch={hostBridge.canToggleTheme}
         onChangeTheme={handleChangeTheme}
+        showZoomControl={hostBridge.canZoomUi}
+        uiZoom={clampUiZoom(uiState.ui_zoom)}
+        onChangeZoom={handleChangeZoom}
         onRefreshAll={handleRefreshAll}
         onOpenAddModal={() => setAddModalOpen(true)}
         onOpenPalette={(mode) => {

@@ -4,14 +4,14 @@ kind: segment
 id: "10.1"
 step: 10
 title: 暖纸浮卡主题离线字体与AGY宿主对齐
-status: planned
-status_label: 待开工
+status: completed
+status_label: 已收官
 summary: 升级默认浅色为暖纸浮卡主视觉并改用 color-mix 动态派生、去除点击粗黑焦点框、接入离线拉丁可变字体与防截断中文回退栈，并完成 AGY 双宿主题与字体能力门控
 ---
 
 # 10.1 暖纸浮卡主题离线字体与AGY宿主对齐
 
-> 状态：**⬜ 待开工**（2026-12-21 已立案）｜ 上级：[步骤 10：Tauri桌面质感字体与原生缩放规范对齐](../README.md)
+> 状态：**✅ 已收官**（2026-12-21）｜ 上级：[步骤 10：Tauri桌面质感字体与原生缩放规范对齐](../README.md)
 
 ## 计划
 
@@ -25,15 +25,15 @@ summary: 升级默认浅色为暖纸浮卡主视觉并改用 color-mix 动态派
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+已收官（2026-12-21）：已将默认浅色全面升级为暖纸浮卡主视觉（`#f8f4d8` 画布 + `#fcfcf3` 象牙白浮卡 + `#ddd6b8` 暖亚麻边 + 三层暖褐投影 + `#1b568e` 深墨蓝主色）与全量 `color-mix()` 动态派生并去除鼠标点击粗黑焦点框；已接入离线 Inter / JetBrains Mono 拉丁可变 `.woff2`（合计 `88.77 kB`）并将中文回退栈移至 `var()` 外侧；已在 `HostBridge` 补齐 `canToggleTheme`/`canZoomUi`/`setUiZoom?`，AGY 模式下自动接入 `applyHostFonts`/`colorScheme`/`data-host="mcp"` 并隐藏手动主题开关。`dist/agy-app.html` 为 `1,143.42 kB`（约 `1.09 MiB`）零外链，多宿主解耦审计与 119 项测试全绿。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 10.1.1 | 升级默认浅色为暖纸浮卡主视觉、全量切换 `color-mix()` 动态派生与去点击粗黑焦点框，并同步更新步骤自举测试计数 | 尚未开工 | 待施工 |
-| 10.1.2 | 安装并仅打包 Inter / JetBrains Mono 拉丁可变 `.woff2`，将中文回退栈移出 `var()` 外侧并补齐排版特征 | 尚未开工 | 待施工 |
-| 10.1.3 | 扩展 `HostBridge` 宿主能力标志，对齐 AGY `applyHostFonts` / `colorScheme` / `data-host` 并在插件端隐藏手动主题开关 | 尚未开工 | 待施工 |
+| 10.1.1 | 升级默认浅色为暖纸浮卡主视觉、全量切换 `color-mix()` 动态派生与去点击粗黑焦点框，并同步更新步骤自举测试计数 | 已落地暖纸浮卡色板、三层暖褐投影、`color-mix()` 动态派生与 `:focus-visible` 焦点环，WCAG 单测与 119 项测试全绿 | `ac41536` |
+| 10.1.2 | 安装并仅打包 Inter / JetBrains Mono 拉丁可变 `.woff2`，将中文回退栈移出 `var()` 外侧并补齐排版特征 | 已接入 `ui/src/styles/fonts.css`（两份拉丁可变字体共 `88.77 kB`）、外置中文回退栈与编辑器禁连字，`dist/agy-app.html` 零外链 | `9249095` |
+| 10.1.3 | 扩展 `HostBridge` 宿主能力标志，对齐 AGY `applyHostFonts` / `colorScheme` / `data-host` 并在插件端隐藏手动主题开关 | 已补齐 `canToggleTheme`/`canZoomUi`、`applyHostFonts`、`colorScheme`、`data-host` 并隐藏 AGY 手动主题开关，解耦审计全绿 | `945b66c` |
 
 ## 详细材料
 

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import type { HostBridge } from './types';
@@ -11,6 +12,14 @@ export class TauriHostBridge implements HostBridge {
   readonly shortcutProfile = 'desktop_full' as const;
   readonly canPickDirectory = true;
   readonly canControlWindow = true;
+  readonly canToggleTheme = true;
+  readonly canZoomUi = true;
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.host = 'tauri';
+    }
+  }
 
   async pickDirectory(title?: string, defaultPath?: string): Promise<string | null> {
     const selected = await open({
@@ -30,6 +39,14 @@ export class TauriHostBridge implements HostBridge {
       await getCurrentWindow().setTitle(title);
     } catch {
       // 忽略测试环境无原生窗体时的标题设置异常
+    }
+  }
+
+  async setUiZoom(zoom: number): Promise<number> {
+    try {
+      return await invoke<number>('set_ui_zoom', { zoom });
+    } catch {
+      return zoom;
     }
   }
 }
