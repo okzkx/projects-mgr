@@ -189,6 +189,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [transport],
   );
 
+  // 同步文档 colorScheme（原生滚动条/表单控件与明暗主题一致）
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.colorScheme = uiState.theme_id === 'dark' ? 'dark' : 'light';
+  }, [uiState.theme_id]);
+
   // 订阅外部宿主注入的主题 CSS 变量与浅/深色模式切换（为 AGY / DSH 主题接管服务）
   useEffect(() => {
     const unsubVars = hostBridge.subscribeHostTheme?.((vars) => {
@@ -224,6 +230,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             ? 'files'
             : (initialTopic ?? boot.startup.initial_topic ?? boot.ui_state.active_topic ?? 'steps');
         const hostMode = hostBridge.getHostThemeMode?.() ?? null;
+        const resolvedTheme =
+          !hostBridge.canToggleTheme && hostMode !== null
+            ? hostMode
+            : (hostMode ?? boot.ui_state.theme_id);
         const narrowEmbedded =
           hostBridge.hostKind === 'agy' &&
           typeof window !== 'undefined' &&
@@ -232,7 +242,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           ...boot.ui_state,
           last_selected_project: resolvedProject,
           active_topic: resolvedTopic,
-          theme_id: hostMode ?? boot.ui_state.theme_id,
+          theme_id: resolvedTheme,
           sidebar_collapsed: narrowEmbedded ? true : boot.ui_state.sidebar_collapsed,
         };
         setUiState(mergedUi);
@@ -755,9 +765,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
   const handleChangeTheme = useCallback(
     (theme: ThemeId) => {
+      if (!hostBridge.canToggleTheme) return;
       persistUiPatch({ theme_id: theme }, true);
     },
-    [persistUiPatch],
+    [hostBridge.canToggleTheme, persistUiPatch],
   );
 
   const handleFetchAllRepos = useCallback(() => {
@@ -1194,6 +1205,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             applyNavigationTarget({ kind: 'overview' });
           }
         }}
+        showThemeSwitch={hostBridge.canToggleTheme}
         onChangeTheme={handleChangeTheme}
         onRefreshAll={handleRefreshAll}
         onOpenAddModal={() => setAddModalOpen(true)}
