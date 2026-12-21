@@ -12,7 +12,7 @@ interface StatusBarProps {
 }
 
 const THEME_LABELS: Record<ThemeId, string> = {
-  light: '清爽浅色',
+  light: '暖纸浅色',
   dark: '深色',
   warm_beige: '米黄羊皮纸',
 };

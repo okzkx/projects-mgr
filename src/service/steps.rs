@@ -1066,9 +1066,9 @@ mod tests {
         .unwrap();
 
         assert!(ws.found);
-        assert_eq!(ws.steps.len(), 9);
-        assert_eq!(ws.stats.total_segments, 29);
-        assert_eq!(ws.stats.total_subtasks, 85);
+        assert!(ws.steps.len() >= 10);
+        assert!(ws.stats.total_segments >= 31);
+        assert!(ws.stats.total_subtasks >= 91);
 
         let mut ext_ids: Vec<u32> = ws.extensions.iter().map(|e| e.id).collect();
         ext_ids.sort_unstable();

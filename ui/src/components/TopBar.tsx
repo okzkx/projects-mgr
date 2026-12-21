@@ -27,6 +27,7 @@ interface TopBarProps {
   onToggleSplit: () => void;
   onSelectTopic: (topic: ActiveTopic) => void;
   onToggleOverview: () => void;
+  showThemeSwitch?: boolean;
   onChangeTheme: (theme: ThemeId) => void;
   onRefreshAll: () => void;
   onOpenAddModal: () => void;
@@ -38,9 +39,9 @@ interface TopBarProps {
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
-  { id: 'light', label: '浅色' },
+  { id: 'light', label: '暖纸' },
   { id: 'dark', label: '深色' },
-  { id: 'warm_beige', label: '米黄' },
+  { id: 'warm_beige', label: '羊皮纸' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -60,6 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSplit,
   onSelectTopic,
   onToggleOverview,
+  showThemeSwitch = true,
   onChangeTheme,
   onRefreshAll,
   onOpenAddModal,
@@ -212,20 +214,22 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        <div className="pm-theme-switch" role="radiogroup" aria-label="切换主题">
-          {THEME_OPTIONS.map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              role="radio"
-              aria-checked={themeId === opt.id}
-              className={`pm-theme-opt ${themeId === opt.id ? 'is-active' : ''}`}
-              onClick={() => onChangeTheme(opt.id)}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        {showThemeSwitch && (
+          <div className="pm-theme-switch" role="radiogroup" aria-label="切换主题">
+            {THEME_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={themeId === opt.id}
+                className={`pm-theme-opt ${themeId === opt.id ? 'is-active' : ''}`}
+                onClick={() => onChangeTheme(opt.id)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <button
           type="button"

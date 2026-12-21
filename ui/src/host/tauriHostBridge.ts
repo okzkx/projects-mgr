@@ -11,6 +11,14 @@ export class TauriHostBridge implements HostBridge {
   readonly shortcutProfile = 'desktop_full' as const;
   readonly canPickDirectory = true;
   readonly canControlWindow = true;
+  readonly canToggleTheme = true;
+  readonly canZoomUi = true;
+
+  constructor() {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.host = 'tauri';
+    }
+  }
 
   async pickDirectory(title?: string, defaultPath?: string): Promise<string | null> {
     const selected = await open({
