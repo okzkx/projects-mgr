@@ -60,7 +60,7 @@ const DEFAULT_UI_STATE: UiLayoutState = {
   window_height: 820,
   maximized: false,
   sidebar_collapsed: false,
-  sidebar_width: 296,
+  sidebar_width: 268,
   last_selected_project: null,
   active_topic: 'steps',
   chat_drawer_open: false,
@@ -1321,9 +1321,24 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             parentHints={workspace?.parent_hints ?? {}}
             selectedProjectPath={activeProject?.path ?? null}
             refreshing={refreshing}
+            lastUpdatedAt={lastUpdatedAt}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, sidebar_width: w }))}
             onResizeCommit={(w) => persistUiPatch({ sidebar_width: w }, true)}
             onSelectProject={handleSelectProject}
+            onSelectProjectToGit={(projectPath) =>
+              applyNavigationTarget({
+                kind: 'project_topic',
+                project_path: projectPath,
+                topic: 'git',
+              })
+            }
+            onSelectProjectToFixes={(projectPath) =>
+              applyNavigationTarget({
+                kind: 'step_registry',
+                project_path: projectPath,
+                sub_tab: 'fixes',
+              })
+            }
             onTogglePin={handleTogglePin}
             onRefreshAll={handleRefreshAll}
             onRefreshOne={handleRefreshOne}
