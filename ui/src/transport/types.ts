@@ -27,6 +27,14 @@ import type {
   GitWorkingStatusDto,
 } from '../types/git';
 import type {
+  StepsDocReadDto,
+  StepsDocReadReq,
+  StepsLocalAssetReq,
+  StepsSignatureDto,
+  StepsWorkspaceDto,
+  StepsWorkspaceReq,
+} from '../types/steps';
+import type {
   AddProjectResultDto,
   BatchAddResultDto,
   BootstrapDto,
@@ -88,4 +96,10 @@ export interface ProjectsMgrTransport {
   gitPushBranch(repoPath: string): Promise<string>;
   gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto>;
   gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto>;
+
+  // 开发步骤专题
+  stepsLoadWorkspace(req: StepsWorkspaceReq): Promise<StepsWorkspaceDto>;
+  stepsGetSignature(repoPath: string): Promise<StepsSignatureDto>;
+  stepsReadDoc(req: StepsDocReadReq): Promise<StepsDocReadDto>;
+  stepsReadLocalAsset(req: StepsLocalAssetReq): Promise<string | null>;
 }

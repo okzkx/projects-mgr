@@ -1,6 +1,7 @@
 //! 纯 Rust 业务服务层：统一纯 JSON 契约，零界面框架（无 `tauri::`）耦合，同时支持主动事件推送与轻量状态指纹探针。
 
 pub mod git;
+pub mod steps;
 pub mod workspace;
 
 pub use git::{
@@ -19,6 +20,14 @@ pub use git::{
     git_get_history, git_get_repo_state, git_get_working_diff, git_get_working_status,
     git_load_bundle, git_preview_merge_chain, git_push_branch, git_stage, git_stash_action,
     git_unstage,
+};
+pub use steps::{
+    StepsBranchSummaryDto, StepsDocReadDto, StepsDocReadReq, StepsDocRefDto,
+    StepsExtensionBulletDto, StepsExtensionDto, StepsFixDto, StepsGitContextDto,
+    StepsLocalAssetReq, StepsNextFocusDto, StepsNoteDto, StepsPromotedExtDto, StepsSegmentDto,
+    StepsSignatureDto, StepsStatsDto, StepsStepDto, StepsSubTaskDto, StepsTaskCommitDto,
+    StepsTocHeadingDto, StepsWorkspaceDto, StepsWorkspaceReq, slugify_heading, steps_get_signature,
+    steps_load_workspace, steps_read_doc, steps_read_local_asset,
 };
 pub use workspace::{
     AddProjectResultDto, BatchAddResultDto, BootstrapDto, ImportLegacyResultDto,

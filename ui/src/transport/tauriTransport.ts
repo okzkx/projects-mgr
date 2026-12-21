@@ -29,6 +29,14 @@ import type {
   GitWorkingStatusDto,
 } from '../types/git';
 import type {
+  StepsDocReadDto,
+  StepsDocReadReq,
+  StepsLocalAssetReq,
+  StepsSignatureDto,
+  StepsWorkspaceDto,
+  StepsWorkspaceReq,
+} from '../types/steps';
+import type {
   AddProjectResultDto,
   BatchAddResultDto,
   BootstrapDto,
@@ -222,5 +230,22 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto> {
     return invoke<GitMergeChainOutcomeDto>('git_execute_merge_chain', { req });
+  }
+
+  // 开发步骤专题转发
+  stepsLoadWorkspace(req: StepsWorkspaceReq): Promise<StepsWorkspaceDto> {
+    return invoke<StepsWorkspaceDto>('steps_load_workspace', { req });
+  }
+
+  stepsGetSignature(repoPath: string): Promise<StepsSignatureDto> {
+    return invoke<StepsSignatureDto>('steps_get_signature', { repoPath });
+  }
+
+  stepsReadDoc(req: StepsDocReadReq): Promise<StepsDocReadDto> {
+    return invoke<StepsDocReadDto>('steps_read_doc', { req });
+  }
+
+  stepsReadLocalAsset(req: StepsLocalAssetReq): Promise<string | null> {
+    return invoke<string | null>('steps_read_local_asset', { req });
   }
 }
