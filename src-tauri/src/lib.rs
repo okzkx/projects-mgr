@@ -119,6 +119,7 @@ pub fn run(opts: CliOptions) {
             commands::navigation::nav_state,
             commands::navigation::palette_commands,
             commands::navigation::palette_cross_search,
+            commands::navigation::shortcuts_list,
             commands::skills::skills_scan,
             commands::skills::skills_preflight,
             commands::skills::skills_install_one,

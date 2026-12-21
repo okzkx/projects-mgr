@@ -50,6 +50,7 @@ import type {
   NavStateDto,
   PaletteEntryDto,
   PaletteQueryReq,
+  ShortcutEntryDto,
 } from '../types/navigation';
 import type {
   GitBranchCheckoutReq,
@@ -364,6 +365,10 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   paletteCrossSearch(req: PaletteQueryReq): Promise<PaletteEntryDto[]> {
     return invoke<PaletteEntryDto[]>('palette_cross_search', { req });
+  }
+
+  shortcutsList(): Promise<ShortcutEntryDto[]> {
+    return invoke<ShortcutEntryDto[]>('shortcuts_list');
   }
 
   // .agents 技能中心转发

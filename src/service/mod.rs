@@ -48,7 +48,7 @@ pub use git::{
 };
 pub use navigation::{
     NavMoveResultDto, NavStateDto, PaletteActionDto, PaletteEntryDto, PaletteQueryReq,
-    palette_commands, palette_cross_search,
+    ShortcutEntryDto, list_shortcuts, palette_commands, palette_cross_search,
 };
 pub use skills::{
     CoreSkillEntryDto, CustomSkillEntryDto, SkillBackupActionResultDto, SkillCreateCustomReq,

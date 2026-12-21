@@ -39,3 +39,12 @@ export interface PaletteEntryDto {
   shortcut: string | null;
   action: PaletteActionDto;
 }
+
+export interface ShortcutEntryDto {
+  id: string;
+  binding: string;
+  displayKeys: string;
+  label: string;
+  category: string;
+  embeddedSafe: boolean;
+}

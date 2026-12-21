@@ -987,7 +987,8 @@
 .pm-root .pane-steps .detail-header-top {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
 }
 
 .pm-root .pane-steps .step-num-lg {
@@ -1001,8 +1002,8 @@
 }
 
 .pm-root .pane-steps .detail-title-wrap {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 200px;
+  min-width: 180px;
 }
 
 .pm-root .pane-steps .detail-title-line {
@@ -1030,6 +1031,7 @@
 .pm-root .pane-steps .detail-header-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   flex-shrink: 0;
 }

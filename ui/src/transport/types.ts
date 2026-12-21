@@ -48,6 +48,7 @@ import type {
   NavStateDto,
   PaletteEntryDto,
   PaletteQueryReq,
+  ShortcutEntryDto,
 } from '../types/navigation';
 import type {
   GitBranchCheckoutReq,
@@ -173,6 +174,7 @@ export interface ProjectsMgrTransport {
   navState(): Promise<NavStateDto>;
   paletteCommands(req: PaletteQueryReq): Promise<PaletteEntryDto[]>;
   paletteCrossSearch(req: PaletteQueryReq): Promise<PaletteEntryDto[]>;
+  shortcutsList(): Promise<ShortcutEntryDto[]>;
 
   // .agents 技能中心
   skillsScan(req: SkillsScanReq): Promise<SkillsScanReportDto>;

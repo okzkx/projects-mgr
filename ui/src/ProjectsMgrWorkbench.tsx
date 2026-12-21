@@ -15,6 +15,7 @@ import {
   SettingsSkillsModal,
   type SettingsModalTab,
 } from './components/SettingsSkillsModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { StatusBar } from './components/StatusBar';
 import { ToastBar, type ToastItem } from './components/ToastBar';
 import { TopBar } from './components/TopBar';
@@ -110,6 +111,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   // AI 设置、技能中心与流式工作流状态
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('ai');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [activeWorkflowRun, setActiveWorkflowRun] = useState<ActiveWorkflowRunState | null>(null);
   const [lastWorkflowReq, setLastWorkflowReq] = useState<AiStartWorkflowReq | null>(null);
   const [preflightMissing, setPreflightMissing] = useState<{
@@ -462,6 +464,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   // 键盘快捷键（尊重 HostBridge.shortcutProfile：embedded_safe 避让宿主冲突键位，desktop_full 启用全量键位）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
@@ -476,11 +479,16 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k = e.key.toLowerCase();
-        // Ctrl+K 跨专题聚合检索（双档安全可用）
+        // 双档通用：Ctrl+K 跨专题聚合检索、Ctrl+/ 快捷键速查表
         if (!e.shiftKey && k === 'k') {
           e.preventDefault();
           setPaletteMode('cross_search');
           setPaletteOpen(true);
+          return;
+        }
+        if (!e.shiftKey && (e.key === '/' || e.code === 'Slash')) {
+          e.preventDefault();
+          setShortcutsOpen((v) => !v);
           return;
         }
         if (hostBridge.shortcutProfile !== 'desktop_full') return;
@@ -495,6 +503,20 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         } else if (!e.shiftKey && k === 'j' && hostBridge.aiMode === 'builtin') {
           e.preventDefault();
           persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true);
+        } else if (!e.shiftKey && k === 'r') {
+          // 阻止 WebView 默认整页刷新，改为并发刷新全部监控项目
+          e.preventDefault();
+          if (!refreshing) {
+            setRefreshing(true);
+            void transport
+              .probeAllProjects(true)
+              .then((snap) => {
+                setWorkspace(snap);
+                setLastUpdatedAt(Date.now());
+              })
+              .catch(() => {})
+              .finally(() => setRefreshing(false));
+          }
         } else if (!e.shiftKey && k === '0') {
           e.preventDefault();
           applyNavigationTarget({ kind: 'overview' });
@@ -539,8 +561,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     applyNavigationTarget,
     handleGoBack,
     handleGoForward,
+    hostBridge.aiMode,
     hostBridge.shortcutProfile,
     persistUiPatch,
+    refreshing,
+    transport,
   ]);
 
   // 左右分屏拖拽调整比例
@@ -899,7 +924,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           }
           break;
         case 'open_shortcuts':
-          pushToast('快捷键速查表将在 8.5.3 接入。');
+          setShortcutsOpen(true);
           break;
       }
     },
@@ -1227,6 +1252,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         themeId={uiState.theme_id}
         hostKind={hostBridge.hostKind}
         lastUpdatedAt={lastUpdatedAt}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       <AddProjectModal
@@ -1258,6 +1284,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         hostBridge={hostBridge}
         onClose={() => setSettingsOpen(false)}
         onToast={pushToast}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        shortcutProfile={hostBridge.shortcutProfile}
+        transport={transport}
+        onClose={() => setShortcutsOpen(false)}
       />
 
       {preflightMissing && (

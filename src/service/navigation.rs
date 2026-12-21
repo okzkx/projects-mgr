@@ -6,7 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::git::{HistoryFilter, build_commit_graph, get_commit_history, is_git_repo};
-use crate::model::ThemeId;
+use crate::model::{SHORTCUT_REGISTRY, ThemeId};
 use crate::navigation::{NavigationHistory, NavigationTarget};
 use crate::palette::{
     PaletteAction, PaletteEntry, build_command_palette_entries, build_cross_topic_entries,
@@ -107,6 +107,43 @@ impl From<PaletteEntry> for PaletteEntryDto {
             action: e.action.into(),
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutEntryDto {
+    pub id: String,
+    pub binding: String,
+    pub display_keys: String,
+    pub label: String,
+    pub category: String,
+    pub embedded_safe: bool,
+}
+
+/// 同源导出全局快捷键注册表，并标明哪些键位在嵌入式宿主（`embedded_safe`）中可安全启用。
+pub fn list_shortcuts() -> Vec<ShortcutEntryDto> {
+    SHORTCUT_REGISTRY
+        .iter()
+        .map(|entry| {
+            let embedded_safe = matches!(
+                entry.id,
+                "nav_back"
+                    | "nav_forward"
+                    | "cross_topic_search"
+                    | "find_in_file"
+                    | "save_file"
+                    | "shortcuts_help"
+            );
+            ShortcutEntryDto {
+                id: entry.id.to_string(),
+                binding: entry.binding.to_string(),
+                display_keys: entry.display_keys.to_string(),
+                label: entry.label.to_string(),
+                category: entry.category.to_string(),
+                embedded_safe,
+            }
+        })
+        .collect()
 }
 
 /// 查询 `Ctrl+Shift+P` 统一命令面板候选项。
