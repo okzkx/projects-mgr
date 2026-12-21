@@ -130,8 +130,8 @@ fn m1_end_to_end_workspace_lifecycle_and_self_probe() {
     assert!(self_sum.exists);
     assert!(self_sum.git.is_repo);
     assert!(self_sum.steps.has_steps_dir);
-    assert_eq!(self_sum.steps.total_steps, 8);
-    assert_eq!(self_sum.steps.total_segments, 26);
+    assert_eq!(self_sum.steps.total_steps, 9);
+    assert_eq!(self_sum.steps.total_segments, 29);
 
     // 5. 侧栏筛选排序：置顶的 projects-mgr 始终第一位，有变更筛选命中 repo_a
     let ordered = filter_and_sort_projects(
