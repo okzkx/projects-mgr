@@ -109,25 +109,9 @@
   --hl-builtin: #0550ae;
   --hl-tag: #116329;
 
-  --font-ui: var(
-    --font-sans,
-    'Segoe UI Variable',
-    'Segoe UI',
-    'Microsoft YaHei UI',
-    'PingFang SC',
-    system-ui,
-    -apple-system,
-    sans-serif
-  );
-  --font-code: var(
-    --font-mono,
-    'Cascadia Code',
-    'Cascadia Mono',
-    'JetBrains Mono',
-    Consolas,
-    ui-monospace,
-    monospace
-  );
+  /* 中文字体回退栈必须写在 var(...) 逗号外侧，防止 AGY 宿主注入 --font-sans/--font-mono 时截断中文回退 */
+  --font-ui: var(--font-sans, 'Inter Variable'), 'Inter Variable', 'Noto Sans SC', 'Source Han Sans SC', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  --font-code: var(--font-mono, 'JetBrains Mono Variable'), 'JetBrains Mono Variable', 'Maple Mono NF CN', 'JetBrains Mono', 'Cascadia Code', Consolas, 'Noto Sans SC', ui-monospace, monospace;
   --radius-sm: 6px;
   --radius-md: 9px;
   --radius-lg: 12px;

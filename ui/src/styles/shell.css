@@ -19,6 +19,8 @@
   font-family: var(--font-ui);
   font-size: 13px;
   line-height: 1.45;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }

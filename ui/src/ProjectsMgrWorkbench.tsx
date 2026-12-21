@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './styles/fonts.css';
 import './styles/theme.css';
 import './styles/shell.css';
 import './styles/ai.css';
