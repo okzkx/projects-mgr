@@ -21,6 +21,9 @@ pub struct CliOptions {
     pub overview: bool,
     pub open_chat: bool,
     pub open_settings: Option<String>,
+    pub mcp_mode: bool,
+    pub app_html: Option<PathBuf>,
+    pub plugin_root: Option<PathBuf>,
 }
 
 impl CliOptions {
@@ -65,6 +68,50 @@ impl CliOptions {
                 }
             } else if let Some(val) = arg.strip_prefix("--topic=") {
                 opts.initial_topic = ActiveTopic::from_cli_arg(val);
+            } else if arg == "--mcp" {
+                opts.mcp_mode = true;
+            } else if arg == "--data-dir" || arg == "--data_dir" {
+                if let Some(val) = items.get(idx + 1) {
+                    let norm = normalize_project_path(val);
+                    if !norm.is_empty() {
+                        opts.state_dir = Some(PathBuf::from(norm));
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg
+                .strip_prefix("--data_dir=")
+                .or_else(|| arg.strip_prefix("--data-dir="))
+            {
+                let norm = normalize_project_path(val);
+                if !norm.is_empty() {
+                    opts.state_dir = Some(PathBuf::from(norm));
+                }
+            } else if arg == "--app-html" {
+                if let Some(val) = items.get(idx + 1) {
+                    let norm = normalize_project_path(val);
+                    if !norm.is_empty() {
+                        opts.app_html = Some(PathBuf::from(norm));
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--app-html=") {
+                let norm = normalize_project_path(val);
+                if !norm.is_empty() {
+                    opts.app_html = Some(PathBuf::from(norm));
+                }
+            } else if arg == "--plugin-root" {
+                if let Some(val) = items.get(idx + 1) {
+                    let norm = normalize_project_path(val);
+                    if !norm.is_empty() {
+                        opts.plugin_root = Some(PathBuf::from(norm));
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--plugin-root=") {
+                let norm = normalize_project_path(val);
+                if !norm.is_empty() {
+                    opts.plugin_root = Some(PathBuf::from(norm));
+                }
             } else if arg == "--state-dir" {
                 if let Some(val) = items.get(idx + 1) {
                     let norm = normalize_project_path(val);
@@ -229,5 +276,23 @@ mod tests {
         assert_eq!(opts.initial_topic, Some(ActiveTopic::Files));
         assert_eq!(opts.open_file.as_deref(), Some("src/ui/theme.rs"));
         assert_eq!(opts.search_query.as_deref(), Some("ThemePalette"));
+    }
+
+    #[test]
+    fn parses_mcp_and_data_dir_flags() {
+        let opts = CliOptions::parse_from([
+            "projects-mgr-mcp",
+            "--mcp",
+            "--data_dir=C:/Temp/pm_mcp_data/",
+            "--app-html=D:/repo/dist/agy-app.html",
+            "--plugin-root=D:/repo/",
+        ]);
+        assert!(opts.mcp_mode);
+        assert_eq!(opts.state_dir, Some(PathBuf::from(r"C:\Temp\pm_mcp_data")));
+        assert_eq!(
+            opts.app_html,
+            Some(PathBuf::from(r"D:\repo\dist\agy-app.html"))
+        );
+        assert_eq!(opts.plugin_root, Some(PathBuf::from(r"D:\repo")));
     }
 }
