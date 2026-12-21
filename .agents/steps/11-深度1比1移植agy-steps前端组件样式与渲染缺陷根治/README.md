@@ -4,8 +4,8 @@ kind: step
 id: 11
 title: 深度1比1移植agy-steps前端组件样式与渲染缺陷根治
 milestone: M11
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 保留纯 Rust 核心与 Tauri/AGY 双宿架构，1:1 移植 agy-steps 左侧高密度监控栏、右侧步骤详情与四大子视图组件样式，同步补齐内联分段探测、Frontmatter 跨目录文档与提交正文透传，彻底根治内联段点开空白、正文被压扁裁切、反引号原样渲染与提交 SHA 重复显示等渲染缺陷
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 11：深度 1 比 1 移植 agy-steps 前端组件样式与渲染缺陷根治
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 完整保留纯 Rust 业务内核与 Tauri 桌面版 + Antigravity MCP App 双宿架构，将 `agy-steps` 经过充分打磨的左侧多项目监控栏、右侧步骤详情页、全宽小步任务列表以及路线图/待修复/外置拓展/笔记库四大视图 1:1 移植到 `projects-mgr`，并从 Rust 数据层到前端样式层一次性根治实机暴露的全部渲染与数据缺陷；本步骤不替换 Tauri/Rust 框架，也不改变严格单路径 `.agents/steps` 约定。
 
