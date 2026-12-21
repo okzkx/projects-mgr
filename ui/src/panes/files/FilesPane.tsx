@@ -42,6 +42,7 @@ export interface FilesPaneProps {
   onNavigateGitFileHistory?: (relPath: string) => void;
   onNavigateGitChangeFile?: (relPath: string) => void;
   onOpenInSplit?: (relPath: string, line?: number | null) => void;
+  onOpenHostFile?: (relPath: string) => void;
   onFileSaved?: () => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
@@ -73,6 +74,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   onNavigateGitFileHistory,
   onNavigateGitChangeFile,
   onOpenInSplit,
+  onOpenHostFile,
   onFileSaved,
   onAttachAiContext,
   onToast,
@@ -685,6 +687,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
             onNavigateGitFileHistory={onNavigateGitFileHistory}
             onNavigateGitChangeFile={onNavigateGitChangeFile}
             onOpenInSplit={onOpenInSplit}
+            onOpenHostFile={onOpenHostFile}
             onAttachAiContext={onAttachAiContext}
           />
         </div>
