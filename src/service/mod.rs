@@ -49,8 +49,8 @@ pub use git::{
     git_create_branch, git_delete_branch, git_discard, git_execute_merge_chain,
     git_fetch_all_repos, git_fetch_repo, git_get_commit_detail, git_get_commit_file_diff,
     git_get_history, git_get_repo_state, git_get_working_diff, git_get_working_status,
-    git_load_bundle, git_preview_merge_chain, git_push_branch, git_stage, git_stash_action,
-    git_unstage,
+    git_load_bundle, git_preview_merge_chain, git_pull_branch, git_push_branch, git_stage,
+    git_stash_action, git_unstage,
 };
 pub use navigation::{
     NavMoveResultDto, NavStateDto, PaletteActionDto, PaletteEntryDto, PaletteQueryReq,

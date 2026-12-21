@@ -117,6 +117,7 @@ pub fn run(opts: CliOptions) {
             commands::git::git_stash_action,
             commands::git::git_fetch_repo,
             commands::git::git_fetch_all_repos,
+            commands::git::git_pull_branch,
             commands::git::git_push_branch,
             commands::git::git_preview_merge_chain,
             commands::git::git_execute_merge_chain,

@@ -159,6 +159,14 @@ pub async fn git_fetch_all_repos(
 }
 
 #[tauri::command]
+pub async fn git_pull_branch(repo_path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git_svc::git_pull_branch(&repo_path))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
 pub async fn git_push_branch(repo_path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git_svc::git_push_branch(&repo_path))
         .await

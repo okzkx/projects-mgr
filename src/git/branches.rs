@@ -1,8 +1,8 @@
-//! 分支与 Worktree 管理、Stash 暂存栈、单仓/全项目并发 Fetch 与安全 Push。
+//! 分支与 Worktree 管理、Stash 暂存栈、单仓/全项目并发 Fetch、安全 Pull 与安全 Push。
 //!
 //! 安全红线：
 //! - 删除分支一律使用 `git branch -d`（绝不静默使用 `-D` 强删未合入分支）；
-//! - 推送一律禁止 `--force`，自动识别是否缺少上游并安全使用 `-u origin <branch>`；
+//! - 拉取与推送一律禁止 `--force`，推送无上游时自动 `-u <remote> <branch>`；
 //! - 网络命令强制 `GIT_TERMINAL_PROMPT=0` 并带超时，无远端仓库安静跳过不报错。
 
 use std::path::Path;
@@ -375,4 +375,203 @@ pub fn push_branch_safe(repo_dir: &Path) -> Result<String> {
         bail!("推送失败：{}", out.stderr_string());
     }
     Ok(format!("已安全推送分支 {branch}"))
+}
+
+/// 安全拉取当前分支远端更新（非交互式带超时；优先沿用已配置上游，无上游时回退拉取远端同名分支）
+pub fn pull_branch_safe(repo_dir: &Path) -> Result<String> {
+    if !is_git_repo(repo_dir) {
+        bail!("当前目录不是 Git 仓库");
+    }
+    let remotes = list_remotes(repo_dir)?;
+    if remotes.is_empty() {
+        bail!("当前仓库尚未配置任何远端（remote），无法拉取");
+    }
+    let branch = run_git_text(repo_dir, &["symbolic-ref", "--short", "HEAD"], true)
+        .map(|s| s.trim().to_string())
+        .map_err(|_| anyhow::anyhow!("当前处于游离 HEAD 状态，请先切回本地分支再拉取"))?;
+
+    let before_head = run_git_text(repo_dir, &["rev-parse", "HEAD"], true)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let upstream_out = run_git_raw(
+        repo_dir,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+        GitRunOptions::read_only(),
+    )?;
+    let upstream_name = if upstream_out.success() {
+        let u = upstream_out.stdout_string().trim().to_string();
+        (!u.is_empty()).then_some(u)
+    } else {
+        None
+    };
+
+    let (source_label, out) = if let Some(ref upstream) = upstream_name {
+        (
+            upstream.clone(),
+            run_git_raw(repo_dir, &["pull"], GitRunOptions::network())?,
+        )
+    } else {
+        let target_remote = if remotes.iter().any(|r| r == "origin") {
+            "origin"
+        } else {
+            remotes[0].as_str()
+        };
+        (
+            format!("{target_remote}/{branch}"),
+            run_git_raw(
+                repo_dir,
+                &["pull", target_remote, &branch],
+                GitRunOptions::network(),
+            )?,
+        )
+    };
+
+    let stdout_raw = out.stdout_string();
+    let stdout_trimmed = stdout_raw.trim();
+    if !out.success() {
+        let stderr = out.stderr_string();
+        let detail = if !stderr.is_empty()
+            && !stdout_trimmed.is_empty()
+            && stdout_trimmed.contains("CONFLICT")
+        {
+            format!("{stdout_trimmed}\n{stderr}")
+        } else if !stderr.is_empty() {
+            stderr
+        } else if !stdout_trimmed.is_empty() {
+            stdout_trimmed.to_string()
+        } else {
+            format!("git pull 退出码 {}", out.exit_code)
+        };
+        bail!("拉取失败：{detail}");
+    }
+
+    let after_head = run_git_text(repo_dir, &["rev-parse", "HEAD"], true)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    if before_head.is_some() && before_head == after_head {
+        return Ok(format!("分支 {branch} 已与 {source_label} 保持最新"));
+    }
+
+    Ok(format!("已从 {source_label} 拉取更新到分支 {branch}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use tempfile::tempdir;
+
+    use super::*;
+
+    fn init_repo(dir: &Path) {
+        run_git_text(dir, &["init", "-b", "main"], false).unwrap();
+        run_git_text(dir, &["config", "user.email", "dev@example.com"], false).unwrap();
+        run_git_text(dir, &["config", "user.name", "Dev"], false).unwrap();
+    }
+
+    #[test]
+    fn pull_branch_safe_fast_forwards_and_detects_up_to_date() {
+        let tmp = tempdir().unwrap();
+        let bare = tmp.path().join("remote.git");
+        let work_a = tmp.path().join("work_a");
+        let work_b = tmp.path().join("work_b");
+        fs::create_dir_all(&bare).unwrap();
+        fs::create_dir_all(&work_a).unwrap();
+
+        run_git_text(&bare, &["init", "--bare", "-b", "main"], false).unwrap();
+        init_repo(&work_a);
+        fs::write(work_a.join("README.md"), "v1\n").unwrap();
+        run_git_text(&work_a, &["add", "-A"], false).unwrap();
+        run_git_text(&work_a, &["commit", "-m", "init"], false).unwrap();
+        run_git_text(
+            &work_a,
+            &["remote", "add", "origin", bare.to_str().unwrap()],
+            false,
+        )
+        .unwrap();
+        push_branch_safe(&work_a).unwrap();
+
+        // 克隆第二份工作区作为同步方
+        run_git_text(
+            tmp.path(),
+            &["clone", bare.to_str().unwrap(), work_b.to_str().unwrap()],
+            false,
+        )
+        .unwrap();
+        run_git_text(&work_b, &["config", "user.email", "dev@example.com"], false).unwrap();
+        run_git_text(&work_b, &["config", "user.name", "Dev"], false).unwrap();
+
+        // 在 work_a 产生新提交并推送到远端
+        fs::write(work_a.join("README.md"), "v2\n").unwrap();
+        run_git_text(&work_a, &["add", "-A"], false).unwrap();
+        run_git_text(&work_a, &["commit", "-m", "update v2"], false).unwrap();
+        push_branch_safe(&work_a).unwrap();
+
+        // work_b 执行安全 pull 应快进更新
+        let msg = pull_branch_safe(&work_b).unwrap();
+        assert!(msg.contains("已从 origin/main 拉取更新到分支 main"), "{msg}");
+        assert_eq!(fs::read_to_string(work_b.join("README.md")).unwrap().trim(), "v2");
+
+        // 再次 pull 应提示已是最新
+        let up_to_date = pull_branch_safe(&work_b).unwrap();
+        assert!(
+            up_to_date.contains("已与 origin/main 保持最新"),
+            "{up_to_date}"
+        );
+    }
+
+    #[test]
+    fn pull_branch_safe_works_without_upstream_and_guards_errors() {
+        let tmp = tempdir().unwrap();
+        let bare = tmp.path().join("remote.git");
+        let work_a = tmp.path().join("work_a");
+        let work_b = tmp.path().join("work_b");
+        let local_only = tmp.path().join("local_only");
+        fs::create_dir_all(&bare).unwrap();
+        fs::create_dir_all(&work_a).unwrap();
+        fs::create_dir_all(&work_b).unwrap();
+        fs::create_dir_all(&local_only).unwrap();
+
+        // 无远端仓库直接提示错误
+        init_repo(&local_only);
+        let no_remote_err = pull_branch_safe(&local_only).unwrap_err().to_string();
+        assert!(no_remote_err.contains("尚未配置任何远端"), "{no_remote_err}");
+
+        // 构造无上游但有远端同名分支的场景
+        run_git_text(&bare, &["init", "--bare", "-b", "main"], false).unwrap();
+        init_repo(&work_a);
+        fs::write(work_a.join("a.txt"), "hello\n").unwrap();
+        run_git_text(&work_a, &["add", "-A"], false).unwrap();
+        run_git_text(&work_a, &["commit", "-m", "init"], false).unwrap();
+        run_git_text(
+            &work_a,
+            &["remote", "add", "origin", bare.to_str().unwrap()],
+            false,
+        )
+        .unwrap();
+        push_branch_safe(&work_a).unwrap();
+
+        init_repo(&work_b);
+        run_git_text(
+            &work_b,
+            &["remote", "add", "origin", bare.to_str().unwrap()],
+            false,
+        )
+        .unwrap();
+        let msg = pull_branch_safe(&work_b).unwrap();
+        assert!(msg.contains("已从 origin/main 拉取更新到分支 main"), "{msg}");
+        assert_eq!(fs::read_to_string(work_b.join("a.txt")).unwrap().trim(), "hello");
+
+        // 游离 HEAD 必须被拒绝
+        let head = run_git_text(&work_b, &["rev-parse", "HEAD"], true)
+            .unwrap()
+            .trim()
+            .to_string();
+        run_git_text(&work_b, &["checkout", "--detach", &head], false).unwrap();
+        let detached_err = pull_branch_safe(&work_b).unwrap_err().to_string();
+        assert!(detached_err.contains("游离 HEAD"), "{detached_err}");
+    }
 }

@@ -19,7 +19,8 @@ use crate::git::{
     fetch_all_repos_concurrent, fetch_repo, get_commit_detail, get_commit_file_diff,
     get_commit_history, get_working_file_diff, get_working_status, is_git_repo, list_branches,
     list_remotes, list_stashes, list_worktrees, parse_commit_log_records, parse_ref_decorations,
-    preview_merge_chain, push_branch_safe, run_git_raw, run_git_text, stage_all, stage_files,
+    preview_merge_chain, pull_branch_safe, push_branch_safe, run_git_raw, run_git_text, stage_all,
+    stage_files,
     stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::model::{normalize_project_path, path_compare_key};
@@ -875,6 +876,13 @@ pub fn git_fetch_all_repos(repo_paths: &[String]) -> GitFetchAllResultDto {
         failed,
         items,
     }
+}
+
+/// 安全拉取当前分支远端更新（非交互式带超时，仅由用户显式点击触发）。
+pub fn git_pull_branch(repo_path: &str) -> Result<String> {
+    let norm = normalize_project_path(repo_path);
+    let repo_root = resolve_repo_root(Path::new(&norm), &norm);
+    pull_branch_safe(Path::new(&repo_root))
 }
 
 /// 安全推送当前分支（绝不 `--force`，仅由用户显式点击触发）。
