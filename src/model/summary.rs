@@ -17,6 +17,9 @@ pub struct GitSummary {
     pub unstaged: usize,
     pub untracked: usize,
     pub conflicts: usize,
+    /// 当前 HEAD 最新一次 Git 提交的 Unix 时间戳（秒；空仓库或非 Git 目录为 None）
+    #[serde(default)]
+    pub last_commit_at: Option<i64>,
     pub error: Option<String>,
 }
 
