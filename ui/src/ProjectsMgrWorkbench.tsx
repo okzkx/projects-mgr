@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './styles/theme.css';
 import './styles/shell.css';
 import { AddProjectModal } from './components/AddProjectModal';
+import { OverviewPane } from './components/OverviewPane';
+import { PaletteModal, type PaletteMode } from './components/PaletteModal';
 import { ProjectSidebar } from './components/ProjectSidebar';
 import { StatusBar } from './components/StatusBar';
 import { ToastBar, type ToastItem } from './components/ToastBar';
@@ -13,7 +15,7 @@ import { StepsPane, type StepsFocusRequest } from './panes/steps/StepsPane';
 import type { HostBridge } from './host/types';
 import type { ProjectsMgrTransport } from './transport/types';
 import type { NavigationTarget } from './types/files';
-import type { NavStateDto } from './types/navigation';
+import type { NavStateDto, PaletteActionDto } from './types/navigation';
 import {
   pathCompareKey,
   type ActiveTopic,
@@ -87,6 +89,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [splitRatio, setSplitRatio] = useState(0.54);
   const [splitDragging, setSplitDragging] = useState(false);
   const [splitFileFocus, setSplitFileFocus] = useState<FileFocusRequest | null>(null);
+
+  // 全局命令面板 / 跨专题搜索 + 全量 Fetch 状态
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>('commands');
+  const [fetchingAll, setFetchingAll] = useState(false);
 
   const toastIdRef = useRef(1);
   const focusSeqRef = useRef(1);
@@ -169,6 +176,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         setUiState(mergedUi);
         const initialOverview = Boolean(boot.startup.overview);
         setOverviewOpen(initialOverview);
+        if (boot.startup.open_file && resolvedProject) {
+          const openTarget = boot.startup.open_file.replace(/\\/g, '/');
+          setFilesFocus({ relPath: openTarget, line: null, nonce: focusSeqRef.current++ });
+        }
         setLastUpdatedAt(Date.now());
         setLoading(false);
 
@@ -361,7 +372,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       .catch(() => {});
   }, [applyNavigationTarget, transport]);
 
-  // 键盘快捷键（Alt+←/Alt+→ 始终安全可用；桌面全量档再附加 Ctrl+B / Ctrl+P / Ctrl+Shift+F）
+  // 键盘快捷键（尊重 HostBridge.shortcutProfile：embedded_safe 避让宿主冲突键位，desktop_full 启用全量键位）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
@@ -376,12 +387,48 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           return;
         }
       }
-      if (hostBridge.shortcutProfile !== 'desktop_full') return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (!e.shiftKey && k === 'b') {
+        // Ctrl+K 跨专题聚合检索（双档安全可用）
+        if (!e.shiftKey && k === 'k') {
+          e.preventDefault();
+          setPaletteMode('cross_search');
+          setPaletteOpen(true);
+          return;
+        }
+        if (hostBridge.shortcutProfile !== 'desktop_full') return;
+
+        if (e.shiftKey && k === 'p') {
+          e.preventDefault();
+          setPaletteMode('commands');
+          setPaletteOpen(true);
+        } else if (!e.shiftKey && k === 'b') {
           e.preventDefault();
           persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+        } else if (!e.shiftKey && k === '0') {
+          e.preventDefault();
+          applyNavigationTarget({ kind: 'overview' });
+        } else if (!e.shiftKey && k === '1' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'steps',
+          });
+        } else if (!e.shiftKey && k === '2' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'git',
+          });
+        } else if (!e.shiftKey && k === '3' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'files',
+          });
         } else if (!e.shiftKey && k === 'p' && activeProject) {
           e.preventDefault();
           setOverviewOpen(false);
@@ -397,7 +444,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeProject, handleGoBack, handleGoForward, hostBridge.shortcutProfile, persistUiPatch]);
+  }, [
+    activeProject,
+    applyNavigationTarget,
+    handleGoBack,
+    handleGoForward,
+    hostBridge.shortcutProfile,
+    persistUiPatch,
+  ]);
 
   // 左右分屏拖拽调整比例
   const handleStartSplitDrag = (e: React.MouseEvent) => {
@@ -552,6 +606,83 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       persistUiPatch({ theme_id: theme }, true);
     },
     [persistUiPatch],
+  );
+
+  const handleFetchAllRepos = useCallback(() => {
+    if (fetchingAll) return;
+    setFetchingAll(true);
+    void transport
+      .gitFetchAllRepos()
+      .then((res) => {
+        pushToast(
+          `全量 Git Fetch 完成：成功 ${res.fetched} 个，跳过 ${res.skipped} 个，失败 ${res.failed} 个`,
+          { tone: res.failed > 0 ? 'error' : 'info' },
+        );
+        handleRefreshAll();
+      })
+      .catch((err) => {
+        pushToast(`全量 Fetch 失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      })
+      .finally(() => setFetchingAll(false));
+  }, [fetchingAll, handleRefreshAll, pushToast, transport]);
+
+  const handleExecutePaletteAction = useCallback(
+    (action: PaletteActionDto) => {
+      switch (action.kind) {
+        case 'navigate':
+          applyNavigationTarget(action.target);
+          break;
+        case 'toggle_sidebar':
+          persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+          break;
+        case 'toggle_split_files':
+          setOverviewOpen(false);
+          setSplitOpen((v) => !v);
+          break;
+        case 'refresh_all':
+          handleRefreshAll();
+          break;
+        case 'fetch_all':
+          handleFetchAllRepos();
+          break;
+        case 'open_add_project':
+          setAddModalOpen(true);
+          break;
+        case 'switch_theme':
+          handleChangeTheme(action.theme_id);
+          break;
+        case 'open_quick_open':
+          if (activeProject) {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: 'files' }, true);
+            setQuickOpenNonce((n) => n + 1);
+          }
+          break;
+        case 'open_content_search':
+          if (activeProject) {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: 'files' }, true);
+            setContentSearchNonce((n) => n + 1);
+          }
+          break;
+        case 'toggle_chat_drawer':
+        case 'open_settings':
+        case 'open_shortcuts':
+          pushToast('大模型设置、快捷键速查与 AI 对话抽屉将在分段 8.5 接入。');
+          break;
+      }
+    },
+    [
+      activeProject,
+      applyNavigationTarget,
+      handleChangeTheme,
+      handleFetchAllRepos,
+      handleRefreshAll,
+      persistUiPatch,
+      pushToast,
+    ],
   );
 
   const renderPrimaryTopicPane = () => {
@@ -710,6 +841,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onChangeTheme={handleChangeTheme}
         onRefreshAll={handleRefreshAll}
         onOpenAddModal={() => setAddModalOpen(true)}
+        onOpenPalette={(mode) => {
+          setPaletteMode(mode);
+          setPaletteOpen(true);
+        }}
       />
 
       <div className="pm-body">
@@ -789,6 +924,24 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             ) : (
               renderPrimaryTopicPane()
             )
+          ) : overviewOpen ? (
+            <OverviewPane
+              projects={workspace?.projects ?? []}
+              summaries={workspace?.summaries ?? {}}
+              parentHints={workspace?.parent_hints ?? {}}
+              refreshing={refreshing}
+              fetchingAll={fetchingAll}
+              onRefreshAll={handleRefreshAll}
+              onFetchAll={handleFetchAllRepos}
+              onOpenAddModal={() => setAddModalOpen(true)}
+              onOpenProjectTopic={(projectPath, topic) =>
+                applyNavigationTarget({
+                  kind: 'project_topic',
+                  project_path: projectPath,
+                  topic,
+                })
+              }
+            />
           ) : (
             <TopicPlaceholder
               activeTopic={uiState.active_topic}
@@ -820,6 +973,16 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onAddedSingle={handleAddedSingle}
         onAddedBatch={handleAddedBatch}
         onImportedLegacy={handleImportedLegacy}
+      />
+
+      <PaletteModal
+        open={paletteOpen}
+        mode={paletteMode}
+        activeProjectPath={activeProject?.path ?? null}
+        transport={transport}
+        onChangeMode={setPaletteMode}
+        onClose={() => setPaletteOpen(false)}
+        onExecuteAction={handleExecutePaletteAction}
       />
 
       <ToastBar toasts={toasts} onDismiss={dismissToast} />
