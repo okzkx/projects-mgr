@@ -1,0 +1,274 @@
+import React from 'react';
+import type { ActiveTopic, ProjectEntry, ProjectSummary, ThemeId } from '../types/workspace';
+import {
+  IconBranch,
+  IconFiles,
+  IconOverview,
+  IconPlus,
+  IconRefresh,
+  IconSidebar,
+  IconSteps,
+} from './Icons';
+
+interface TopBarProps {
+  sidebarCollapsed: boolean;
+  activeProject: ProjectEntry | null;
+  activeSummary: ProjectSummary | null;
+  activeTopic: ActiveTopic;
+  overviewOpen: boolean;
+  themeId: ThemeId;
+  refreshing: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  splitOpen: boolean;
+  onToggleSidebar: () => void;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  onToggleSplit: () => void;
+  onSelectTopic: (topic: ActiveTopic) => void;
+  onToggleOverview: () => void;
+  onChangeTheme: (theme: ThemeId) => void;
+  onRefreshAll: () => void;
+  onOpenAddModal: () => void;
+  onOpenPalette?: (mode: 'commands' | 'cross_search') => void;
+  onOpenSettings?: (tab: 'ai' | 'skills') => void;
+  showAiChatToggle?: boolean;
+  chatDrawerOpen?: boolean;
+  onToggleChatDrawer?: () => void;
+}
+
+const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
+  { id: 'light', label: '浅色' },
+  { id: 'dark', label: '深色' },
+  { id: 'warm_beige', label: '米黄' },
+];
+
+export const TopBar: React.FC<TopBarProps> = ({
+  sidebarCollapsed,
+  activeProject,
+  activeSummary,
+  activeTopic,
+  overviewOpen,
+  themeId,
+  refreshing,
+  canGoBack,
+  canGoForward,
+  splitOpen,
+  onToggleSidebar,
+  onGoBack,
+  onGoForward,
+  onToggleSplit,
+  onSelectTopic,
+  onToggleOverview,
+  onChangeTheme,
+  onRefreshAll,
+  onOpenAddModal,
+  onOpenPalette,
+  onOpenSettings,
+  showAiChatToggle = false,
+  chatDrawerOpen = false,
+  onToggleChatDrawer,
+}) => {
+  const dirtyCount = activeSummary
+    ? activeSummary.git.staged +
+      activeSummary.git.unstaged +
+      activeSummary.git.untracked +
+      activeSummary.git.conflicts
+    : 0;
+
+  return (
+    <header className="pm-topbar">
+      <div className="pm-topbar-left">
+        <button
+          type="button"
+          className={`pm-icon-btn ${!sidebarCollapsed ? 'is-active' : ''}`}
+          onClick={onToggleSidebar}
+          title={sidebarCollapsed ? '展开左侧项目栏 (Ctrl+B)' : '收起左侧项目栏 (Ctrl+B)'}
+        >
+          <IconSidebar size={14} />
+        </button>
+
+        <div className="pm-nav-btns">
+          <button
+            type="button"
+            className="pm-icon-btn"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            title="后退到上一个跨专题位置 (Alt+←)"
+            aria-label="后退"
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            className="pm-icon-btn"
+            disabled={!canGoForward}
+            onClick={onGoForward}
+            title="前进到下一个跨专题位置 (Alt+→)"
+            aria-label="前进"
+          >
+            →
+          </button>
+        </div>
+
+        <span className="pm-brand">
+          <span className="pm-brand-dot" />
+          <span>projects-mgr</span>
+        </span>
+
+        {activeProject && (
+          <>
+            <span className="pm-crumb-sep">/</span>
+            <div className="pm-active-crumb">
+              <span className="pm-active-name" title={activeProject.path}>
+                {activeProject.name}
+              </span>
+              {activeSummary?.git.is_repo && activeSummary.git.branch && (
+                <span className="pm-pill pm-mono" title="当前 Git 分支">
+                  <IconBranch size={11} />
+                  {activeSummary.git.branch}
+                </span>
+              )}
+              {dirtyCount > 0 && (
+                <span className="pm-pill is-dirty pm-mono" title="未提交变更文件数">
+                  {dirtyCount} 改
+                </span>
+              )}
+              {activeSummary?.steps.has_steps_dir && (
+                <span className="pm-pill is-accent pm-mono" title="开发步骤已完成段 / 总段数">
+                  {activeSummary.steps.completed_segments}/{activeSummary.steps.total_segments}段
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
+      <nav className="pm-topbar-center" aria-label="工作台专题切换">
+        <div className="pm-topic-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!overviewOpen && activeTopic === 'steps'}
+            className={`pm-topic-tab ${!overviewOpen && activeTopic === 'steps' ? 'is-active' : ''}`}
+            onClick={() => onSelectTopic('steps')}
+          >
+            <IconSteps size={13} />
+            <span>开发步骤</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!overviewOpen && activeTopic === 'git'}
+            className={`pm-topic-tab ${!overviewOpen && activeTopic === 'git' ? 'is-active' : ''}`}
+            onClick={() => onSelectTopic('git')}
+          >
+            <IconBranch size={13} />
+            <span>Git 管理</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!overviewOpen && activeTopic === 'files'}
+            className={`pm-topic-tab ${!overviewOpen && activeTopic === 'files' ? 'is-active' : ''}`}
+            onClick={() => onSelectTopic('files')}
+          >
+            <IconFiles size={13} />
+            <span>文件与预览</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={overviewOpen}
+            className={`pm-topic-tab ${overviewOpen ? 'is-active' : ''}`}
+            onClick={onToggleOverview}
+          >
+            <IconOverview size={13} />
+            <span>总览</span>
+          </button>
+        </div>
+      </nav>
+
+      <div className="pm-topbar-right">
+        {onOpenPalette && (
+          <button
+            type="button"
+            className="pm-btn pm-btn-subtle"
+            onClick={() => onOpenPalette('cross_search')}
+            title="跨专题聚合检索 (Ctrl+K) / 命令面板 (Ctrl+Shift+P)"
+          >
+            <span>检索 Ctrl+K</span>
+          </button>
+        )}
+
+        {activeProject && !overviewOpen && (
+          <button
+            type="button"
+            className={`pm-btn pm-btn-subtle ${splitOpen ? 'is-active-pill' : ''}`}
+            onClick={onToggleSplit}
+            title="开启或关闭右侧文件分屏对照"
+          >
+            <span>{splitOpen ? '关闭分屏' : '分屏对照'}</span>
+          </button>
+        )}
+
+        <div className="pm-theme-switch" role="radiogroup" aria-label="切换主题">
+          {THEME_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              role="radio"
+              aria-checked={themeId === opt.id}
+              className={`pm-theme-opt ${themeId === opt.id ? 'is-active' : ''}`}
+              onClick={() => onChangeTheme(opt.id)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="pm-icon-btn"
+          onClick={onRefreshAll}
+          disabled={refreshing}
+          title="立即并发刷新全部项目状态"
+        >
+          <IconRefresh size={13} className={refreshing ? 'pm-spin' : undefined} />
+        </button>
+
+        {showAiChatToggle && onToggleChatDrawer && (
+          <button
+            type="button"
+            className={`pm-btn pm-btn-subtle ${chatDrawerOpen ? 'is-active-pill' : ''}`}
+            onClick={onToggleChatDrawer}
+            title="展开或收起右侧上下文 AI 对话抽屉 (Ctrl+J)"
+          >
+            <span>AI 对话</span>
+          </button>
+        )}
+
+        {onOpenSettings && (
+          <button
+            type="button"
+            className="pm-btn pm-btn-subtle"
+            onClick={() => onOpenSettings('skills')}
+            title="打开模型 API 设置与 .agents 技能中心"
+          >
+            <span>技能 / 设置</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="pm-btn"
+          onClick={onOpenAddModal}
+          title="添加项目、扫描父目录或导入旧插件清单"
+        >
+          <IconPlus size={12} />
+          <span>添加项目</span>
+        </button>
+      </div>
+    </header>
+  );
+};

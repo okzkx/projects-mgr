@@ -1,0 +1,350 @@
+/* 容器化主题变量体系：所有规则严格锁定在 .pm-root 内，零全局标签污染，与 agy-git / agy-steps / agy-files 变量同源 */
+
+.pm-root,
+.pm-root[data-theme='light'] {
+  --bg-canvas: var(--pm-host-bg-primary, var(--color-background-primary, #ffffff));
+  --bg-surface: var(--pm-host-bg-secondary, var(--color-background-secondary, #f7f8fa));
+  --bg-rail: var(--pm-host-bg-secondary, var(--color-background-secondary, #f6f7f9));
+  --bg-elevated: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #eef0f4));
+  --bg-topbar: #f4f5f8;
+  --bg-statusbar: #eef0f4;
+  --bg-card: #ffffff;
+  --bg-input: #ffffff;
+  --bg-hover: color-mix(in srgb, var(--fg-primary) 5%, transparent);
+  --bg-selected: color-mix(in srgb, var(--accent) 12%, transparent);
+
+  --fg-primary: var(--pm-host-fg-primary, var(--color-text-primary, #181a1f));
+  --fg-secondary: var(--pm-host-fg-secondary, var(--color-text-secondary, #555d6b));
+  --fg-muted: var(--pm-host-fg-muted, var(--color-text-tertiary, #828b9a));
+  --fg-on-accent: #ffffff;
+
+  --border: var(--pm-host-border-primary, var(--color-border-primary, #e2e6ec));
+  --border-subtle: var(--pm-host-border-secondary, var(--color-border-secondary, #eceff4));
+  --border-strong: #ccd2dc;
+
+  --accent: var(--pm-host-accent, var(--color-text-info, #2563eb));
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --danger: var(--color-text-danger, #dc2626);
+  --danger-soft: rgba(220, 38, 38, 0.11);
+  --success: #15803d;
+  --success-soft: rgba(21, 128, 61, 0.12);
+  --warning: #b45309;
+  --warning-soft: rgba(217, 119, 6, 0.13);
+
+  /* Git & Diff semantic tokens */
+  --git-add: #059669;
+  --git-add-bg: rgba(16, 185, 129, 0.12);
+  --git-add-gutter: rgba(16, 185, 129, 0.2);
+  --git-add-word: rgba(16, 185, 129, 0.32);
+  --git-del: #e11d48;
+  --git-del-bg: rgba(225, 29, 72, 0.1);
+  --git-del-gutter: rgba(225, 29, 72, 0.18);
+  --git-del-word: rgba(225, 29, 72, 0.28);
+  --git-mod: #d97706;
+  --git-rename: #2563eb;
+  --git-untracked: #7c3aed;
+  --git-hunk-bg: rgba(37, 99, 235, 0.07);
+  --git-hunk-fg: #1d4ed8;
+
+  /* Commit graph lanes */
+  --lane-0: #ca8a04;
+  --lane-1: #e11d48;
+  --lane-2: #ea580c;
+  --lane-3: #2563eb;
+  --lane-4: #0d9488;
+  --lane-5: #7c3aed;
+  --lane-6: #65a30d;
+  --lane-7: #db2777;
+
+  /* Ref badge & file-tree accents (Light) */
+  --ref-current-bg: color-mix(in srgb, #eab308 18%, var(--bg-canvas));
+  --ref-current-border: color-mix(in srgb, #ca8a04 65%, transparent);
+  --ref-current-fg: #78350f;
+  --ref-remote-bg: color-mix(in srgb, #ea580c 11%, var(--bg-canvas));
+  --ref-remote-border: color-mix(in srgb, #ea580c 52%, transparent);
+  --ref-remote-fg: #9a3412;
+  --tree-folder: #d99b26;
+  --badge-add-bg: #16a34a;
+  --badge-add-fg: #ffffff;
+  --badge-mod-bg: #e09f1f;
+  --badge-mod-fg: #ffffff;
+  --badge-del-bg: #dc2626;
+  --badge-del-fg: #ffffff;
+  --badge-rename-bg: #2563eb;
+  --badge-rename-fg: #ffffff;
+  --badge-conflict-bg: #b91c1c;
+  --badge-conflict-fg: #ffffff;
+
+  /* Steps status tokens */
+  --st-done: #15803d;
+  --st-done-bg: color-mix(in srgb, #15803d 11%, transparent);
+  --st-active: #b45309;
+  --st-active-bg: color-mix(in srgb, #d97706 13%, transparent);
+  --st-planned: #2563eb;
+  --st-planned-bg: color-mix(in srgb, #2563eb 10%, transparent);
+  --st-partial: #c2410c;
+  --st-partial-bg: color-mix(in srgb, #ea580c 12%, transparent);
+  --st-muted: #6b7280;
+  --st-muted-bg: color-mix(in srgb, #6b7280 12%, transparent);
+  --st-danger: #dc2626;
+  --st-danger-bg: color-mix(in srgb, #dc2626 11%, transparent);
+
+  /* Steps document category & code tokens */
+  --cat-plan: #2563eb;
+  --cat-research: #7c3aed;
+  --cat-design: #0d9488;
+  --cat-guide: #d97706;
+  --cat-report: #15803d;
+  --code-bg: #f6f8fa;
+  --code-header-bg: #eef1f5;
+  --inline-code-bg: rgba(15, 23, 42, 0.06);
+
+  /* Syntax highlighting */
+  --hl-keyword: #cf222e;
+  --hl-string: #0a3069;
+  --hl-number: #0550ae;
+  --hl-comment: #6e7781;
+  --hl-title: #8250df;
+  --hl-attr: #953800;
+  --hl-builtin: #0550ae;
+  --hl-tag: #116329;
+
+  --font-ui: var(
+    --font-sans,
+    'Segoe UI Variable',
+    'Segoe UI',
+    'Microsoft YaHei UI',
+    'PingFang SC',
+    system-ui,
+    -apple-system,
+    sans-serif
+  );
+  --font-code: var(
+    --font-mono,
+    'Cascadia Code',
+    'Cascadia Mono',
+    'JetBrains Mono',
+    Consolas,
+    ui-monospace,
+    monospace
+  );
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --shadow-pop: 0 10px 28px rgba(15, 23, 42, 0.14), 0 1px 3px rgba(15, 23, 42, 0.08);
+  --backdrop: rgba(15, 23, 42, 0.38);
+}
+
+.pm-root[data-theme='dark'] {
+  --bg-canvas: var(--pm-host-bg-primary, var(--color-background-primary, #131519));
+  --bg-surface: var(--pm-host-bg-secondary, var(--color-background-secondary, #1a1d23));
+  --bg-rail: var(--pm-host-bg-secondary, var(--color-background-secondary, #181b21));
+  --bg-elevated: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #22262f));
+  --bg-topbar: #16191f;
+  --bg-statusbar: #15181e;
+  --bg-card: #1d2129;
+  --bg-input: #14171d;
+  --bg-hover: color-mix(in srgb, var(--fg-primary) 6%, transparent);
+  --bg-selected: color-mix(in srgb, var(--accent) 16%, transparent);
+
+  --fg-primary: var(--pm-host-fg-primary, var(--color-text-primary, #e8ebf0));
+  --fg-secondary: var(--pm-host-fg-secondary, var(--color-text-secondary, #9ca5b4));
+  --fg-muted: var(--pm-host-fg-muted, var(--color-text-tertiary, #6e7787));
+  --fg-on-accent: #0f1218;
+
+  --border: var(--pm-host-border-primary, var(--color-border-primary, #2b303b));
+  --border-subtle: var(--pm-host-border-secondary, var(--color-border-secondary, #232731));
+  --border-strong: #3b4252;
+
+  --accent: var(--pm-host-accent, var(--color-text-info, #60a5fa));
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --danger: var(--color-text-danger, #f87171);
+  --danger-soft: rgba(248, 113, 113, 0.14);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.15);
+
+  --git-add: #34d399;
+  --git-add-bg: rgba(16, 185, 129, 0.14);
+  --git-add-gutter: rgba(16, 185, 129, 0.24);
+  --git-add-word: rgba(52, 211, 153, 0.34);
+  --git-del: #fb7185;
+  --git-del-bg: rgba(244, 63, 94, 0.14);
+  --git-del-gutter: rgba(244, 63, 94, 0.24);
+  --git-del-word: rgba(251, 113, 133, 0.34);
+  --git-mod: #fbbf24;
+  --git-rename: #60a5fa;
+  --git-untracked: #a78bfa;
+  --git-hunk-bg: rgba(96, 165, 250, 0.1);
+  --git-hunk-fg: #93c5fd;
+
+  --lane-0: #f2c94c;
+  --lane-1: #f25f6d;
+  --lane-2: #f59e0b;
+  --lane-3: #60a5fa;
+  --lane-4: #2dd4bf;
+  --lane-5: #a78bfa;
+  --lane-6: #a3e635;
+  --lane-7: #f472b6;
+
+  /* Ref badge & file-tree accents (Dark) */
+  --ref-current-bg: rgba(242, 201, 76, 0.16);
+  --ref-current-border: rgba(242, 201, 76, 0.62);
+  --ref-current-fg: #fde68a;
+  --ref-remote-bg: rgba(245, 158, 11, 0.12);
+  --ref-remote-border: rgba(245, 158, 11, 0.55);
+  --ref-remote-fg: #fdba74;
+  --tree-folder: #e3b341;
+  --badge-add-bg: #22c55e;
+  --badge-add-fg: #052e16;
+  --badge-mod-bg: #eab308;
+  --badge-mod-fg: #1c1403;
+  --badge-del-bg: #ef4444;
+  --badge-del-fg: #ffffff;
+  --badge-rename-bg: #3b82f6;
+  --badge-rename-fg: #ffffff;
+  --badge-conflict-bg: #dc2626;
+  --badge-conflict-fg: #ffffff;
+
+  --st-done: #34d399;
+  --st-done-bg: rgba(52, 211, 153, 0.14);
+  --st-active: #fbbf24;
+  --st-active-bg: rgba(251, 191, 36, 0.15);
+  --st-planned: #60a5fa;
+  --st-planned-bg: rgba(96, 165, 250, 0.14);
+  --st-partial: #fb923c;
+  --st-partial-bg: rgba(251, 146, 60, 0.14);
+  --st-muted: #9ca5b4;
+  --st-muted-bg: rgba(156, 165, 180, 0.14);
+  --st-danger: #f87171;
+  --st-danger-bg: rgba(248, 113, 113, 0.14);
+
+  --cat-plan: #60a5fa;
+  --cat-research: #a78bfa;
+  --cat-design: #2dd4bf;
+  --cat-guide: #fbbf24;
+  --cat-report: #34d399;
+  --code-bg: #14171e;
+  --code-header-bg: #1c202a;
+  --inline-code-bg: rgba(255, 255, 255, 0.08);
+
+  --hl-keyword: #ff7b72;
+  --hl-string: #a5d6ff;
+  --hl-number: #79c0ff;
+  --hl-comment: #8b949e;
+  --hl-title: #d2a8ff;
+  --hl-attr: #ffa657;
+  --hl-builtin: #79c0ff;
+  --hl-tag: #7ee787;
+
+  --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --backdrop: rgba(4, 6, 10, 0.62);
+}
+
+.pm-root[data-theme='warm_beige'] {
+  --bg-canvas: #fbf8ee;
+  --bg-surface: #fffdf7;
+  --bg-rail: #f5efe0;
+  --bg-elevated: #efe6ce;
+  --bg-topbar: #f2ead6;
+  --bg-statusbar: #efe6ce;
+  --bg-card: #fdf9ed;
+  --bg-input: #fffdf8;
+  --bg-hover: rgba(37, 32, 23, 0.055);
+  --bg-selected: rgba(30, 106, 158, 0.13);
+
+  --fg-primary: #252017;
+  --fg-secondary: #5a503e;
+  --fg-muted: #827660;
+  --fg-on-accent: #fffdf8;
+
+  --border: #e1d6b8;
+  --border-subtle: #ebe1c9;
+  --border-strong: #c4b288;
+
+  --accent: #1e6a9e;
+  --accent-soft: rgba(30, 106, 158, 0.13);
+  --danger: #be2a46;
+  --danger-soft: rgba(190, 42, 70, 0.12);
+  --success: #157a55;
+  --success-soft: rgba(21, 122, 85, 0.12);
+  --warning: #a8600b;
+  --warning-soft: rgba(168, 96, 11, 0.13);
+
+  /* Git & Diff semantic tokens (Warm Beige parchment calibrated) */
+  --git-add: #157a55;
+  --git-add-bg: rgba(21, 122, 85, 0.11);
+  --git-add-gutter: rgba(21, 122, 85, 0.2);
+  --git-add-word: rgba(21, 122, 85, 0.3);
+  --git-del: #be2a46;
+  --git-del-bg: rgba(190, 42, 70, 0.1);
+  --git-del-gutter: rgba(190, 42, 70, 0.18);
+  --git-del-word: rgba(190, 42, 70, 0.28);
+  --git-mod: #b4690e;
+  --git-rename: #1e6a9e;
+  --git-untracked: #6d47a8;
+  --git-hunk-bg: rgba(30, 106, 158, 0.08);
+  --git-hunk-fg: #185580;
+
+  --lane-0: #b47808;
+  --lane-1: #be2a46;
+  --lane-2: #c85512;
+  --lane-3: #1e6a9e;
+  --lane-4: #157a55;
+  --lane-5: #6d47a8;
+  --lane-6: #5c8a14;
+  --lane-7: #b52b65;
+
+  --ref-current-bg: rgba(180, 120, 8, 0.16);
+  --ref-current-border: rgba(180, 120, 8, 0.56);
+  --ref-current-fg: #6b4304;
+  --ref-remote-bg: rgba(200, 85, 18, 0.12);
+  --ref-remote-border: rgba(200, 85, 18, 0.48);
+  --ref-remote-fg: #873607;
+  --tree-folder: #c0861c;
+  --badge-add-bg: #157a55;
+  --badge-add-fg: #fffdf8;
+  --badge-mod-bg: #c27b14;
+  --badge-mod-fg: #fffdf8;
+  --badge-del-bg: #be2a46;
+  --badge-del-fg: #fffdf8;
+  --badge-rename-bg: #1e6a9e;
+  --badge-rename-fg: #fffdf8;
+  --badge-conflict-bg: #9f1b32;
+  --badge-conflict-fg: #fffdf8;
+
+  --st-done: #157a55;
+  --st-done-bg: rgba(21, 122, 85, 0.12);
+  --st-active: #a8600b;
+  --st-active-bg: rgba(168, 96, 11, 0.13);
+  --st-planned: #1e6a9e;
+  --st-planned-bg: rgba(30, 106, 158, 0.12);
+  --st-partial: #b9580d;
+  --st-partial-bg: rgba(185, 88, 13, 0.13);
+  --st-muted: #766a55;
+  --st-muted-bg: rgba(118, 106, 85, 0.12);
+  --st-danger: #be2a46;
+  --st-danger-bg: rgba(190, 42, 70, 0.12);
+
+  --cat-plan: #1e6a9e;
+  --cat-research: #6d47a8;
+  --cat-design: #137a6e;
+  --cat-guide: #a8600b;
+  --cat-report: #157a55;
+  --code-bg: #f3ecda;
+  --code-header-bg: #eae0c7;
+  --inline-code-bg: rgba(37, 32, 23, 0.075);
+
+  --hl-keyword: #a8203a;
+  --hl-string: #1a547a;
+  --hl-number: #1e6a9e;
+  --hl-comment: #7f735e;
+  --hl-title: #6d47a8;
+  --hl-attr: #995308;
+  --hl-builtin: #137a6e;
+  --hl-tag: #157a55;
+
+  --shadow-pop: 0 12px 28px rgba(38, 33, 24, 0.16), 0 1px 3px rgba(38, 33, 24, 0.09);
+  --backdrop: rgba(38, 33, 24, 0.42);
+}

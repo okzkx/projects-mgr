@@ -1,0 +1,2135 @@
+/* Git 管理专题工作台样式（严格锁定在 .pm-root .pane-git 作用域内，零全局样式污染） */
+
+.pm-root .pane-git .step-link-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--st-active) 50%, var(--border));
+  background: var(--st-active-bg);
+  color: var(--st-active);
+  font-family: var(--font-code);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .step-link-pill:hover {
+  filter: brightness(0.94);
+}
+
+.pm-root .pane-git .step-context-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--st-active-bg) 42%, var(--bg-surface));
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .step-context-label {
+  font-weight: 600;
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .mono {
+  font-family: var(--font-code);
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-root .pane-git .muted {
+  color: var(--fg-muted);
+}
+
+/* 允许复制代码、提交正文与输入内容 */
+.pm-root .pane-git .diff-table,
+.pm-root .pane-git .commit-body,
+.pm-root .pane-git .commit-full-subject,
+.pm-root .pane-git textarea,
+.pm-root .pane-git input {
+  user-select: text;
+}
+
+/* 顶部工作台工具条（去掉重复多仓切换，直接绑定外层项目） */
+.pm-root .pane-git .git-wb-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 5px 10px;
+  background: var(--bg-rail);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.pm-root .pane-git .git-wb-bar-left,
+.pm-root .pane-git .git-wb-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.pm-root .pane-git .bar-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  max-width: 240px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.pm-root .pane-git .bar-pill:hover,
+.pm-root .pane-git .bar-pill.is-open {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+}
+
+.pm-root .pane-git .pill-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .pill-caret {
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .micro-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  color: var(--fg-secondary);
+  border: 1px solid var(--border);
+  line-height: 15px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .micro-tag.accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.pm-root .pane-git .ab-badge {
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .op-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .stash-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--git-untracked);
+  flex-shrink: 0;
+}
+
+/* 子页签切换：变更 / 提交历史 */
+.pm-root .pane-git .view-tabs {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.pm-root .pane-git .view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.pm-root .pane-git .view-tab:hover {
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .view-tab.is-active {
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  font-weight: 600;
+}
+
+.pm-root .pane-git .git-tab-count {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  min-width: 16px;
+  height: 15px;
+  line-height: 15px;
+  text-align: center;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 按钮与输入控件 */
+.pm-root .pane-git .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .icon-btn.danger-hover:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.pm-root .pane-git .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pm-root .pane-git .refresh-btn.is-spinning svg {
+  animation: pm-git-spin 0.75s linear infinite;
+}
+
+@keyframes pm-git-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.pm-root .pane-git .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+
+.pm-root .pane-git .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pm-root .pane-git .btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+}
+
+.pm-root .pane-git .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--accent);
+}
+
+.pm-root .pane-git .mini-btn {
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .mini-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+}
+
+.pm-root .pane-git .mini-btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+.pm-root .pane-git .text-input {
+  width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--fg-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.pm-root .pane-git .text-input:focus {
+  border-color: var(--accent);
+}
+
+.pm-root .pane-git .tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  color: var(--fg-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .tool-btn:hover:not(:disabled) {
+  color: var(--fg-primary);
+  border-color: var(--border-strong);
+}
+
+.pm-root .pane-git .tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pm-root .pane-git .tool-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pm-root .pane-git .tool-btn.wb-push-btn.has-pending {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pm-root .pane-git .tool-btn.wb-push-btn.has-pending:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+}
+
+.pm-root .pane-git .tool-btn.merge-tool-btn {
+  background: color-mix(in srgb, var(--git-add) 13%, transparent);
+  border-color: color-mix(in srgb, var(--git-add) 36%, transparent);
+  color: var(--git-add);
+  font-weight: 500;
+}
+
+.pm-root .pane-git .tool-btn.merge-tool-btn:hover:not(:disabled) {
+  border-color: var(--git-add);
+  background: var(--git-add);
+  color: #ffffff;
+}
+
+.pm-root .pane-git .push-count-pill {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* 工作台主体左右分栏 */
+.pm-root .pane-git .workbench-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+}
+
+.pm-root .pane-git .workbench-split {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.pm-root .pane-git .side-list-pane {
+  width: 340px;
+  min-width: 260px;
+  max-width: 44%;
+  border-right: 1px solid var(--border);
+  background: var(--bg-rail);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .history-list-pane {
+  width: 410px;
+  max-width: 48%;
+}
+
+.pm-root .pane-git .detail-pane {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+
+/* 提交输入表单（ChangesView） */
+.pm-root .pane-git .commit-box {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-rail);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .commit-textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--fg-primary);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  resize: vertical;
+  min-height: 52px;
+  max-height: 140px;
+  outline: none;
+}
+
+.pm-root .pane-git .commit-textarea:focus {
+  border-color: var(--accent);
+}
+
+.pm-root .pane-git .commit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pm-root .pane-git .commit-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pm-root .pane-git .amend-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pm-root .pane-git .amend-toggle input {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pm-root .pane-git .inline-error {
+  font-size: 11.5px;
+  color: var(--danger);
+  background: var(--danger-soft);
+  padding: 5px 8px;
+  border-radius: 4px;
+  word-break: break-word;
+}
+
+/* 变更列表顶部工具栏（平铺/目录树 + 全部暂存） */
+.pm-root .pane-git .changes-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-rail);
+  font-size: 11px;
+  color: var(--fg-secondary);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .changes-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pm-root .pane-git .list-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pm-root .pane-git .file-group {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pm-root .pane-git .file-group:last-child {
+  border-bottom: none;
+}
+
+.pm-root .pane-git .group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pm-root .pane-git .group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .group-title.danger {
+  color: var(--danger);
+}
+
+.pm-root .pane-git .count-pill {
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--bg-elevated);
+  color: var(--fg-secondary);
+  font-family: var(--font-code);
+}
+
+.pm-root .pane-git .count-pill.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.pm-root .pane-git .group-action {
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+.pm-root .pane-git .group-action:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.pm-root .pane-git .file-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 29px;
+  padding: 0 8px 0 12px;
+  cursor: pointer;
+  user-select: none;
+  border-left: 2px solid transparent;
+}
+
+.pm-root .pane-git .file-row.compact {
+  height: 26px;
+  padding: 0 8px;
+}
+
+.pm-root .pane-git .file-row:hover {
+  background: var(--bg-hover);
+}
+
+.pm-root .pane-git .file-row.is-selected {
+  background: var(--bg-selected);
+  border-left-color: var(--accent);
+}
+
+.pm-root .pane-git .status-glyph {
+  width: 15px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .st-add {
+  color: var(--git-add);
+}
+.pm-root .pane-git .st-del {
+  color: var(--git-del);
+}
+.pm-root .pane-git .st-mod {
+  color: var(--git-mod);
+}
+.pm-root .pane-git .st-rename {
+  color: var(--git-rename);
+}
+.pm-root .pane-git .st-untracked {
+  color: var(--git-untracked);
+}
+
+.pm-root .pane-git .file-label {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.pm-root .pane-git .file-base {
+  font-size: 12.5px;
+  color: var(--fg-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .file-dir {
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .file-stats {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .stat-add {
+  color: var(--git-add);
+  font-weight: 600;
+}
+
+.pm-root .pane-git .stat-del {
+  color: var(--git-del);
+  font-weight: 600;
+}
+
+.pm-root .pane-git .row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.pm-root .pane-git .file-row:hover .row-actions,
+.pm-root .pane-git .file-row.is-selected .row-actions,
+.pm-root .pane-git .row-actions:has(.inline-confirm) {
+  opacity: 1;
+}
+
+.pm-root .pane-git .inline-confirm {
+  display: flex;
+  gap: 3px;
+}
+
+/* 目录变更树（FileChangesTree） */
+.pm-root .pane-git .file-tree-root {
+  padding: 3px 0 6px;
+}
+
+.pm-root .pane-git .tree-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding-right: 8px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12px;
+}
+
+.pm-root .pane-git .tree-row:hover {
+  background: var(--bg-hover);
+}
+
+.pm-root .pane-git .tree-row.is-selected {
+  background: var(--bg-selected);
+}
+
+.pm-root .pane-git .tree-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
+}
+
+.pm-root .pane-git .tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .tree-folder-icon {
+  color: var(--tree-folder);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .tree-dir-name {
+  color: var(--fg-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.pm-root .pane-git .tree-dir-count {
+  font-size: 10px;
+  color: var(--fg-muted);
+  background: var(--bg-elevated);
+  padding: 0 4px;
+  border-radius: 99px;
+  line-height: 14px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .tree-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .tree-badge.badge-add {
+  background: var(--badge-add-bg);
+  color: var(--badge-add-fg);
+}
+
+.pm-root .pane-git .tree-badge.badge-mod {
+  background: var(--badge-mod-bg);
+  color: var(--badge-mod-fg);
+}
+
+.pm-root .pane-git .tree-badge.badge-del {
+  background: var(--badge-del-bg);
+  color: var(--badge-del-fg);
+}
+
+.pm-root .pane-git .tree-badge.badge-rename {
+  background: var(--badge-rename-bg);
+  color: var(--badge-rename-fg);
+}
+
+.pm-root .pane-git .tree-badge.badge-conflict {
+  background: var(--badge-conflict-bg);
+  color: var(--badge-conflict-fg);
+}
+
+.pm-root .pane-git .tree-file-icon {
+  color: var(--fg-secondary);
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.pm-root .pane-git .tree-file-name {
+  color: var(--fg-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.pm-root .pane-git .tree-stage-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .tree-stage-dot.is-staged {
+  background: var(--git-add);
+}
+
+.pm-root .pane-git .tree-stage-dot.is-partial {
+  background: linear-gradient(90deg, var(--git-add) 50%, var(--git-mod) 50%);
+}
+
+.pm-root .pane-git .tree-file-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .tree-row-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .tree-file-row:hover .tree-row-actions,
+.pm-root .pane-git .tree-file-row.is-selected .tree-row-actions,
+.pm-root .pane-git .tree-row-actions:has(.inline-confirm) {
+  display: inline-flex;
+}
+
+.pm-root .pane-git .tree-file-row:hover .tree-file-stats,
+.pm-root .pane-git .tree-file-row:has(.inline-confirm) .tree-file-stats {
+  display: none;
+}
+
+.pm-root .pane-git .tree-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+
+.pm-root .pane-git .tree-act-btn:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .tree-act-btn.danger-hover:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* Diff 阅读器（Unified / Split 双模式 + 词级高亮） */
+.pm-root .pane-git .diff-pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-canvas);
+}
+
+.pm-root .pane-git .diff-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-rail);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.pm-root .pane-git .diff-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-root .pane-git .diff-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  color: var(--fg-secondary);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .diff-badge.staged {
+  background: var(--git-add-bg);
+  color: var(--git-add);
+}
+
+.pm-root .pane-git .diff-badge.untracked {
+  background: color-mix(in srgb, var(--git-untracked) 15%, transparent);
+  color: var(--git-untracked);
+}
+
+.pm-root .pane-git .diff-path {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .path-dir {
+  color: var(--fg-muted);
+}
+
+.pm-root .pane-git .path-base {
+  font-weight: 600;
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .diff-rename {
+  font-size: 11px;
+  color: var(--git-rename);
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .diff-stat {
+  display: inline-flex;
+  gap: 5px;
+  font-size: 11.5px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .diff-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .segmented-mini {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.pm-root .pane-git .segmented-mini button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+
+.pm-root .pane-git .segmented-mini button.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.pm-root .pane-git .diff-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--git-mod) 14%, transparent);
+  color: var(--fg-primary);
+  border-bottom: 1px solid var(--border);
+}
+
+.pm-root .pane-git .diff-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pm-root .pane-git .diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.pm-root .pane-git .diff-table.split {
+  table-layout: fixed;
+}
+
+.pm-root .pane-git .diff-table.split .col-ln {
+  width: 44px;
+}
+
+.pm-root .pane-git .diff-table.split .col-code {
+  width: calc(50% - 44px);
+}
+
+.pm-root .pane-git .diff-table td {
+  padding: 0 6px;
+  vertical-align: top;
+}
+
+.pm-root .pane-git .diff-table td.ln {
+  width: 44px;
+  min-width: 44px;
+  text-align: right;
+  color: var(--fg-muted);
+  user-select: none;
+  border-right: 1px solid var(--border-subtle);
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.pm-root .pane-git .diff-table td.sign {
+  width: 18px;
+  min-width: 18px;
+  text-align: center;
+  user-select: none;
+  padding: 0 2px;
+  font-weight: 700;
+}
+
+.pm-root .pane-git .diff-table td.code {
+  white-space: pre;
+  overflow-x: visible;
+  padding: 0 10px 0 6px;
+}
+
+.pm-root .pane-git .diff-table.split td.code {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.pm-root .pane-git .diff-table.split td.split-mid {
+  border-left: 1px solid var(--border);
+}
+
+.pm-root .pane-git .diff-hunk-row td {
+  background: var(--git-hunk-bg);
+  color: var(--git-hunk-fg);
+  padding-top: 3px;
+  padding-bottom: 3px;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+}
+
+.pm-root .pane-git .diff-row.is-add td.code,
+.pm-root .pane-git .diff-row.is-add td.sign,
+.pm-root .pane-git .diff-split-row td.code.is-add {
+  background: var(--git-add-bg);
+}
+
+.pm-root .pane-git .diff-row.is-add td.ln,
+.pm-root .pane-git .diff-split-row td.ln.is-add {
+  background: var(--git-add-gutter);
+  color: var(--git-add);
+}
+
+.pm-root .pane-git .diff-row.is-add td.sign {
+  color: var(--git-add);
+}
+
+.pm-root .pane-git .diff-row.is-del td.code,
+.pm-root .pane-git .diff-row.is-del td.sign,
+.pm-root .pane-git .diff-split-row td.code.is-del {
+  background: var(--git-del-bg);
+}
+
+.pm-root .pane-git .diff-row.is-del td.ln,
+.pm-root .pane-git .diff-split-row td.ln.is-del {
+  background: var(--git-del-gutter);
+  color: var(--git-del);
+}
+
+.pm-root .pane-git .diff-row.is-del td.sign {
+  color: var(--git-del);
+}
+
+.pm-root .pane-git .diff-row.is-meta td {
+  color: var(--fg-muted);
+  font-style: italic;
+}
+
+.pm-root .pane-git .diff-split-row td.is-empty {
+  background: color-mix(in srgb, var(--bg-rail) 65%, transparent);
+}
+
+.pm-root .pane-git .diff-word-add {
+  background: var(--git-add-word);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.pm-root .pane-git .diff-word-del {
+  background: var(--git-del-word);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* 历史筛选与多车道提交分支图 */
+.pm-root .pane-git .history-filters {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-rail);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .search-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+
+.pm-root .pane-git .search-box:focus-within {
+  border-color: var(--accent);
+}
+
+.pm-root .pane-git .search-icon {
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.pm-root .pane-git .ref-select {
+  max-width: 140px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--fg-primary);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.pm-root .pane-git .active-filter-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .filter-file {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .commit-row {
+  --row-bg: var(--bg-canvas);
+  display: flex;
+  align-items: center;
+  padding-right: 8px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border-subtle);
+  border-left: 2px solid transparent;
+  background: var(--row-bg);
+}
+
+.pm-root .pane-git .commit-row:hover {
+  --row-bg: color-mix(in srgb, var(--fg-primary) 5%, var(--bg-canvas));
+}
+
+.pm-root .pane-git .commit-row.is-selected {
+  --row-bg: color-mix(in srgb, var(--accent) 13%, var(--bg-canvas));
+  border-left-color: var(--accent);
+}
+
+.pm-root .pane-git .commit-row.is-other-branch .commit-subject {
+  color: var(--fg-secondary);
+  font-weight: 400;
+}
+
+.pm-root .pane-git .graph-svg {
+  flex-shrink: 0;
+  display: block;
+}
+
+.pm-root .pane-git .commit-cell {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding-left: 4px;
+}
+
+.pm-root .pane-git .commit-top-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pm-root .pane-git .commit-subject {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fg-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .commit-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+.pm-root .pane-git .commit-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 120px;
+}
+
+.pm-root .pane-git .commit-sha {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--fg-secondary);
+  background: var(--bg-rail);
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.pm-root .pane-git .ref-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 5px;
+  height: 17px;
+  line-height: 15px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 150px;
+}
+
+.pm-root .pane-git .ref-pill-icon {
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+.pm-root .pane-git .ref-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .ref-branch {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--accent);
+}
+
+.pm-root .pane-git .ref-branch.is-current,
+.pm-root .pane-git .ref-head {
+  background: var(--ref-current-bg);
+  border-color: var(--ref-current-border);
+  color: var(--ref-current-fg);
+  font-weight: 700;
+}
+
+.pm-root .pane-git .ref-remote {
+  background: var(--ref-remote-bg);
+  border-color: var(--ref-remote-border);
+  color: var(--ref-remote-fg);
+}
+
+.pm-root .pane-git .ref-tag {
+  background: color-mix(in srgb, var(--git-untracked) 14%, var(--bg-canvas));
+  border-color: color-mix(in srgb, var(--git-untracked) 40%, transparent);
+  color: var(--git-untracked);
+}
+
+.pm-root .pane-git .ref-more {
+  background: var(--bg-elevated);
+  border-color: var(--border);
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .load-more-wrap {
+  padding: 10px;
+  display: flex;
+  justify-content: center;
+}
+
+.pm-root .pane-git .load-more-btn {
+  width: 100%;
+}
+
+/* 提交详情检查器 */
+.pm-root .pane-git .commit-inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.pm-root .pane-git .commit-header-card {
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-rail);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .commit-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pm-root .pane-git .commit-header-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pm-root .pane-git .commit-full-subject {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.pm-root .pane-git .commit-refs-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pm-root .pane-git .commit-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .commit-body {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+  white-space: pre-wrap;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.pm-root .pane-git .commit-submeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+}
+
+.pm-root .pane-git .parents-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pm-root .pane-git .parent-link {
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  color: var(--accent);
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.pm-root .pane-git .parent-link:hover {
+  border-color: var(--accent);
+}
+
+.pm-root .pane-git .commit-files-strip {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.pm-root .pane-git .strip-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pm-root .pane-git .strip-summary-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pm-root .pane-git .commit-files-list {
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.pm-root .pane-git .commit-diff-slot {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+
+/* 分支 / Worktree / Stash 弹出菜单 */
+.pm-root .pane-git .branch-stash-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.pm-root .pane-git .popover {
+  position: absolute;
+  top: 32px;
+  left: 0;
+  z-index: 45;
+  width: 410px;
+  max-width: calc(100vw - 24px);
+  max-height: min(580px, calc(100vh - 96px));
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pm-root .pane-git .popover-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pm-root .pane-git .popover-section + .popover-section {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pm-root .pane-git .popover-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pm-root .pane-git .popover-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  letter-spacing: 0.02em;
+}
+
+.pm-root .pane-git .inline-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pm-root .pane-git .popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.pm-root .pane-git .popover-branch-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.pm-root .pane-git .popover-branch-row:hover {
+  background: var(--bg-hover);
+}
+
+.pm-root .pane-git .popover-branch-row.is-active {
+  background: var(--bg-selected);
+}
+
+.pm-root .pane-git .popover-item {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 5px 7px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg-primary);
+  cursor: pointer;
+}
+
+.pm-root .pane-git .popover-item-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pm-root .pane-git .item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .item-sha {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .check-accent {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .popover-error {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.pm-root .pane-git .popover-empty {
+  padding: 8px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.pm-root .pane-git .stash-row,
+.pm-root .pane-git .worktree-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-rail);
+}
+
+.pm-root .pane-git .stash-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.pm-root .pane-git .stash-ref {
+  color: var(--git-untracked);
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .stash-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.pm-root .pane-git .stash-time {
+  font-size: 11px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .stash-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.pm-root .pane-git .worktree-path {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Merge Chain 灯笼合并弹窗 */
+.pm-root .pane-git .mc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: var(--backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.pm-root .pane-git .mc-card {
+  width: min(490px, 100%);
+  max-height: calc(100vh - 28px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+
+.pm-root .pane-git .mc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--bg-rail);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .mc-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pm-root .pane-git .mc-title-icon {
+  color: var(--git-add);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .mc-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .mc-subtitle {
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pm-root .pane-git .mc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.pm-root .pane-git .mc-flow-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+
+.pm-root .pane-git .mc-branch-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pm-root .pane-git .mc-field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .mc-branch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-rail);
+  color: var(--fg-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.pm-root .pane-git .mc-branch-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .mc-branch-pill.is-empty {
+  color: var(--fg-muted);
+  font-weight: 400;
+}
+
+.pm-root .pane-git .mc-arrow {
+  height: 27px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pm-root .pane-git .mc-select {
+  height: 27px;
+  width: 100%;
+  padding: 0 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--fg-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  outline: none;
+}
+
+.pm-root .pane-git .mc-select:focus {
+  border-color: var(--accent);
+}
+
+.pm-root .pane-git .mc-cutoff-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pm-root .pane-git .mc-cutoff-val {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-rail);
+}
+
+.pm-root .pane-git .mc-sha-chip {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .mc-cutoff-subj {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--fg-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .mc-status-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+}
+
+.pm-root .pane-git .mc-status-box.is-ok {
+  background: color-mix(in srgb, var(--git-add) 10%, var(--bg-canvas));
+  border-color: color-mix(in srgb, var(--git-add) 36%, var(--border));
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .mc-status-box.is-ok strong {
+  color: var(--git-add);
+  font-size: 11.5px;
+}
+
+.pm-root .pane-git .mc-status-box.is-warn {
+  background: color-mix(in srgb, var(--git-mod) 12%, var(--bg-canvas));
+  border-color: color-mix(in srgb, var(--git-mod) 40%, var(--border));
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .mc-status-box.is-danger {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+  color: var(--danger);
+}
+
+.pm-root .pane-git .mc-status-box.is-muted {
+  background: var(--bg-rail);
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .mc-commits-box {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.pm-root .pane-git .mc-commits-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--fg-secondary);
+  background: var(--bg-rail);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pm-root .pane-git .mc-commits-list {
+  max-height: 112px;
+  overflow-y: auto;
+  padding: 3px 0;
+}
+
+.pm-root .pane-git .mc-commit-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.pm-root .pane-git .mc-commit-sha {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .mc-commit-subj {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .mc-field-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pm-root .pane-git .mc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.pm-root .pane-git .mc-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pm-root .pane-git .mini-segment {
+  display: inline-flex;
+  padding: 1px;
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.pm-root .pane-git .mini-segment button {
+  height: 20px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.pm-root .pane-git .mini-segment button:hover:not(:disabled) {
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .mini-segment button.is-active {
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.08);
+}
+
+.pm-root .pane-git .mc-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--fg-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.pm-root .pane-git .mc-check-row input {
+  margin: 2px 0 0;
+  width: 13px;
+  height: 13px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .mc-inline-code {
+  font-family: var(--font-code);
+  font-size: 10.5px;
+  padding: 0 4px;
+  margin-left: 3px;
+  border-radius: 3px;
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .mc-error-box {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, var(--border));
+  color: var(--danger);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pm-root .pane-git .mc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--bg-rail);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .mc-exec-btn {
+  border-color: var(--git-add);
+  background: var(--git-add);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.pm-root .pane-git .mc-exec-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--git-add);
+}
+
+/* 空状态 */
+.pm-root .pane-git .empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  width: 100%;
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .empty-state.compact {
+  height: auto;
+  padding: 28px 14px;
+}
+
+.pm-root .pane-git .empty-state.is-error {
+  color: var(--danger);
+}
+
+.pm-root .pane-git .empty-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fg-primary);
+}
+
+.pm-root .pane-git .empty-state.is-error .empty-title {
+  color: var(--danger);
+}
+
+.pm-root .pane-git .empty-sub {
+  font-size: 12px;
+  color: var(--fg-muted);
+  max-width: 360px;
+}
+
+/* 窄屏适配（为未来 AGY 侧栏预留） */
+@media (max-width: 760px) {
+  .pm-root .pane-git .workbench-split {
+    flex-direction: column;
+  }
+
+  .pm-root .pane-git .side-list-pane,
+  .pm-root .pane-git .history-list-pane {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    height: 44%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .pm-root .pane-git .detail-pane {
+    height: 56%;
+  }
+
+  .pm-root .pane-git .btn-label {
+    display: none;
+  }
+}

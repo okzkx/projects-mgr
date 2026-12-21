@@ -6,6 +6,7 @@ pub mod git_badges;
 pub mod highlight;
 pub mod preview;
 pub mod search;
+pub mod tree_state;
 
 pub use editor::{
     EditableLinesBuffer, InFileMatch, SaveOutcome, find_all_in_lines, save_file_with_mtime_check,
@@ -18,7 +19,7 @@ pub use fs_engine::{
 pub use git_badges::{
     GitFileBadgeMap, GitFileStatus, collect_git_badge_map, parse_porcelain_v1_badges,
 };
-pub use highlight::{SyntaxLang, TokenKind, build_line_highlights, tokenize_line};
+pub use highlight::{HighlightSpan, SyntaxLang, TokenKind, build_semantic_spans, tokenize_line};
 pub use preview::{
     BINARY_SNIFF_BYTES, BoundedLruCache, FilePreviewKind, LoadedFile, MAX_FULL_TEXT_BYTES,
     MAX_PREVIEW_CACHE_ENTRIES, TRUNCATED_PREVIEW_BYTES, file_mtime_ms, format_file_size,
@@ -30,3 +31,4 @@ pub use search::{
     MAX_INDEXED_FILES, ProjectFileIndex, char_indices_to_byte_ranges, fuzzy_search_files,
     is_noise_dir_name, search_workspace_content,
 };
+pub use tree_state::{FileTreeState, FlatTreeRow, parent_rel_of};

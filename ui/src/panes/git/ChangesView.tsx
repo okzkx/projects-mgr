@@ -1,0 +1,646 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
+import type {
+  GitParsedDiffDto,
+  GitStepContextDto,
+  GitWorkingFileDto,
+  GitWorkingSection,
+  GitWorkingStatusDto,
+} from '../../types/git';
+import { DiffViewer } from './DiffViewer';
+import { FileChangesTree } from './FileChangesTree';
+import { buildFileTree, normalizeSectionFiles } from './fileTree';
+import {
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconList,
+  IconMinus,
+  IconPlus,
+  IconTree,
+  IconUndo,
+} from './GitIcons';
+
+export interface SelectedWorkingFile {
+  path: string;
+  section: GitWorkingSection;
+  origPath?: string | null;
+}
+
+interface ChangesViewProps {
+  status: GitWorkingStatusDto | null;
+  selected: SelectedWorkingFile | null;
+  diff: GitParsedDiffDto | null;
+  diffLoading: boolean;
+  diffError: string | null;
+  diffMode: 'unified' | 'split';
+  ignoreWhitespace: boolean;
+  busy: boolean;
+  onSelectFile: (file: GitWorkingFileDto) => void;
+  onStage: (paths: string[], all?: boolean) => Promise<void>;
+  onUnstage: (paths: string[], all?: boolean) => Promise<void>;
+  onDiscard: (paths: string[], untracked: boolean) => Promise<void>;
+  onCommit: (message: string, amend: boolean) => Promise<void>;
+  onChangeDiffMode: (mode: 'unified' | 'split') => void;
+  onToggleIgnoreWhitespace: () => void;
+  onViewFileHistory: (filePath: string) => void;
+  onSwitchToHistory: () => void;
+  stepContext?: GitStepContextDto | null;
+  onJumpToStep?: (stepId: number, segmentId?: string | null) => void;
+  onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
+  aiCommitDraft?: { text: string; nonce: number } | null;
+  onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
+}
+
+function serializeParsedDiff(diff: GitParsedDiffDto | null): string {
+  if (!diff || diff.isBinary || !diff.hunks.length) return '';
+  const lines: string[] = [];
+  for (const h of diff.hunks) {
+    lines.push(h.header);
+    for (const l of h.lines) {
+      const prefix = l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' ';
+      lines.push(`${prefix}${l.content}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+function splitPath(p: string) {
+  const idx = p.lastIndexOf('/');
+  if (idx === -1) return { dir: '', base: p };
+  return { dir: p.slice(0, idx + 1), base: p.slice(idx + 1) };
+}
+
+function statusTone(status: string): string {
+  const s = status[0];
+  if (s === 'A') return 'st-add';
+  if (s === 'D') return 'st-del';
+  if (s === 'R' || s === 'C') return 'st-rename';
+  if (s === 'U' || s === '?') return 'st-untracked';
+  return 'st-mod';
+}
+
+export const ChangesView: React.FC<ChangesViewProps> = ({
+  status,
+  selected,
+  diff,
+  diffLoading,
+  diffError,
+  diffMode,
+  ignoreWhitespace,
+  busy,
+  onSelectFile,
+  onStage,
+  onUnstage,
+  onDiscard,
+  onCommit,
+  onChangeDiffMode,
+  onToggleIgnoreWhitespace,
+  onViewFileHistory,
+  onSwitchToHistory,
+  stepContext,
+  onJumpToStep,
+  onJumpToFile,
+  aiCommitDraft,
+  onRunAiWorkflow,
+  onAttachAiContext,
+}) => {
+  const [commitMsg, setCommitMsg] = useState('');
+  const [amend, setAmend] = useState(false);
+
+  useEffect(() => {
+    if (aiCommitDraft && aiCommitDraft.text.trim()) {
+      setCommitMsg(aiCommitDraft.text);
+    }
+  }, [aiCommitDraft]);
+  const [committing, setCommitting] = useState(false);
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const [confirmDiscardKey, setConfirmDiscardKey] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [viewAsTree, setViewAsTree] = useState(false);
+  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set());
+
+  const staged = status?.staged || [];
+  const unstaged = status?.unstaged || [];
+  const untracked = status?.untracked || [];
+  const conflicted = status?.conflicted || [];
+  const totalDirty = status?.counts.total || 0;
+
+  const stagedTree = useMemo(
+    () => (viewAsTree ? buildFileTree(normalizeSectionFiles(staged)) : []),
+    [staged, viewAsTree],
+  );
+  const unstagedTree = useMemo(
+    () => (viewAsTree ? buildFileTree(normalizeSectionFiles(unstaged)) : []),
+    [unstaged, viewAsTree],
+  );
+  const untrackedTree = useMemo(
+    () => (viewAsTree ? buildFileTree(normalizeSectionFiles(untracked)) : []),
+    [untracked, viewAsTree],
+  );
+  const conflictedTree = useMemo(
+    () => (viewAsTree ? buildFileTree(normalizeSectionFiles(conflicted)) : []),
+    [conflicted, viewAsTree],
+  );
+
+  const toggleSection = (key: string) => {
+    setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleDir = (dirId: string) => {
+    setCollapsedDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirId)) next.delete(dirId);
+      else next.add(dirId);
+      return next;
+    });
+  };
+
+  const handleToggleAmend = (checked: boolean) => {
+    setAmend(checked);
+    if (checked && !commitMsg.trim() && status?.lastCommitMessage) {
+      setCommitMsg(status.lastCommitMessage);
+    }
+  };
+
+  const handleCommitSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!commitMsg.trim() || committing) return;
+    setCommitError(null);
+    setCommitting(true);
+    try {
+      await onCommit(commitMsg.trim(), amend);
+      setCommitMsg('');
+      setAmend(false);
+    } catch (err) {
+      setCommitError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCommitting(false);
+    }
+  };
+
+  const isFileSelected = (f: GitWorkingFileDto) =>
+    selected?.path === f.path && selected?.section === f.section;
+
+  const renderFileRow = (f: GitWorkingFileDto) => {
+    const { dir, base } = splitPath(f.path);
+    const key = `${f.section}:${f.path}`;
+    const isConfirming = confirmDiscardKey === key;
+
+    return (
+      <div
+        key={key}
+        className={`file-row ${isFileSelected(f) ? 'is-selected' : ''}`}
+        onClick={() => onSelectFile(f)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelectFile(f);
+          }
+        }}
+      >
+        <span className={`status-glyph mono ${statusTone(f.status)}`}>{f.status}</span>
+        <span className="file-label" title={f.origPath ? `${f.origPath} → ${f.path}` : f.path}>
+          <span className="file-base">{base}</span>
+          {dir && <span className="file-dir mono">{dir}</span>}
+        </span>
+
+        {(f.additions > 0 || f.deletions > 0) && !isConfirming && (
+          <span className="file-stats mono">
+            {f.additions > 0 && <span className="stat-add">+{f.additions}</span>}
+            {f.deletions > 0 && <span className="stat-del">-{f.deletions}</span>}
+          </span>
+        )}
+
+        <div className="row-actions" onClick={(e) => e.stopPropagation()}>
+          {isConfirming ? (
+            <div className="inline-confirm">
+              <button
+                type="button"
+                className="mini-btn danger"
+                disabled={busy}
+                onClick={async () => {
+                  await onDiscard([f.path], f.section === 'untracked');
+                  setConfirmDiscardKey(null);
+                }}
+              >
+                确认丢弃
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => setConfirmDiscardKey(null)}
+              >
+                取消
+              </button>
+            </div>
+          ) : f.section === 'staged' ? (
+            <button
+              type="button"
+              className="icon-btn"
+              title="取消暂存 (Unstage)"
+              disabled={busy}
+              onClick={() => void onUnstage([f.path])}
+            >
+              <IconMinus size={12} />
+            </button>
+          ) : f.section === 'conflicted' ? null : (
+            <>
+              <button
+                type="button"
+                className="icon-btn"
+                title="暂存 (Stage)"
+                disabled={busy}
+                onClick={() => void onStage([f.path])}
+              >
+                <IconPlus size={12} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn danger-hover"
+                title={f.section === 'untracked' ? '删除未跟踪文件' : '丢弃本地修改'}
+                disabled={busy}
+                onClick={() => setConfirmDiscardKey(key)}
+              >
+                <IconUndo size={12} />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderSectionContent = (
+    section: GitWorkingSection,
+    files: GitWorkingFileDto[],
+    treeNodes: ReturnType<typeof buildFileTree>,
+  ) => {
+    if (!viewAsTree) {
+      return files.map(renderFileRow);
+    }
+    const byPath = new Map(files.map((f) => [f.path, f]));
+    return (
+      <FileChangesTree
+        nodes={treeNodes}
+        collapsedDirs={collapsedDirs}
+        selectedPath={selected?.section === section ? selected.path : null}
+        busy={busy}
+        showWorkingActions
+        confirmDiscardKey={confirmDiscardKey}
+        sectionKeyPrefix={section}
+        onToggleDir={toggleDir}
+        onSelectFile={(item) => {
+          const match = byPath.get(item.path);
+          if (match) onSelectFile(match);
+        }}
+        onStageFile={(path) => void onStage([path])}
+        onUnstageFile={(path) => void onUnstage([path])}
+        onRequestDiscard={(k) => setConfirmDiscardKey(k)}
+        onConfirmDiscard={(path, isUntracked) => {
+          void onDiscard([path], isUntracked).finally(() => setConfirmDiscardKey(null));
+        }}
+        onCancelDiscard={() => setConfirmDiscardKey(null)}
+      />
+    );
+  };
+
+  const extraDiffActions = selected ? (
+    <>
+      {onAttachAiContext && diff && !diff.isBinary && diff.hunks.length > 0 && (
+        <button
+          type="button"
+          className="pm-ai-attach-btn"
+          onClick={() =>
+            onAttachAiContext({
+              id: `diff:${selected.section}:${selected.path}`,
+              kind: 'git_diff',
+              label: selected.path,
+              detail: `${selected.section} (+${diff.additions}/-${diff.deletions})`,
+              content: serializeParsedDiff(diff),
+            })
+          }
+          title="将当前文件 Diff 一键带入 AI 上下文对话"
+        >
+          + AI
+        </button>
+      )}
+      {onRunAiWorkflow && diff && !diff.isBinary && diff.hunks.length > 0 && (
+        <button
+          type="button"
+          className="tool-btn"
+          onClick={() =>
+            onRunAiWorkflow({
+              kind: 'git_diff_explain',
+              filePath: selected.path,
+              diffText: serializeParsedDiff(diff),
+            })
+          }
+          title="调用 AI 解读当前文件变更意图与潜在风险"
+        >
+          <span className="btn-label">AI 解读变更</span>
+        </button>
+      )}
+      {onJumpToFile && (
+        <button
+          type="button"
+          className="tool-btn"
+          onClick={(e) => onJumpToFile(selected.path, e.shiftKey)}
+          title="在文件专题中预览或编辑此文件（Shift+点击在右侧分屏打开）"
+        >
+          <span className="btn-label">打开文件</span>
+        </button>
+      )}
+      {selected.section !== 'conflicted' &&
+        (selected.section === 'staged' ? (
+          <button
+            type="button"
+            className="tool-btn"
+            disabled={busy}
+            onClick={() => void onUnstage([selected.path])}
+            title="取消暂存此文件"
+          >
+            <IconMinus size={12} />
+            <span className="btn-label">取消暂存</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="tool-btn"
+            disabled={busy}
+            onClick={() => void onStage([selected.path])}
+            title="暂存此文件"
+          >
+            <IconPlus size={12} />
+            <span className="btn-label">暂存</span>
+          </button>
+        ))}
+    </>
+  ) : null;
+
+  return (
+    <div className="workbench-split changes-layout">
+      <aside className="side-list-pane">
+        {stepContext && stepContext.stepId !== null && onJumpToStep && (
+          <div className="step-context-banner">
+            <span className="step-context-label">
+              当前施工：{stepContext.segmentId ? `分段 ${stepContext.segmentId}` : `步骤 ${stepContext.stepId}`}
+            </span>
+            <button
+              type="button"
+              className="step-link-pill"
+              onClick={() => onJumpToStep(stepContext.stepId!, stepContext.segmentId)}
+              title="回到开发步骤看板查看本段计划与任务"
+            >
+              回到步骤
+            </button>
+          </div>
+        )}
+        <form className="commit-box" onSubmit={(e) => void handleCommitSubmit(e)}>
+          <textarea
+            className="commit-textarea"
+            rows={2}
+            value={commitMsg}
+            onChange={(e) => setCommitMsg(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                void handleCommitSubmit();
+              }
+            }}
+            placeholder={
+              staged.length > 0
+                ? `输入中文提交说明（将提交 ${staged.length} 个已暂存文件，Ctrl+Enter）`
+                : '输入提交说明（请先暂存变更，或勾选 Amend 修改上次提交）'
+            }
+          />
+          <div className="commit-bar">
+            <div className="commit-toggles">
+              <label className="amend-toggle" title="修改最近一次提交说明或补充暂存文件">
+                <input
+                  type="checkbox"
+                  checked={amend}
+                  onChange={(e) => handleToggleAmend(e.target.checked)}
+                />
+                <span>Amend</span>
+              </label>
+              {onRunAiWorkflow && (
+                <>
+                  <button
+                    type="button"
+                    className="group-action"
+                    disabled={busy || staged.length === 0}
+                    onClick={() =>
+                      onRunAiWorkflow({
+                        kind: 'git_commit_msg',
+                        stepContext: stepContext?.segmentId ?? (stepContext?.stepId ? `步骤 ${stepContext.stepId}` : null),
+                      })
+                    }
+                    title="仅读取已暂存 Diff 生成规范中文提交语，自动回填输入框不自动提交"
+                  >
+                    AI 生成提交语
+                  </button>
+                  <button
+                    type="button"
+                    className="group-action"
+                    disabled={busy || totalDirty === 0}
+                    onClick={() =>
+                      onRunAiWorkflow({
+                        kind: 'git_auto_commit',
+                        pushAfter: false,
+                      })
+                    }
+                    title="通过 AI /auto-commit 按功能拆分暂存并分步提交（仅本地不推送）"
+                  >
+                    AI 分步提交
+                  </button>
+                </>
+              )}
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={
+                committing ||
+                busy ||
+                !commitMsg.trim() ||
+                (!amend && staged.length === 0)
+              }
+            >
+              <IconCheck size={12} />
+              {committing ? '提交中...' : amend ? '修改上次提交' : `提交 (${staged.length})`}
+            </button>
+          </div>
+          {commitError && <div className="inline-error">{commitError}</div>}
+        </form>
+
+        {totalDirty > 0 && (
+          <div className="changes-list-toolbar">
+            <span>共 {totalDirty} 项变更</span>
+            <div className="changes-toolbar-right">
+              {(unstaged.length > 0 || untracked.length > 0) && (
+                <button
+                  type="button"
+                  className="group-action"
+                  disabled={busy}
+                  onClick={() => void onStage([], true)}
+                  title="暂存全部未暂存与未跟踪文件"
+                >
+                  全部暂存
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn"
+                title={viewAsTree ? '切换为平铺列表' : '切换为目录树'}
+                onClick={() => setViewAsTree((v) => !v)}
+              >
+                {viewAsTree ? <IconList size={12} /> : <IconTree size={12} />}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="list-scroll">
+          {totalDirty === 0 ? (
+            <div className="empty-state compact">
+              <div className="empty-title">当前工作区干净</div>
+              <div className="empty-sub">没有未提交的修改或未跟踪文件</div>
+              <button type="button" className="btn" onClick={onSwitchToHistory}>
+                查看提交历史
+              </button>
+            </div>
+          ) : (
+            <>
+              {conflicted.length > 0 && (
+                <section className="file-group">
+                  <div className="group-header" onClick={() => toggleSection('conflicted')}>
+                    <span className="group-title danger">
+                      {collapsed.conflicted ? (
+                        <IconChevronRight size={12} />
+                      ) : (
+                        <IconChevronDown size={12} />
+                      )}
+                      合并冲突
+                      <span className="count-pill danger">{conflicted.length}</span>
+                    </span>
+                  </div>
+                  {!collapsed.conflicted &&
+                    renderSectionContent('conflicted', conflicted, conflictedTree)}
+                </section>
+              )}
+
+              <section className="file-group">
+                <div className="group-header" onClick={() => toggleSection('staged')}>
+                  <span className="group-title">
+                    {collapsed.staged ? (
+                      <IconChevronRight size={12} />
+                    ) : (
+                      <IconChevronDown size={12} />
+                    )}
+                    已暂存
+                    <span className="count-pill">{staged.length}</span>
+                  </span>
+                  {staged.length > 0 && (
+                    <button
+                      type="button"
+                      className="group-action"
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void onUnstage([], true);
+                      }}
+                    >
+                      全部取消
+                    </button>
+                  )}
+                </div>
+                {!collapsed.staged && renderSectionContent('staged', staged, stagedTree)}
+              </section>
+
+              <section className="file-group">
+                <div className="group-header" onClick={() => toggleSection('unstaged')}>
+                  <span className="group-title">
+                    {collapsed.unstaged ? (
+                      <IconChevronRight size={12} />
+                    ) : (
+                      <IconChevronDown size={12} />
+                    )}
+                    未暂存
+                    <span className="count-pill">{unstaged.length}</span>
+                  </span>
+                  {unstaged.length > 0 && (
+                    <button
+                      type="button"
+                      className="group-action"
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void onStage(
+                          unstaged.map((f) => f.path),
+                          false,
+                        );
+                      }}
+                    >
+                      暂存本组
+                    </button>
+                  )}
+                </div>
+                {!collapsed.unstaged && renderSectionContent('unstaged', unstaged, unstagedTree)}
+              </section>
+
+              <section className="file-group">
+                <div className="group-header" onClick={() => toggleSection('untracked')}>
+                  <span className="group-title">
+                    {collapsed.untracked ? (
+                      <IconChevronRight size={12} />
+                    ) : (
+                      <IconChevronDown size={12} />
+                    )}
+                    未跟踪
+                    <span className="count-pill">{untracked.length}</span>
+                  </span>
+                  {untracked.length > 0 && (
+                    <button
+                      type="button"
+                      className="group-action"
+                      disabled={busy}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void onStage(
+                          untracked.map((f) => f.path),
+                          false,
+                        );
+                      }}
+                    >
+                      暂存本组
+                    </button>
+                  )}
+                </div>
+                {!collapsed.untracked &&
+                  renderSectionContent('untracked', untracked, untrackedTree)}
+              </section>
+            </>
+          )}
+        </div>
+      </aside>
+
+      <main className="detail-pane">
+        <DiffViewer
+          diff={diff}
+          loading={diffLoading}
+          error={diffError}
+          diffMode={diffMode}
+          ignoreWhitespace={ignoreWhitespace}
+          extraHeaderActions={extraDiffActions}
+          onChangeDiffMode={onChangeDiffMode}
+          onToggleIgnoreWhitespace={onToggleIgnoreWhitespace}
+          onViewFileHistory={onViewFileHistory}
+        />
+      </main>
+    </div>
+  );
+};

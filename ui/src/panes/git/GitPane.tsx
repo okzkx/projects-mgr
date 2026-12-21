@@ -1,0 +1,1019 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import './git-workbench.css';
+import type { ProjectsMgrTransport } from '../../transport/types';
+import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
+import type {
+  GitCommitDetailDto,
+  GitCommitFileDto,
+  GitCommitSummaryDto,
+  GitMergeChainExecuteReq,
+  GitParsedDiffDto,
+  GitRepoOverviewDto,
+  GitWorkingFileDto,
+  GitWorkingStatusDto,
+} from '../../types/git';
+import { BranchStashMenu } from './BranchStashMenu';
+import { ChangesView, type SelectedWorkingFile } from './ChangesView';
+import {
+  IconChanges,
+  IconCommit,
+  IconFetch,
+  IconMerge,
+  IconPush,
+  IconRefresh,
+} from './GitIcons';
+import { HistoryView } from './HistoryView';
+import { MergeChainDialog, type MergeChainCutoff } from './MergeChainDialog';
+
+export interface GitFocusRequest {
+  tab: 'changes' | 'history';
+  oid?: string | null;
+  branchFilter?: string | null;
+  fileFilter?: string | null;
+  workingFile?: string | null;
+  nonce: number;
+}
+
+export interface GitPaneProps {
+  projectPath: string;
+  transport: ProjectsMgrTransport;
+  projectChangeNonce: number;
+  focusRequest?: GitFocusRequest | null;
+  onGitMutated: () => void;
+  onRefreshAllProjects: () => void;
+  onJumpToStep?: (stepId: number, segmentId?: string | null, taskId?: string | null) => void;
+  onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
+  aiCommitDraft?: { text: string; nonce: number } | null;
+  onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
+  onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
+}
+
+const HISTORY_PAGE_SIZE = 80;
+
+function pickFirstWorkingFile(
+  st: GitWorkingStatusDto | null,
+  focusFile?: string | null,
+): GitWorkingFileDto | null {
+  if (!st) return null;
+  const all = [...st.conflicted, ...st.staged, ...st.unstaged, ...st.untracked];
+  if (focusFile) {
+    const matched = all.find((f) => f.path === focusFile);
+    if (matched) return matched;
+  }
+  return all[0] || null;
+}
+
+export const GitPane: React.FC<GitPaneProps> = ({
+  projectPath,
+  transport,
+  projectChangeNonce,
+  focusRequest,
+  onGitMutated,
+  onRefreshAllProjects,
+  onJumpToStep,
+  onJumpToFile,
+  aiCommitDraft,
+  onRunAiWorkflow,
+  onAttachAiContext,
+  onToast,
+}) => {
+  const [subTab, setSubTab] = useState<'changes' | 'history'>('history');
+  const [isGitRepo, setIsGitRepo] = useState<boolean | null>(null);
+  const [overview, setOverview] = useState<GitRepoOverviewDto | null>(null);
+  const [status, setStatus] = useState<GitWorkingStatusDto | null>(null);
+
+  // 本地变更 Diff 状态
+  const [selectedWorking, setSelectedWorking] = useState<SelectedWorkingFile | null>(null);
+  const [workingDiff, setWorkingDiff] = useState<GitParsedDiffDto | null>(null);
+  const [workingDiffLoading, setWorkingDiffLoading] = useState(false);
+  const [workingDiffError, setWorkingDiffError] = useState<string | null>(null);
+
+  // 提交历史状态
+  const [commits, setCommits] = useState<GitCommitSummaryDto[]>([]);
+  const [hasMoreCommits, setHasMoreCommits] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [refFilter, setRefFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [fileFilter, setFileFilter] = useState('');
+  const [selectedHash, setSelectedHash] = useState<string | null>(null);
+  const [commitDetail, setCommitDetail] = useState<GitCommitDetailDto | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedCommitFile, setSelectedCommitFile] = useState<GitCommitFileDto | null>(null);
+  const [commitDiff, setCommitDiff] = useState<GitParsedDiffDto | null>(null);
+  const [commitDiffLoading, setCommitDiffLoading] = useState(false);
+  const [commitDiffError, setCommitDiffError] = useState<string | null>(null);
+
+  // Diff 偏好
+  const [diffMode, setDiffMode] = useState<'unified' | 'split'>('unified');
+  const [ignoreWhitespace, setIgnoreWhitespace] = useState(false);
+
+  // 全局加载与操作状态
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const [fetchingAll, setFetchingAll] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  const [mergeChainDialog, setMergeChainDialog] = useState<{
+    open: boolean;
+    cutoff: MergeChainCutoff | null;
+  }>({ open: false, cutoff: null });
+
+  const pathRef = useRef(projectPath);
+  const selectedWorkingRef = useRef(selectedWorking);
+  const selectedHashRef = useRef(selectedHash);
+  const selectedCommitFileRef = useRef(selectedCommitFile);
+  const commitsRef = useRef(commits);
+  const refFilterRef = useRef(refFilter);
+  const searchQueryRef = useRef(searchQuery);
+  const fileFilterRef = useRef(fileFilter);
+  const ignoreWhitespaceRef = useRef(ignoreWhitespace);
+  const workingDiffReqIdRef = useRef(0);
+  const commitDetailReqIdRef = useRef(0);
+  const commitDiffReqIdRef = useRef(0);
+  const debounceTimerRef = useRef<number | null>(null);
+  const initialMountNonceRef = useRef(projectChangeNonce);
+
+  pathRef.current = projectPath;
+  selectedWorkingRef.current = selectedWorking;
+  selectedHashRef.current = selectedHash;
+  selectedCommitFileRef.current = selectedCommitFile;
+  commitsRef.current = commits;
+  refFilterRef.current = refFilter;
+  searchQueryRef.current = searchQuery;
+  fileFilterRef.current = fileFilter;
+  ignoreWhitespaceRef.current = ignoreWhitespace;
+
+  const loadWorkingDiff = useCallback(
+    async (
+      repoPath: string,
+      file: SelectedWorkingFile,
+      opts?: { ignoreWhitespace?: boolean; silent?: boolean },
+    ) => {
+      const reqId = ++workingDiffReqIdRef.current;
+      if (!opts?.silent) {
+        setWorkingDiffLoading(true);
+        setWorkingDiffError(null);
+      }
+      try {
+        const data = await transport.gitGetWorkingDiff({
+          repoPath,
+          filePath: file.path,
+          origPath: file.origPath ?? null,
+          staged: file.section === 'staged',
+          untracked: file.section === 'untracked',
+          ignoreWhitespace: opts?.ignoreWhitespace ?? ignoreWhitespaceRef.current,
+        });
+        if (reqId !== workingDiffReqIdRef.current || pathRef.current !== repoPath) return;
+        setWorkingDiffError(null);
+        setWorkingDiff(data);
+      } catch (err) {
+        if (reqId !== workingDiffReqIdRef.current) return;
+        if (!opts?.silent) {
+          setWorkingDiff(null);
+          setWorkingDiffError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (reqId === workingDiffReqIdRef.current && !opts?.silent) {
+          setWorkingDiffLoading(false);
+        }
+      }
+    },
+    [transport],
+  );
+
+  const loadCommitFileDiff = useCallback(
+    async (
+      repoPath: string,
+      hash: string,
+      file: GitCommitFileDto,
+      opts?: { ignoreWhitespace?: boolean },
+    ) => {
+      const reqId = ++commitDiffReqIdRef.current;
+      setCommitDiffLoading(true);
+      setCommitDiffError(null);
+      try {
+        const data = await transport.gitGetCommitFileDiff({
+          repoPath,
+          hash,
+          filePath: file.path,
+          origPath: file.origPath ?? null,
+          ignoreWhitespace: opts?.ignoreWhitespace ?? ignoreWhitespaceRef.current,
+        });
+        if (reqId !== commitDiffReqIdRef.current || pathRef.current !== repoPath) return;
+        setCommitDiff(data);
+      } catch (err) {
+        if (reqId !== commitDiffReqIdRef.current) return;
+        setCommitDiff(null);
+        setCommitDiffError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (reqId === commitDiffReqIdRef.current) {
+          setCommitDiffLoading(false);
+        }
+      }
+    },
+    [transport],
+  );
+
+  const loadCommitDetail = useCallback(
+    async (repoPath: string, hash: string, preferredFilePath?: string | null) => {
+      const reqId = ++commitDetailReqIdRef.current;
+      setSelectedHash(hash);
+      setDetailLoading(true);
+      setCommitDiff(null);
+      setCommitDiffError(null);
+      setSelectedCommitFile(null);
+      try {
+        const detail = await transport.gitGetCommitDetail({ repoPath, hash });
+        if (reqId !== commitDetailReqIdRef.current || pathRef.current !== repoPath) return;
+        setSelectedHash(detail.commit.hash);
+        setCommitDetail(detail);
+        const firstFile =
+          (preferredFilePath && detail.files.find((f) => f.path === preferredFilePath)) ||
+          detail.files[0] ||
+          null;
+        setSelectedCommitFile(firstFile);
+        if (firstFile) {
+          void loadCommitFileDiff(repoPath, detail.commit.hash, firstFile);
+        }
+      } catch (err) {
+        if (reqId !== commitDetailReqIdRef.current) return;
+        setCommitDetail(null);
+        setCommitDiffError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (reqId === commitDetailReqIdRef.current) {
+          setDetailLoading(false);
+        }
+      }
+    },
+    [loadCommitFileDiff, transport],
+  );
+
+  const reconcileWorkingSelection = useCallback(
+    (
+      repoPath: string,
+      nextStatus: GitWorkingStatusDto,
+      opts?: { silent?: boolean; resetSelection?: boolean },
+    ) => {
+      const current = selectedWorkingRef.current;
+      const diffOpts = opts?.silent ? { silent: true } : undefined;
+
+      if (!opts?.resetSelection && current) {
+        const buckets = {
+          staged: nextStatus.staged,
+          unstaged: nextStatus.unstaged,
+          untracked: nextStatus.untracked,
+          conflicted: nextStatus.conflicted,
+        };
+        const same = buckets[current.section].find((f) => f.path === current.path);
+        if (same) {
+          const nextSel: SelectedWorkingFile = {
+            path: same.path,
+            section: same.section,
+            origPath: same.origPath,
+          };
+          setSelectedWorking(nextSel);
+          void loadWorkingDiff(repoPath, nextSel, diffOpts);
+          return;
+        }
+        const moved = [
+          ...nextStatus.conflicted,
+          ...nextStatus.staged,
+          ...nextStatus.unstaged,
+          ...nextStatus.untracked,
+        ].find((f) => f.path === current.path);
+        if (moved) {
+          const nextSel: SelectedWorkingFile = {
+            path: moved.path,
+            section: moved.section,
+            origPath: moved.origPath,
+          };
+          setSelectedWorking(nextSel);
+          void loadWorkingDiff(repoPath, nextSel, diffOpts);
+          return;
+        }
+      }
+
+      const first = pickFirstWorkingFile(nextStatus);
+      if (first) {
+        const nextSel: SelectedWorkingFile = {
+          path: first.path,
+          section: first.section,
+          origPath: first.origPath,
+        };
+        setSelectedWorking(nextSel);
+        void loadWorkingDiff(repoPath, nextSel, diffOpts);
+      } else {
+        setSelectedWorking(null);
+        setWorkingDiff(null);
+        setWorkingDiffError(null);
+      }
+    },
+    [loadWorkingDiff],
+  );
+
+  const loadBundle = useCallback(
+    async (
+      repoPath: string,
+      opts?: {
+        initial?: boolean;
+        silent?: boolean;
+        ref?: string;
+        search?: string;
+        filePath?: string;
+      },
+    ) => {
+      if (!repoPath) return;
+      if (opts?.initial) {
+        setLoading(true);
+        setLoadError(null);
+      } else if (!opts?.silent) {
+        setRefreshing(true);
+      }
+      try {
+        const effectiveRef = opts?.ref !== undefined ? opts.ref : refFilterRef.current;
+        const effectiveSearch = opts?.search !== undefined ? opts.search : searchQueryRef.current;
+        const effectiveFile = opts?.filePath !== undefined ? opts.filePath : fileFilterRef.current;
+
+        const bundle = await transport.gitLoadBundle({
+          repoPath,
+          refName: effectiveRef || null,
+          search: effectiveSearch || null,
+          filePath: effectiveFile || null,
+          historyLimit: Math.max(HISTORY_PAGE_SIZE, commitsRef.current.length),
+          watchFilePath: selectedWorkingRef.current?.path ?? null,
+        });
+        if (pathRef.current !== repoPath) return;
+
+        setIsGitRepo(bundle.isGitRepo);
+        setOverview(bundle.overview);
+        setStatus(bundle.status);
+        const nextCommits = bundle.history?.commits || [];
+        commitsRef.current = nextCommits;
+        setCommits(nextCommits);
+        setHasMoreCommits(Boolean(bundle.history?.hasMore));
+
+        if (!bundle.isGitRepo || !bundle.status) {
+          setSelectedWorking(null);
+          setWorkingDiff(null);
+          setSelectedHash(null);
+          setCommitDetail(null);
+          setSelectedCommitFile(null);
+          setCommitDiff(null);
+          return;
+        }
+
+        reconcileWorkingSelection(repoPath, bundle.status, {
+          silent: Boolean(opts?.silent),
+          resetSelection: Boolean(opts?.initial),
+        });
+
+        if (opts?.initial) {
+          setSubTab(bundle.status.counts.total > 0 ? 'changes' : 'history');
+          if (nextCommits[0]) {
+            void loadCommitDetail(repoPath, nextCommits[0].hash);
+          } else {
+            setSelectedHash(null);
+            setCommitDetail(null);
+          }
+        } else if (!selectedHashRef.current && nextCommits[0]) {
+          void loadCommitDetail(repoPath, nextCommits[0].hash);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (opts?.initial) setLoadError(msg);
+        else if (!opts?.silent) onToast(msg, { tone: 'error' });
+      } finally {
+        if (opts?.initial) setLoading(false);
+        if (!opts?.silent) setRefreshing(false);
+      }
+    },
+    [loadCommitDetail, onToast, reconcileWorkingSelection, transport],
+  );
+
+  useEffect(() => {
+    setRefFilter('');
+    setSearchQuery('');
+    setFileFilter('');
+    setSelectedWorking(null);
+    setWorkingDiff(null);
+    setWorkingDiffError(null);
+    setSelectedHash(null);
+    setCommitDetail(null);
+    setSelectedCommitFile(null);
+    setCommitDiff(null);
+    setCommitDiffError(null);
+    commitsRef.current = [];
+    void loadBundle(projectPath, { initial: true, ref: '', search: '', filePath: '' });
+  }, [loadBundle, projectPath]);
+
+  // 响应 Rust 文件监听器推送（300ms 防抖静默刷新）
+  useEffect(() => {
+    if (projectChangeNonce === initialMountNonceRef.current) return;
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      void loadBundle(pathRef.current, { silent: true });
+    }, 300);
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, [loadBundle, projectChangeNonce]);
+
+  const handleApplyHistoryFilters = useCallback(
+    async (next: { ref?: string; search?: string; filePath?: string }) => {
+      const nextRef = next.ref !== undefined ? next.ref : refFilterRef.current;
+      const nextSearch = next.search !== undefined ? next.search : searchQueryRef.current;
+      const nextFile = next.filePath !== undefined ? next.filePath : fileFilterRef.current;
+      setRefFilter(nextRef);
+      setSearchQuery(nextSearch);
+      setFileFilter(nextFile);
+      setLoadingHistory(true);
+      try {
+        const page = await transport.gitGetHistory({
+          repoPath: projectPath,
+          refName: nextRef || null,
+          search: nextSearch || null,
+          filePath: nextFile || null,
+          skip: 0,
+          limit: HISTORY_PAGE_SIZE,
+        });
+        if (pathRef.current !== projectPath) return;
+        commitsRef.current = page.commits;
+        setCommits(page.commits);
+        setHasMoreCommits(page.hasMore);
+        if (page.commits[0]) {
+          void loadCommitDetail(projectPath, page.commits[0].hash, nextFile || null);
+        } else {
+          setSelectedHash(null);
+          setCommitDetail(null);
+          setSelectedCommitFile(null);
+          setCommitDiff(null);
+        }
+      } catch (err) {
+        onToast(`筛选提交历史失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      } finally {
+        setLoadingHistory(false);
+      }
+    },
+    [loadCommitDetail, onToast, projectPath, transport],
+  );
+
+  const handleLoadMoreHistory = useCallback(async () => {
+    if (loadingHistory || !hasMoreCommits) return;
+    setLoadingHistory(true);
+    try {
+      const page = await transport.gitGetHistory({
+        repoPath: projectPath,
+        refName: refFilterRef.current || null,
+        search: searchQueryRef.current || null,
+        filePath: fileFilterRef.current || null,
+        skip: commitsRef.current.length,
+        limit: HISTORY_PAGE_SIZE,
+      });
+      if (pathRef.current !== projectPath) return;
+      const seen = new Set(commitsRef.current.map((c) => c.hash));
+      const merged = [
+        ...commitsRef.current,
+        ...page.commits.filter((c) => !seen.has(c.hash)),
+      ];
+      commitsRef.current = merged;
+      setCommits(merged);
+      setHasMoreCommits(page.hasMore);
+    } catch (err) {
+      onToast(`加载更多提交失败：${err instanceof Error ? err.message : String(err)}`, {
+        tone: 'error',
+      });
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [hasMoreCommits, loadingHistory, onToast, projectPath, transport]);
+
+  const handleSelectWorkingFile = useCallback(
+    (file: GitWorkingFileDto) => {
+      const nextSel: SelectedWorkingFile = {
+        path: file.path,
+        section: file.section,
+        origPath: file.origPath,
+      };
+      setSelectedWorking(nextSel);
+      void loadWorkingDiff(projectPath, nextSel);
+    },
+    [loadWorkingDiff, projectPath],
+  );
+
+  const handleStage = useCallback(
+    async (paths: string[], all = false) => {
+      setActionBusy(true);
+      try {
+        const nextStatus = await transport.gitStage({ repoPath: projectPath, paths, all });
+        setStatus(nextStatus);
+        reconcileWorkingSelection(projectPath, nextStatus);
+        onGitMutated();
+      } catch (err) {
+        onToast(`暂存失败：${err instanceof Error ? err.message : String(err)}`, { tone: 'error' });
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [onGitMutated, onToast, projectPath, reconcileWorkingSelection, transport],
+  );
+
+  const handleUnstage = useCallback(
+    async (paths: string[], all = false) => {
+      setActionBusy(true);
+      try {
+        const nextStatus = await transport.gitUnstage({ repoPath: projectPath, paths, all });
+        setStatus(nextStatus);
+        reconcileWorkingSelection(projectPath, nextStatus);
+        onGitMutated();
+      } catch (err) {
+        onToast(`取消暂存失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [onGitMutated, onToast, projectPath, reconcileWorkingSelection, transport],
+  );
+
+  const handleDiscard = useCallback(
+    async (paths: string[], untracked: boolean) => {
+      setActionBusy(true);
+      try {
+        const nextStatus = await transport.gitDiscard({
+          repoPath: projectPath,
+          paths,
+          untracked,
+        });
+        setStatus(nextStatus);
+        reconcileWorkingSelection(projectPath, nextStatus);
+        onGitMutated();
+        onToast(untracked ? '已删除未跟踪文件' : '已丢弃本地修改');
+      } catch (err) {
+        onToast(`丢弃失败：${err instanceof Error ? err.message : String(err)}`, { tone: 'error' });
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [onGitMutated, onToast, projectPath, reconcileWorkingSelection, transport],
+  );
+
+  const handleCommit = useCallback(
+    async (message: string, amend: boolean) => {
+      setActionBusy(true);
+      try {
+        await transport.gitCommit({ repoPath: projectPath, message, amend });
+        onToast(amend ? '已修改上次提交' : '提交成功');
+        await loadBundle(projectPath, { silent: true });
+        onGitMutated();
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [loadBundle, onGitMutated, onToast, projectPath, transport],
+  );
+
+  const handleCheckoutBranch = useCallback(
+    async (name: string, isRemote: boolean) => {
+      setActionBusy(true);
+      try {
+        await transport.gitCheckoutBranch({ repoPath: projectPath, name, isRemote });
+        onToast(`已切换到分支 ${name}`);
+        await loadBundle(projectPath, { silent: true });
+        onGitMutated();
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [loadBundle, onGitMutated, onToast, projectPath, transport],
+  );
+
+  const handleCreateBranch = useCallback(
+    async (name: string, checkout: boolean) => {
+      setActionBusy(true);
+      try {
+        await transport.gitCreateBranch({ repoPath: projectPath, name, checkout });
+        onToast(checkout ? `已新建并切换到分支 ${name}` : `已新建分支 ${name}`);
+        await loadBundle(projectPath, { silent: true });
+        onGitMutated();
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [loadBundle, onGitMutated, onToast, projectPath, transport],
+  );
+
+  const handleDeleteBranch = useCallback(
+    async (name: string) => {
+      setActionBusy(true);
+      try {
+        await transport.gitDeleteBranch({ repoPath: projectPath, name });
+        onToast(`已安全删除分支 ${name}`);
+        await loadBundle(projectPath, { silent: true });
+        onGitMutated();
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [loadBundle, onGitMutated, onToast, projectPath, transport],
+  );
+
+  const handleStashAction = useCallback(
+    async (
+      action: 'push' | 'pop' | 'apply' | 'drop',
+      opts?: { index?: number; refName?: string; message?: string; includeUntracked?: boolean },
+    ) => {
+      setActionBusy(true);
+      try {
+        await transport.gitStashAction({
+          repoPath: projectPath,
+          action,
+          index: opts?.index ?? null,
+          refName: opts?.refName ?? null,
+          message: opts?.message ?? null,
+          includeUntracked: opts?.includeUntracked ?? null,
+        });
+        const label =
+          action === 'push'
+            ? '已保存 Stash'
+            : action === 'pop'
+              ? '已弹出并应用 Stash'
+              : action === 'apply'
+                ? '已应用 Stash'
+                : '已丢弃 Stash';
+        onToast(label);
+        await loadBundle(projectPath, { silent: true });
+        onGitMutated();
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [loadBundle, onGitMutated, onToast, projectPath, transport],
+  );
+
+  const handleFetchCurrent = useCallback(async () => {
+    if (fetching) return;
+    setFetching(true);
+    try {
+      const res = await transport.gitFetchRepo(projectPath);
+      if (res.status === 'failed') {
+        onToast(`Fetch 失败：${res.message}`, { tone: 'error' });
+      } else {
+        onToast(res.message);
+        await loadBundle(projectPath, { silent: true });
+        onGitMutated();
+      }
+    } catch (err) {
+      onToast(`Fetch 失败：${err instanceof Error ? err.message : String(err)}`, { tone: 'error' });
+    } finally {
+      setFetching(false);
+    }
+  }, [fetching, loadBundle, onGitMutated, onToast, projectPath, transport]);
+
+  const handleFetchAll = useCallback(async () => {
+    if (fetchingAll) return;
+    setFetchingAll(true);
+    try {
+      const res = await transport.gitFetchAllRepos();
+      const summary = `全仓 Fetch 完成：同步 ${res.fetched} 个，跳过无远端 ${res.skipped} 个${
+        res.failed > 0 ? `，失败 ${res.failed} 个` : ''
+      }`;
+      onToast(summary, { tone: res.failed > 0 ? 'error' : 'info' });
+      await loadBundle(projectPath, { silent: true });
+      onRefreshAllProjects();
+    } catch (err) {
+      onToast(`全仓 Fetch 失败：${err instanceof Error ? err.message : String(err)}`, {
+        tone: 'error',
+      });
+    } finally {
+      setFetchingAll(false);
+    }
+  }, [fetchingAll, loadBundle, onRefreshAllProjects, onToast, projectPath, transport]);
+
+  const handlePushCurrent = useCallback(async () => {
+    if (pushing) return;
+    setPushing(true);
+    try {
+      const msg = await transport.gitPushBranch(projectPath);
+      onToast(msg);
+      await loadBundle(projectPath, { silent: true });
+      onGitMutated();
+    } catch (err) {
+      onToast(`推送失败：${err instanceof Error ? err.message : String(err)}`, { tone: 'error' });
+    } finally {
+      setPushing(false);
+    }
+  }, [loadBundle, onGitMutated, onToast, projectPath, pushing, transport]);
+
+  const handleExecuteMergeChain = useCallback(
+    async (req: GitMergeChainExecuteReq) => {
+      setActionBusy(true);
+      try {
+        const res = await transport.gitExecuteMergeChain(req);
+        onToast(res.summary);
+        await loadBundle(projectPath, { silent: true });
+        onGitMutated();
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [loadBundle, onGitMutated, onToast, projectPath, transport],
+  );
+
+  const handleToggleIgnoreWhitespace = useCallback(() => {
+    setIgnoreWhitespace((prev) => {
+      const next = !prev;
+      if (selectedWorkingRef.current) {
+        void loadWorkingDiff(projectPath, selectedWorkingRef.current, { ignoreWhitespace: next });
+      }
+      if (selectedHashRef.current && selectedCommitFileRef.current) {
+        void loadCommitFileDiff(
+          projectPath,
+          selectedHashRef.current,
+          selectedCommitFileRef.current,
+          { ignoreWhitespace: next },
+        );
+      }
+      return next;
+    });
+  }, [loadCommitFileDiff, loadWorkingDiff, projectPath]);
+
+  const lastHandledFocusRef = useRef<number>(0);
+
+  // 响应外部跨专题跳转请求（Steps -> Git / Files -> Git / Palette -> Git）
+  useEffect(() => {
+    if (!focusRequest || focusRequest.nonce === lastHandledFocusRef.current) return;
+    lastHandledFocusRef.current = focusRequest.nonce;
+
+    if (focusRequest.tab === 'changes') {
+      setSubTab('changes');
+      if (focusRequest.workingFile && status) {
+        const picked = pickFirstWorkingFile(status, focusRequest.workingFile);
+        if (picked) {
+          handleSelectWorkingFile(picked);
+        }
+      }
+      return;
+    }
+
+    setSubTab('history');
+    if (focusRequest.branchFilter !== undefined || focusRequest.fileFilter !== undefined) {
+      void handleApplyHistoryFilters({
+        ref: focusRequest.branchFilter ?? '',
+        search: '',
+        filePath: focusRequest.fileFilter ?? '',
+      });
+    }
+    if (focusRequest.oid) {
+      void loadCommitDetail(projectPath, focusRequest.oid);
+    }
+  });
+
+  const totalDirty = status?.counts.total || 0;
+  const canPush = Boolean(
+    overview && overview.hasCommits && !overview.isDetached && overview.remotes.length > 0,
+  );
+  const canMergeChain = Boolean(
+    overview &&
+      overview.hasCommits &&
+      !overview.isDetached &&
+      overview.localBranches.length > 1,
+  );
+
+  return (
+    <div className="pane-git">
+      <div className="git-wb-bar">
+        <div className="git-wb-bar-left">
+          {overview && (
+            <BranchStashMenu
+              overview={overview}
+              busy={actionBusy}
+              onCheckoutBranch={handleCheckoutBranch}
+              onCreateBranch={handleCreateBranch}
+              onDeleteBranch={handleDeleteBranch}
+              onStashAction={handleStashAction}
+            />
+          )}
+
+          <div className="view-tabs" role="tablist" aria-label="Git 视图">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'changes'}
+              className={`view-tab ${subTab === 'changes' ? 'is-active' : ''}`}
+              onClick={() => setSubTab('changes')}
+            >
+              <IconChanges size={12} />
+              <span>本地变更</span>
+              {totalDirty > 0 && <span className="git-tab-count mono">{totalDirty}</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'history'}
+              className={`view-tab ${subTab === 'history' ? 'is-active' : ''}`}
+              onClick={() => setSubTab('history')}
+            >
+              <IconCommit size={12} />
+              <span>提交历史</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="git-wb-bar-right">
+          {isGitRepo && overview && (
+            <>
+              <button
+                type="button"
+                className="tool-btn"
+                disabled={fetching || loading || overview.remotes.length === 0}
+                onClick={() => void handleFetchCurrent()}
+                title={
+                  overview.remotes.length === 0
+                    ? '当前仓库未配置远端'
+                    : '安全同步当前仓库远端分支 (git fetch --all --prune)'
+                }
+              >
+                <IconFetch size={12} />
+                <span className="btn-label">{fetching ? 'Fetch中...' : 'Fetch'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="tool-btn"
+                disabled={fetchingAll || loading}
+                onClick={() => void handleFetchAll()}
+                title="并发 Fetch 左侧所有监控项目（无远端仓库安静跳过）"
+              >
+                <IconFetch size={12} />
+                <span className="btn-label">{fetchingAll ? '全仓同步中...' : '全仓 Fetch'}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`tool-btn wb-push-btn ${overview.ahead > 0 ? 'has-pending' : ''}`}
+                disabled={!canPush || pushing || actionBusy}
+                onClick={() => void handlePushCurrent()}
+                title={
+                  canPush
+                    ? overview.pushTarget?.hasUpstream
+                      ? `安全推送到 ${overview.pushTarget.remote}/${overview.pushTarget.remoteBranch}`
+                      : `安全推送并建立上游 ${overview.pushTarget?.remote}/${overview.pushTarget?.remoteBranch}`
+                    : '需处于本地分支且配置远端后才能推送'
+                }
+              >
+                <IconPush size={12} />
+                <span className="btn-label">{pushing ? '推送中...' : 'Push'}</span>
+                {overview.ahead > 0 && (
+                  <span className="push-count-pill mono">↑{overview.ahead}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="tool-btn merge-tool-btn"
+                disabled={!canMergeChain || actionBusy}
+                onClick={() => setMergeChainDialog({ open: true, cutoff: null })}
+                title={
+                  canMergeChain
+                    ? '打开 Merge Chain 弹窗将当前分支灯笼合并到基分支'
+                    : '至少需要两个本地分支且非游离 HEAD 才可使用 Merge Chain'
+                }
+              >
+                <IconMerge size={12} />
+                <span className="btn-label">合并分支</span>
+              </button>
+            </>
+          )}
+
+          <button
+            type="button"
+            className={`icon-btn refresh-btn ${refreshing ? 'is-spinning' : ''}`}
+            disabled={refreshing || loading}
+            onClick={() => void loadBundle(projectPath)}
+            title="刷新 Git 状态与历史"
+          >
+            <IconRefresh size={13} />
+          </button>
+        </div>
+      </div>
+
+      <div className="workbench-body">
+        {loading ? (
+          <div className="empty-state">正在读取 Git 仓库状态...</div>
+        ) : loadError ? (
+          <div className="empty-state is-error">
+            <div className="empty-title">读取 Git 状态失败</div>
+            <div className="empty-sub">{loadError}</div>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void loadBundle(projectPath, { initial: true })}
+            >
+              重试
+            </button>
+          </div>
+        ) : !isGitRepo ? (
+          <div className="empty-state">
+            <div className="empty-title">当前目录尚未初始化 Git 仓库</div>
+            <div className="empty-sub">
+              未在该项目根目录发现 .git 元数据，可切换至其他 Git 仓库查看
+            </div>
+          </div>
+        ) : subTab === 'changes' ? (
+          <ChangesView
+            status={status}
+            selected={selectedWorking}
+            diff={workingDiff}
+            diffLoading={workingDiffLoading}
+            diffError={workingDiffError}
+            diffMode={diffMode}
+            ignoreWhitespace={ignoreWhitespace}
+            busy={actionBusy}
+            onSelectFile={handleSelectWorkingFile}
+            onStage={handleStage}
+            onUnstage={handleUnstage}
+            onDiscard={handleDiscard}
+            onCommit={handleCommit}
+            onChangeDiffMode={setDiffMode}
+            onToggleIgnoreWhitespace={handleToggleIgnoreWhitespace}
+            onViewFileHistory={(fp) => {
+              setSubTab('history');
+              void handleApplyHistoryFilters({ filePath: fp });
+            }}
+            onSwitchToHistory={() => setSubTab('history')}
+            stepContext={overview?.stepContext ?? null}
+            onJumpToStep={onJumpToStep}
+            onJumpToFile={onJumpToFile}
+            aiCommitDraft={aiCommitDraft}
+            onRunAiWorkflow={onRunAiWorkflow}
+            onAttachAiContext={onAttachAiContext}
+          />
+        ) : (
+          <HistoryView
+            overview={overview}
+            commits={commits}
+            hasMore={hasMoreCommits}
+            loadingHistory={loadingHistory}
+            refFilter={refFilter}
+            searchQuery={searchQuery}
+            fileFilter={fileFilter}
+            selectedHash={selectedHash}
+            commitDetail={commitDetail}
+            detailLoading={detailLoading}
+            selectedFile={selectedCommitFile}
+            diff={commitDiff}
+            diffLoading={commitDiffLoading}
+            diffError={commitDiffError}
+            diffMode={diffMode}
+            ignoreWhitespace={ignoreWhitespace}
+            onApplyFilters={(next) => void handleApplyHistoryFilters(next)}
+            onLoadMore={() => void handleLoadMoreHistory()}
+            onSelectCommit={(hash) => void loadCommitDetail(projectPath, hash)}
+            onSelectCommitFile={(file) => {
+              setSelectedCommitFile(file);
+              if (commitDetail) {
+                void loadCommitFileDiff(projectPath, commitDetail.commit.hash, file);
+              }
+            }}
+            onChangeDiffMode={setDiffMode}
+            onToggleIgnoreWhitespace={handleToggleIgnoreWhitespace}
+            onOpenMergeChain={(cutoff) =>
+              setMergeChainDialog({ open: true, cutoff: cutoff ?? null })
+            }
+            onJumpToStep={onJumpToStep}
+            onJumpToFile={onJumpToFile}
+            onAttachAiContext={onAttachAiContext}
+          />
+        )}
+      </div>
+
+      <MergeChainDialog
+        open={mergeChainDialog.open}
+        repoPath={projectPath}
+        overview={overview}
+        initialCutoff={mergeChainDialog.cutoff}
+        onClose={() => setMergeChainDialog({ open: false, cutoff: null })}
+        onPreview={(params) =>
+          transport.gitPreviewMergeChain({
+            repoPath: projectPath,
+            source: params.source ?? null,
+            target: params.target ?? null,
+            cutoffCommit: params.cutoffCommit ?? null,
+          })
+        }
+        onExecute={handleExecuteMergeChain}
+      />
+    </div>
+  );
+};

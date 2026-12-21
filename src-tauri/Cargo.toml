@@ -1,0 +1,27 @@
+[package]
+name = "projects-mgr-desktop"
+version = "0.1.0"
+edition = "2024"
+description = "projects-mgr Tauri v2 桌面薄外壳"
+
+[lib]
+name = "projects_mgr_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "projects-mgr"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+projects-mgr = { path = ".." }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[features]
+# 生产正式版启用以将 dist/ 内嵌至可执行文件（无需外部 Vite 开发服务）
+custom-protocol = ["tauri/custom-protocol"]

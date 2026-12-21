@@ -4,8 +4,8 @@ kind: step
 id: 8
 title: Tauri界面重构与插件UI融合
 milestone: M8
-status: planned
-status_label: 已立案待开工
+status: completed
+status_label: 已收官
 summary: 将现有 GPUI 完整版存档至独立分支，复用纯 Rust 业务内核把主干升级为 Tauri v2 桌面界面，并直接移植融合 agy-git、agy-steps 与 agy-files 前端表现及全量 AI 协同能力
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 8：Tauri 界面重构与插件 UI 融合
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**✅ 全段收官（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 先把现有完整收官的 GPUI 版本安全存档到独立分支，再把已经跑稳的纯 Rust 业务内核原样留作后台，把桌面界面整体升级为 Rust Tauri v2 并直接融合 `agy-git`、`agy-steps` 与 `agy-files` 三个成熟插件的交互视觉，为后续在 `main` 分支长期演进一套好看、顺手且易维护的多项目工作台打牢新底座；本步骤不新增外置拓展清单中的长期模块。
 
@@ -41,17 +41,21 @@ docs:
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+步骤 8 全部 5 个分段（`8.1`～`8.5`）已全部收官验收通过（2026-12-21）：
+
+- 本地 `archive/gpui` 分支完整保留 GPUI 初版终稿（`cd9e3be`），主干已平稳升级为 **Rust 2024 + Tauri v2 + React/Vite** 双包工作空间。
+- 纯 Rust 业务核心 `src/service/` 完整沉淀工作台、Git、严格单路径 `.agents/steps`、文件与编辑搜索、统一导航/命令面板/快捷键、两层技能中心与多通道 AI 调度服务，静态审计确认零 `tauri::` 与 GPUI 耦合；前端仅 `tauriTransport.ts` 与 `tauriHostBridge.ts` 接触 `@tauri-apps/`，组件样式严格锁定在 `.pm-root` 命名空间。
+- 完整移植融合 `agy-git`、`agy-steps` 与 `agy-files` 三大专题界面，打通 6 向双向跳转、可拖拽左右分屏、全部项目总览、命令面板/跨专题检索、两层技能管理中心与右侧上下文 AI 对话抽屉，并产出带 `custom-protocol` 内嵌 `dist/` 的独立 Windows Release 正式版（`target/release/projects-mgr.exe`），全仓 Clippy `-D warnings` 零警告、`cargo test --workspace` **115/115** 全绿，多主题高 DPI 真机自举截图验收全部通过。
 
 ## 施工顺序
 
 | 段 | 文件夹 | 计划做什么 | 实际结果 | 状态 |
 |---|---|---|---|---|
-| 8.1 | [8.1-GPUI分支存档与Tauri工程底座](8.1-GPUI分支存档与Tauri工程底座/README.md) | 创建 `archive/gpui` 存档分支，剥离纯 Rust 内核对 GPUI 的零星依赖并立起纯 Rust 业务服务层，搭建 Tauri v2 + React/Vite 底座、前端 `Transport`/`HostBridge` 抽象与容器化多项目主壳 | 尚未开工 | ⬜ 待开工 |
-| 8.2 | [8.2-移植agy-git可视化Git工作台](8.2-移植agy-git可视化Git工作台/README.md) | 封装现有纯 Rust Git 引擎为 Tauri 命令，移植 `agy-git` 的本地变更、双模式词级 Diff、多车道提交分支图、分支/Stash 与 Merge Chain 弹窗 | 尚未开工 | ⬜ 待开工 |
-| 8.3 | [8.3-移植agy-steps开发步骤看板](8.3-移植agy-steps开发步骤看板/README.md) | 封装严格单路径 `.agents/steps` 引擎为 Tauri 命令，移植 `agy-steps` 的路线图看板、步骤分段详情、待修复/外置拓展、分类文档库与阅读器并自举验收 | 尚未开工 | ⬜ 待开工 |
-| 8.4 | [8.4-移植agy-files文件管理与三大专题联动](8.4-移植agy-files文件管理与三大专题联动/README.md) | 移植 `agy-files` 的目录树、多标签富预览编辑与全文搜索，打通统一导航栈、三专题 6 向双向跳转、左右分屏对照、全局项目总览与命令面板 | 尚未开工 | ⬜ 待开工 |
-| 8.5 | [8.5-接入AI协同技能中心与Tauri发布终验](8.5-接入AI协同技能中心与Tauri发布终验/README.md) | 按宿主可裁剪边界接入大模型设置、`.agents/skills` 技能中心、步骤/Git 一键 AI 工作流与右侧上下文 AI 抽屉，收口双档快捷键、架构解耦体检、文档更新与 Tauri Release 终验 | 尚未开工 | ⬜ 待开工 |
+| 8.1 | [8.1-GPUI分支存档与Tauri工程底座](8.1-GPUI分支存档与Tauri工程底座/README.md) | 创建 `archive/gpui` 存档分支，剥离纯 Rust 内核对 GPUI 的零星依赖并立起纯 Rust 业务服务层，搭建 Tauri v2 + React/Vite 底座、前端 `Transport`/`HostBridge` 抽象与容器化多项目主壳 | `archive/gpui` 存档就绪，Workspace 双包与纯 Rust 服务层零 `tauri::` 耦合，容器化三主题主壳与多项目侧栏 125% DPI 真机截屏验收通过，101 项测试与 Clippy 零警告全绿 | ✅ 收官 |
+| 8.2 | [8.2-移植agy-git可视化Git工作台](8.2-移植agy-git可视化Git工作台/README.md) | 封装现有纯 Rust Git 引擎为 Tauri 命令，移植 `agy-git` 的本地变更、双模式词级 Diff、多车道提交分支图、分支/Stash 与 Merge Chain 弹窗 | 纯 Rust `src/service/git.rs` 与 20 条 Tauri 薄命令零耦合落地；`.pane-git` 作用域隔离移植四态变更树、Unified/Split 词级 Diff、8 色多车道分支图、分支/Worktree/Stash、单仓/全仓同步与 Merge Chain，103 项测试全绿且双视角高 DPI 真机截屏验收通过 | ✅ 收官 |
+| 8.3 | [8.3-移植agy-steps开发步骤看板](8.3-移植agy-steps开发步骤看板/README.md) | 封装严格单路径 `.agents/steps` 引擎为 Tauri 命令，移植 `agy-steps` 的路线图看板、步骤分段详情、待修复/外置拓展、分类文档库与阅读器并自举验收 | 纯 Rust `src/service/steps.rs` 与 4 条 Tauri 薄命令零耦合落地；`.pane-steps` 作用域隔离移植路线图、步骤分段详情、`marked`+`highlight.js` 阅读器、搜索、待修复、外置拓展与三视角笔记库，107 项测试与双主题自举截图验收全绿 | ✅ 收官 |
+| 8.4 | [8.4-移植agy-files文件管理与三大专题联动](8.4-移植agy-files文件管理与三大专题联动/README.md) | 移植 `agy-files` 的目录树、多标签富预览编辑与全文搜索，打通统一导航栈、三专题 6 向双向跳转、左右分屏对照、全局项目总览与命令面板 | 纯 Rust `files.rs`/`navigation.rs` 与 16 条 Tauri 薄命令零耦合落地；`.pane-files` 隔离移植树/富预览编辑/搜索，打通 6 向双向跳转、可拖拽左右分屏、全部项目总览与命令面板/跨专题检索，112 项测试与双视角真机截图验收全绿 | ✅ 收官 |
+| 8.5 | [8.5-接入AI协同技能中心与Tauri发布终验](8.5-接入AI协同技能中心与Tauri发布终验/README.md) | 按宿主可裁剪边界接入大模型设置、`.agents/skills` 技能中心、步骤/Git 一键 AI 工作流与右侧上下文 AI 抽屉，收口双档快捷键、架构解耦体检、文档更新与 Tauri Release 终验 | 纯 Rust `skills.rs`/`ai.rs` 与流式 `pm://ai-stream` 零耦合落地；按 `HostBridge` 门控接入设置/技能中心/工作流抽屉/右侧 AI 对话抽屉与三专题 `+ AI` 注入、双档快捷键与 `Ctrl+/` 速查表；解耦审计零违规、115 项测试全绿，独立 Release 版双主题 `1768×1147` 真机自举截图验收通过 | ✅ 收官 |
 
 ## 详细材料
 

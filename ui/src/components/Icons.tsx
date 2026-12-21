@@ -1,0 +1,108 @@
+import React from 'react';
+
+interface IconProps {
+  size?: number;
+  className?: string;
+}
+
+const baseProps = (size: number, className?: string) => ({
+  width: size,
+  height: size,
+  viewBox: '0 0 16 16',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.5,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  className,
+  'aria-hidden': true,
+});
+
+export const IconSidebar: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
+    <line x1="6" y1="2.5" x2="6" y2="13.5" />
+  </svg>
+);
+
+export const IconSteps: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M3 4h10M3 8h7M3 12h4" />
+    <circle cx="12.5" cy="11.5" r="1.5" />
+  </svg>
+);
+
+export const IconBranch: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="4.5" cy="3.5" r="1.5" />
+    <circle cx="4.5" cy="12.5" r="1.5" />
+    <circle cx="11.5" cy="6" r="1.5" />
+    <path d="M4.5 5v6M11.5 7.5c0 2.5-2 3-7 3" />
+  </svg>
+);
+
+export const IconFiles: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M2.2 4.2a1.2 1.2 0 0 1 1.2-1.2h3l1.3 1.5h4.9a1.2 1.2 0 0 1 1.2 1.2v6.1a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.2z" />
+  </svg>
+);
+
+export const IconOverview: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1" />
+    <rect x="9" y="2.2" width="4.8" height="4.8" rx="1" />
+    <rect x="2.2" y="9" width="4.8" height="4.8" rx="1" />
+    <rect x="9" y="9" width="4.8" height="4.8" rx="1" />
+  </svg>
+);
+
+export const IconPlus: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M8 3v10M3 8h10" />
+  </svg>
+);
+
+export const IconRefresh: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M13 8a5 5 0 1 1-1.4-3.5" />
+    <path d="M13 2.5v2.8h-2.8" />
+  </svg>
+);
+
+export const IconSort: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M3 4.5h10M4.5 8h7M6.5 11.5h3" />
+  </svg>
+);
+
+export const IconSearch: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="7" cy="7" r="4.2" />
+    <path d="M10.2 10.2 13.5 13.5" />
+  </svg>
+);
+
+export const IconX: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </svg>
+);
+
+export const IconPin: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M5.5 2.5h5l-.8 3.6 2 2v1.2H4.3V8.1l2-2-.8-3.6zM8 9.3v4.2" />
+  </svg>
+);
+
+export const IconCheck: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M3 8.2 6.2 11.5 13 4.5" />
+  </svg>
+);
+
+export const IconFolderOpen: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M2 4.5a1.2 1.2 0 0 1 1.2-1.2h2.7l1.3 1.4h5.6a1.2 1.2 0 0 1 1.2 1.2v1.1H2V4.5z" />
+    <path d="M2 7h12l-1 5.3a1.2 1.2 0 0 1-1.2 1H4.2a1.2 1.2 0 0 1-1.2-1L2 7z" />
+  </svg>
+);

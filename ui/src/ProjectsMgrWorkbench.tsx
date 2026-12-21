@@ -1,0 +1,1390 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './styles/theme.css';
+import './styles/shell.css';
+import './styles/ai.css';
+import { AddProjectModal } from './components/AddProjectModal';
+import { AiChatDrawer } from './components/AiChatDrawer';
+import {
+  AiWorkflowDrawer,
+  type ActiveWorkflowRunState,
+} from './components/AiWorkflowDrawer';
+import { OverviewPane } from './components/OverviewPane';
+import { PaletteModal, type PaletteMode } from './components/PaletteModal';
+import { ProjectSidebar } from './components/ProjectSidebar';
+import {
+  SettingsSkillsModal,
+  type SettingsModalTab,
+} from './components/SettingsSkillsModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { StatusBar } from './components/StatusBar';
+import { ToastBar, type ToastItem } from './components/ToastBar';
+import { TopBar } from './components/TopBar';
+import { TopicPlaceholder } from './components/TopicPlaceholder';
+import { FilesPane, type FileFocusRequest } from './panes/files/FilesPane';
+import { GitPane, type GitFocusRequest } from './panes/git/GitPane';
+import { StepsPane, type StepsFocusRequest } from './panes/steps/StepsPane';
+import type { HostBridge } from './host/types';
+import type { ProjectsMgrTransport } from './transport/types';
+import type { AiStartWorkflowReq, AiWorkflowKind, ChatContextChipInput } from './types/ai';
+import type { NavigationTarget } from './types/files';
+import type { NavStateDto, PaletteActionDto } from './types/navigation';
+import type { SkillPreflightDto } from './types/skills';
+import {
+  pathCompareKey,
+  type ActiveTopic,
+  type LegacyImportPreview,
+  type ProjectSummary,
+  type ThemeId,
+  type UiLayoutState,
+  type WorkspaceSnapshotDto,
+} from './types/workspace';
+
+export interface ProjectsMgrWorkbenchProps {
+  transport: ProjectsMgrTransport;
+  hostBridge: HostBridge;
+  initialProject?: string | null;
+  initialTopic?: ActiveTopic;
+}
+
+const DEFAULT_UI_STATE: UiLayoutState = {
+  window_x: null,
+  window_y: null,
+  window_width: 1320,
+  window_height: 820,
+  maximized: false,
+  sidebar_collapsed: false,
+  sidebar_width: 296,
+  last_selected_project: null,
+  active_topic: 'steps',
+  chat_drawer_open: false,
+  chat_drawer_width: 360,
+  theme_id: 'light',
+};
+
+export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
+  transport,
+  hostBridge,
+  initialProject,
+  initialTopic,
+}) => {
+  const [loading, setLoading] = useState(true);
+  const [fatalError, setFatalError] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<WorkspaceSnapshotDto | null>(null);
+  const [uiState, setUiState] = useState<UiLayoutState>(DEFAULT_UI_STATE);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [legacyPreview, setLegacyPreview] = useState<LegacyImportPreview | null>(null);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
+  const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
+  const [filesRefreshNonce, setFilesRefreshNonce] = useState(0);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [hostCssVars, setHostCssVars] = useState<Record<string, string>>(
+    () => hostBridge.getHostThemeVariables?.() ?? {},
+  );
+
+  // 统一导航栈与跨专题定位状态
+  const [navState, setNavState] = useState<NavStateDto>({
+    canBack: false,
+    canForward: false,
+    len: 0,
+    current: null,
+  });
+  const [stepsFocus, setStepsFocus] = useState<StepsFocusRequest | null>(null);
+  const [gitFocus, setGitFocus] = useState<GitFocusRequest | null>(null);
+  const [filesFocus, setFilesFocus] = useState<FileFocusRequest | null>(null);
+  const [quickOpenNonce, setQuickOpenNonce] = useState(0);
+  const [contentSearchNonce, setContentSearchNonce] = useState(0);
+
+  // 可拖拽左右主副分屏状态
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitRatio, setSplitRatio] = useState(0.54);
+  const [splitDragging, setSplitDragging] = useState(false);
+  const [splitFileFocus, setSplitFileFocus] = useState<FileFocusRequest | null>(null);
+
+  // 全局命令面板 / 跨专题搜索 + 全量 Fetch 状态
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>('commands');
+  const [fetchingAll, setFetchingAll] = useState(false);
+
+  // AI 设置、技能中心与流式工作流状态
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('ai');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [activeWorkflowRun, setActiveWorkflowRun] = useState<ActiveWorkflowRunState | null>(null);
+  const [lastWorkflowReq, setLastWorkflowReq] = useState<AiStartWorkflowReq | null>(null);
+  const [preflightMissing, setPreflightMissing] = useState<{
+    req: AiStartWorkflowReq;
+    missing: SkillPreflightDto[];
+  } | null>(null);
+  const [aiCommitDraft, setAiCommitDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const [pendingChatChips, setPendingChatChips] = useState<ChatContextChipInput[]>([]);
+
+  const toastIdRef = useRef(1);
+  const focusSeqRef = useRef(1);
+  const saveTimerRef = useRef<number | null>(null);
+  const splitWrapRef = useRef<HTMLDivElement | null>(null);
+  const uiStateRef = useRef<UiLayoutState>(uiState);
+  uiStateRef.current = uiState;
+  const activeWorkflowRunRef = useRef<ActiveWorkflowRunState | null>(activeWorkflowRun);
+  activeWorkflowRunRef.current = activeWorkflowRun;
+
+  const pushToast = useCallback(
+    (
+      message: string,
+      opts?: { tone?: 'info' | 'error'; actionLabel?: string; onAction?: () => void },
+    ) => {
+      const id = toastIdRef.current++;
+      setToasts((prev) => [...prev.slice(-3), { id, message, ...opts }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 6000);
+    },
+    [],
+  );
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const persistUiPatch = useCallback(
+    (patch: Partial<UiLayoutState>, immediate = false) => {
+      setUiState((prev) => {
+        const next = { ...prev, ...patch };
+        uiStateRef.current = next;
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        if (immediate) {
+          void transport.saveUiState(next).catch(() => {});
+        } else {
+          saveTimerRef.current = window.setTimeout(() => {
+            saveTimerRef.current = null;
+            void transport.saveUiState(uiStateRef.current).catch(() => {});
+          }, 180);
+        }
+        return next;
+      });
+    },
+    [transport],
+  );
+
+  // 订阅外部宿主注入的主题 CSS 变量（为未来 AGY / DSH 主题接管预留）
+  useEffect(() => {
+    if (!hostBridge.subscribeHostTheme) return;
+    return hostBridge.subscribeHostTheme((vars) => {
+      setHostCssVars(vars);
+    });
+  }, [hostBridge]);
+
+  // 首次引导加载 + 订阅后端防抖文件监听推送
+  useEffect(() => {
+    let active = true;
+    void transport
+      .getBootstrap()
+      .then((boot) => {
+        if (!active) return;
+        setWorkspace(boot.workspace);
+        setLegacyPreview(boot.legacy_preview);
+        const resolvedProject =
+          initialProject ??
+          boot.ui_state.last_selected_project ??
+          boot.workspace.last_project ??
+          boot.workspace.projects[0]?.path ??
+          null;
+        const resolvedTopic =
+          initialTopic ?? boot.startup.initial_topic ?? boot.ui_state.active_topic ?? 'steps';
+        const mergedUi: UiLayoutState = {
+          ...boot.ui_state,
+          last_selected_project: resolvedProject,
+          active_topic: resolvedTopic,
+        };
+        setUiState(mergedUi);
+        const initialOverview = Boolean(boot.startup.overview);
+        setOverviewOpen(initialOverview);
+        if (boot.startup.open_file && resolvedProject) {
+          const openTarget = boot.startup.open_file.replace(/\\/g, '/');
+          setFilesFocus({ relPath: openTarget, line: null, nonce: focusSeqRef.current++ });
+        }
+        if (boot.startup.open_settings) {
+          const requestedTab: SettingsModalTab =
+            boot.startup.open_settings.toLowerCase() === 'skills' ||
+            hostBridge.aiMode !== 'builtin'
+              ? 'skills'
+              : 'ai';
+          setSettingsTab(requestedTab);
+          setSettingsOpen(true);
+        }
+        setLastUpdatedAt(Date.now());
+        setLoading(false);
+
+        const initTarget: NavigationTarget = initialOverview
+          ? { kind: 'overview' }
+          : resolvedProject
+            ? { kind: 'project_topic', project_path: resolvedProject, topic: resolvedTopic }
+            : { kind: 'overview' };
+        void transport.navPush(initTarget).then(setNavState).catch(() => {});
+      })
+      .catch((err) => {
+        if (!active) return;
+        setFatalError(err instanceof Error ? err.message : String(err));
+        setLoading(false);
+      });
+
+    const unsub = transport.subscribeProjectUpdates((ev) => {
+      if (!active) return;
+      setWorkspace((prev) => {
+        if (!prev) return prev;
+        const key = pathCompareKey(ev.path);
+        return {
+          ...prev,
+          summaries: { ...prev.summaries, [key]: ev.summary },
+          state_signature: ev.state_signature,
+        };
+      });
+      if (pathCompareKey(ev.path) === pathCompareKey(uiStateRef.current.last_selected_project)) {
+        setGitRefreshNonce((n) => n + 1);
+        setStepsRefreshNonce((n) => n + 1);
+        setFilesRefreshNonce((n) => n + 1);
+      }
+      setLastUpdatedAt(Date.now());
+    });
+
+    const unsubAi = transport.subscribeAiStream((ev) => {
+      if (!active) return;
+      const cur = activeWorkflowRunRef.current;
+      if (!cur || cur.runId !== ev.run_id) return;
+
+      if (ev.stream_kind === 'started') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id ? { ...prev, status: 'running' } : prev,
+        );
+      } else if (ev.stream_kind === 'stage') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id ? { ...prev, stage: ev.text } : prev,
+        );
+      } else if (ev.stream_kind === 'chunk') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id
+            ? { ...prev, output: prev.output + (ev.text ?? '') }
+            : prev,
+        );
+      } else if (ev.stream_kind === 'finished') {
+        const finalText = ev.text ?? cur.output;
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id
+            ? { ...prev, status: 'succeeded', output: finalText, elapsedMs: ev.elapsed_ms }
+            : prev,
+        );
+        if (cur.kind === 'git_commit_msg' && finalText.trim()) {
+          void transport
+            .aiParseCommitMessage(finalText)
+            .then((parsed) => {
+              if (parsed.fullMessage.trim()) {
+                setAiCommitDraft({ text: parsed.fullMessage, nonce: focusSeqRef.current++ });
+                pushToast('已将 AI 生成的规范提交语回填到提交输入框（未自动提交）');
+              }
+            })
+            .catch(() => {});
+        }
+      } else if (ev.stream_kind === 'failed') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id
+            ? { ...prev, status: 'failed', error: ev.text ?? '执行失败' }
+            : prev,
+        );
+      } else if (ev.stream_kind === 'cancelled') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id ? { ...prev, status: 'cancelled' } : prev,
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
+      unsubAi();
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+      }
+    };
+  }, [hostBridge.aiMode, initialProject, initialTopic, pushToast, transport]);
+
+  const selectedProjectPath =
+    uiState.last_selected_project ??
+    workspace?.last_project ??
+    workspace?.projects[0]?.path ??
+    null;
+
+  const activeProject = useMemo(() => {
+    if (!workspace || !selectedProjectPath) return null;
+    const key = pathCompareKey(selectedProjectPath);
+    return workspace.projects.find((p) => pathCompareKey(p.path) === key) ?? null;
+  }, [selectedProjectPath, workspace]);
+
+  const activeSummary: ProjectSummary | null = useMemo(() => {
+    if (!workspace || !activeProject) return null;
+    return workspace.summaries[pathCompareKey(activeProject.path)] ?? null;
+  }, [activeProject, workspace]);
+
+  // 同步原生窗体标题（独立桌面模式生效，插件宿主可静默忽略）
+  useEffect(() => {
+    if (!hostBridge.canControlWindow) return;
+    const title =
+      activeProject && activeProject.name.toLowerCase() !== 'projects-mgr'
+        ? `${activeProject.name} · projects-mgr`
+        : 'projects-mgr · 项目管理器';
+    void hostBridge.setWindowTitle(title);
+  }, [activeProject, hostBridge]);
+
+  const switchProjectSilent = useCallback(
+    (projectPath: string) => {
+      if (pathCompareKey(projectPath) === pathCompareKey(uiStateRef.current.last_selected_project)) {
+        return;
+      }
+      setSplitOpen(false);
+      setSplitFileFocus(null);
+      setPendingChatChips([]);
+      persistUiPatch({ last_selected_project: projectPath }, true);
+      void transport
+        .selectProject(projectPath)
+        .then((snap) => {
+          setWorkspace(snap);
+          setLastUpdatedAt(Date.now());
+        })
+        .catch(() => {});
+    },
+    [persistUiPatch, transport],
+  );
+
+  // 集中式跨专题统一导航路由器（所有 6 向双向跳转 + 前进/后退 + 总览/命令面板统一收口于此）
+  const applyNavigationTarget = useCallback(
+    (target: NavigationTarget, recordHistory = true) => {
+      const nonce = focusSeqRef.current++;
+
+      if (recordHistory) {
+        void transport.navPush(target).then(setNavState).catch(() => {});
+      }
+
+      switch (target.kind) {
+        case 'overview':
+          setOverviewOpen(true);
+          break;
+        case 'project_topic':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: target.topic }, true);
+          break;
+        case 'step_segment':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'steps' }, true);
+          setStepsFocus({
+            subTab: 'roadmap',
+            stepId: target.step_id,
+            segmentId: target.segment_id,
+            nonce,
+          });
+          break;
+        case 'step_doc':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'steps' }, true);
+          setStepsFocus({ subTab: 'roadmap', docPath: target.rel_path, nonce });
+          break;
+        case 'step_registry':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'steps' }, true);
+          setStepsFocus({ subTab: target.sub_tab, nonce });
+          break;
+        case 'git_commit':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'git' }, true);
+          setGitFocus({
+            tab: 'history',
+            oid: target.oid,
+            branchFilter: target.branch_filter,
+            fileFilter: target.file_filter,
+            nonce,
+          });
+          break;
+        case 'git_change_file':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'git' }, true);
+          setGitFocus({
+            tab: 'changes',
+            workingFile: target.rel_path,
+            nonce,
+          });
+          break;
+        case 'file_location':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          if (target.open_in_split) {
+            setSplitOpen(true);
+            setSplitFileFocus({ relPath: target.rel_path, line: target.line, nonce });
+          } else {
+            persistUiPatch(
+              { last_selected_project: target.project_path, active_topic: 'files' },
+              true,
+            );
+            setFilesFocus({ relPath: target.rel_path, line: target.line, nonce });
+          }
+          break;
+      }
+    },
+    [persistUiPatch, switchProjectSilent, transport],
+  );
+
+  const handleGoBack = useCallback(() => {
+    void transport
+      .navBack()
+      .then((res) => {
+        setNavState(res.state);
+        if (res.target) applyNavigationTarget(res.target, false);
+      })
+      .catch(() => {});
+  }, [applyNavigationTarget, transport]);
+
+  const handleGoForward = useCallback(() => {
+    void transport
+      .navForward()
+      .then((res) => {
+        setNavState(res.state);
+        if (res.target) applyNavigationTarget(res.target, false);
+      })
+      .catch(() => {});
+  }, [applyNavigationTarget, transport]);
+
+  // 键盘快捷键（尊重 HostBridge.shortcutProfile：embedded_safe 避让宿主冲突键位，desktop_full 启用全量键位）
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          handleGoBack();
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          handleGoForward();
+          return;
+        }
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        // 双档通用：Ctrl+K 跨专题聚合检索、Ctrl+/ 快捷键速查表
+        if (!e.shiftKey && k === 'k') {
+          e.preventDefault();
+          setPaletteMode('cross_search');
+          setPaletteOpen(true);
+          return;
+        }
+        if (!e.shiftKey && (e.key === '/' || e.code === 'Slash')) {
+          e.preventDefault();
+          setShortcutsOpen((v) => !v);
+          return;
+        }
+        if (hostBridge.shortcutProfile !== 'desktop_full') return;
+
+        if (e.shiftKey && k === 'p') {
+          e.preventDefault();
+          setPaletteMode('commands');
+          setPaletteOpen(true);
+        } else if (!e.shiftKey && k === 'b') {
+          e.preventDefault();
+          persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+        } else if (!e.shiftKey && k === 'j' && hostBridge.aiMode === 'builtin') {
+          e.preventDefault();
+          persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true);
+        } else if (!e.shiftKey && k === 'r') {
+          // 阻止 WebView 默认整页刷新，改为并发刷新全部监控项目
+          e.preventDefault();
+          if (!refreshing) {
+            setRefreshing(true);
+            void transport
+              .probeAllProjects(true)
+              .then((snap) => {
+                setWorkspace(snap);
+                setLastUpdatedAt(Date.now());
+              })
+              .catch(() => {})
+              .finally(() => setRefreshing(false));
+          }
+        } else if (!e.shiftKey && k === '0') {
+          e.preventDefault();
+          applyNavigationTarget({ kind: 'overview' });
+        } else if (!e.shiftKey && k === '1' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'steps',
+          });
+        } else if (!e.shiftKey && k === '2' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'git',
+          });
+        } else if (!e.shiftKey && k === '3' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'files',
+          });
+        } else if (!e.shiftKey && k === 'p' && activeProject) {
+          e.preventDefault();
+          setOverviewOpen(false);
+          persistUiPatch({ active_topic: 'files' }, true);
+          setQuickOpenNonce((n) => n + 1);
+        } else if (e.shiftKey && k === 'f' && activeProject) {
+          e.preventDefault();
+          setOverviewOpen(false);
+          persistUiPatch({ active_topic: 'files' }, true);
+          setContentSearchNonce((n) => n + 1);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeProject,
+    applyNavigationTarget,
+    handleGoBack,
+    handleGoForward,
+    hostBridge.aiMode,
+    hostBridge.shortcutProfile,
+    persistUiPatch,
+    refreshing,
+    transport,
+  ]);
+
+  // 左右分屏拖拽调整比例
+  const handleStartSplitDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setSplitDragging(true);
+    const onMove = (mv: MouseEvent) => {
+      const box = splitWrapRef.current?.getBoundingClientRect();
+      if (!box || box.width <= 0) return;
+      const ratio = (mv.clientX - box.left) / box.width;
+      setSplitRatio(Math.min(0.72, Math.max(0.3, ratio)));
+    };
+    const onUp = () => {
+      setSplitDragging(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleSelectProject = useCallback(
+    (path: string) => {
+      applyNavigationTarget({
+        kind: 'project_topic',
+        project_path: path,
+        topic: uiStateRef.current.active_topic,
+      });
+    },
+    [applyNavigationTarget],
+  );
+
+  const handleRefreshAll = useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    void transport
+      .probeAllProjects(true)
+      .then((snap) => {
+        setWorkspace(snap);
+        setLastUpdatedAt(Date.now());
+      })
+      .catch((err) => {
+        pushToast(`刷新失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      })
+      .finally(() => setRefreshing(false));
+  }, [pushToast, refreshing, transport]);
+
+  const handleRefreshOne = useCallback(
+    (path: string) => {
+      void transport
+        .probeOneProject(path, true)
+        .then((summary) => {
+          setWorkspace((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              summaries: { ...prev.summaries, [pathCompareKey(summary.path)]: summary },
+            };
+          });
+          setLastUpdatedAt(Date.now());
+        })
+        .catch((err) => {
+          pushToast(`单项目探测失败：${err instanceof Error ? err.message : String(err)}`, {
+            tone: 'error',
+          });
+        });
+    },
+    [pushToast, transport],
+  );
+
+  const handleTogglePin = useCallback(
+    (path: string) => {
+      void transport
+        .togglePinProject(path)
+        .then((snap) => setWorkspace(snap))
+        .catch((err) => {
+          pushToast(`置顶操作失败：${err instanceof Error ? err.message : String(err)}`, {
+            tone: 'error',
+          });
+        });
+    },
+    [pushToast, transport],
+  );
+
+  const handleRemoveProject = useCallback(
+    (path: string, name: string) => {
+      void transport
+        .removeProject(path)
+        .then((res) => {
+          setWorkspace(res.workspace);
+          if (pathCompareKey(uiStateRef.current.last_selected_project) === pathCompareKey(path)) {
+            persistUiPatch(
+              { last_selected_project: res.workspace.last_project ?? res.workspace.projects[0]?.path ?? null },
+              true,
+            );
+          }
+          pushToast(`已将「${name}」移出监控列表（本地文件夹未受影响）`, {
+            actionLabel: '撤销',
+            onAction: () => {
+              void transport.undoRemoveProject().then((restored) => {
+                setWorkspace(restored);
+                if (restored.last_project) {
+                  persistUiPatch({ last_selected_project: restored.last_project }, true);
+                }
+              });
+            },
+          });
+        })
+        .catch((err) => {
+          pushToast(`移出失败：${err instanceof Error ? err.message : String(err)}`, {
+            tone: 'error',
+          });
+        });
+    },
+    [persistUiPatch, pushToast, transport],
+  );
+
+  const handleAddedSingle = useCallback(
+    async (path: string) => {
+      const res = await transport.addProject(path);
+      setWorkspace(res.workspace);
+      setOverviewOpen(false);
+      persistUiPatch({ last_selected_project: res.entry.path }, true);
+      setLastUpdatedAt(Date.now());
+      pushToast(res.is_new ? `已加入项目「${res.entry.name}」` : `已切换到项目「${res.entry.name}」`);
+    },
+    [persistUiPatch, pushToast, transport],
+  );
+
+  const handleAddedBatch = useCallback(
+    async (paths: string[]) => {
+      const res = await transport.addProjectsBatch(paths);
+      setWorkspace(res.workspace);
+      setLastUpdatedAt(Date.now());
+      pushToast(`已批量加入 ${res.added_count} 个本地项目`);
+    },
+    [pushToast, transport],
+  );
+
+  const handleImportedLegacy = useCallback(async () => {
+    const res = await transport.importLegacyPlugins();
+    setWorkspace(res.workspace);
+    setLastUpdatedAt(Date.now());
+    pushToast(
+      `旧插件导入完成：新增 ${res.report.imported_count} 个，去重跳过 ${res.report.skipped_duplicate} 个`,
+    );
+  }, [pushToast, transport]);
+
+  const handleChangeTheme = useCallback(
+    (theme: ThemeId) => {
+      persistUiPatch({ theme_id: theme }, true);
+    },
+    [persistUiPatch],
+  );
+
+  const handleFetchAllRepos = useCallback(() => {
+    if (fetchingAll) return;
+    setFetchingAll(true);
+    void transport
+      .gitFetchAllRepos()
+      .then((res) => {
+        pushToast(
+          `全量 Git Fetch 完成：成功 ${res.fetched} 个，跳过 ${res.skipped} 个，失败 ${res.failed} 个`,
+          { tone: res.failed > 0 ? 'error' : 'info' },
+        );
+        handleRefreshAll();
+      })
+      .catch((err) => {
+        pushToast(`全量 Fetch 失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      })
+      .finally(() => setFetchingAll(false));
+  }, [fetchingAll, handleRefreshAll, pushToast, transport]);
+
+  const launchBuiltinWorkflow = useCallback(
+    async (fullReq: AiStartWorkflowReq) => {
+      setLastWorkflowReq(fullReq);
+      try {
+        const started = await transport.aiStartWorkflow(fullReq);
+        setActiveWorkflowRun({
+          runId: started.runId,
+          kind: started.kind,
+          title: started.title,
+          profileName: started.profileName,
+          status: 'running',
+          stage: '准备启动...',
+          output: '',
+          error: null,
+          elapsedMs: null,
+        });
+      } catch (err) {
+        pushToast(
+          `启动 AI 工作流失败：${err instanceof Error ? err.message : String(err)}`,
+          { tone: 'error' },
+        );
+      }
+    },
+    [pushToast, transport],
+  );
+
+  const runOrDispatchWorkflow = useCallback(
+    (partialReq: Omit<AiStartWorkflowReq, 'repoPath'>) => {
+      if (!activeProject) {
+        pushToast('请先选择一个项目目录', { tone: 'error' });
+        return;
+      }
+      const fullReq: AiStartWorkflowReq = { ...partialReq, repoPath: activeProject.path };
+
+      if (hostBridge.aiMode === 'host_session' && hostBridge.dispatchHostPrompt) {
+        const kindLabelMap: Record<AiWorkflowKind, string> = {
+          step_init: `/step-init`,
+          step_design: `/step-design ${fullReq.targetId ?? ''} ${fullReq.title ?? ''}`.trim(),
+          step_work: `/step-work ${fullReq.targetId ?? ''}`.trim(),
+          step_finish: `/step-finish ${fullReq.targetId ?? ''}`.trim(),
+          git_auto_commit: `/auto-commit ${fullReq.pushAfter ? '' : 'no-push'}`.trim(),
+          git_commit_msg: '请根据当前项目已暂存 Diff 生成规范中文 Git 提交语（不自动提交）',
+          git_diff_explain: `请解读文件 ${fullReq.filePath ?? ''} 的变更意图与风险：\n\n${(fullReq.diffText ?? '').slice(0, 6000)}`,
+        };
+        void hostBridge
+          .dispatchHostPrompt({
+            title: `项目「${activeProject.name}」工作流`,
+            prompt: kindLabelMap[fullReq.kind],
+            projectPath: activeProject.path,
+          })
+          .then(() => pushToast('已派发工作流指令到当前宿主会话'))
+          .catch((err) =>
+            pushToast(`派发宿主会话失败：${err instanceof Error ? err.message : String(err)}`, {
+              tone: 'error',
+            }),
+          );
+        return;
+      }
+
+      if (hostBridge.aiMode !== 'builtin') {
+        pushToast('当前宿主环境已禁用内置 AI 调度', { tone: 'error' });
+        return;
+      }
+
+      const requiredSkillMap: Partial<Record<AiWorkflowKind, string>> = {
+        step_init: 'step-init',
+        step_design: 'step-design',
+        step_work: 'step-work',
+        step_finish: 'step-finish',
+        git_auto_commit: 'auto-commit',
+      };
+      const reqSkill = requiredSkillMap[fullReq.kind];
+      if (!reqSkill) {
+        void launchBuiltinWorkflow(fullReq);
+        return;
+      }
+
+      void transport
+        .skillsPreflight({ repoPath: activeProject.path, skillNames: [reqSkill] })
+        .then((checks) => {
+          const missing = checks.filter((c) => !c.available);
+          if (missing.length > 0) {
+            setPreflightMissing({ req: fullReq, missing });
+          } else {
+            void launchBuiltinWorkflow(fullReq);
+          }
+        })
+        .catch(() => {
+          void launchBuiltinWorkflow(fullReq);
+        });
+    },
+    [activeProject, hostBridge, launchBuiltinWorkflow, pushToast, transport],
+  );
+
+  const handleAttachAiContext = useCallback(
+    (chip: ChatContextChipInput) => {
+      if (hostBridge.aiMode === 'host_session' && hostBridge.dispatchHostPrompt) {
+        void hostBridge
+          .dispatchHostPrompt({
+            title: `附带上下文：${chip.label}`,
+            prompt: `以下是来自「${activeProject?.name ?? '当前项目'}」的上下文（${chip.label} ${chip.detail}）：\n\n${chip.content.slice(0, 12_000)}`,
+            projectPath: activeProject?.path,
+          })
+          .then(() => pushToast(`已将「${chip.label}」派发到当前宿主对话`))
+          .catch((err) =>
+            pushToast(`派发宿主上下文失败：${err instanceof Error ? err.message : String(err)}`, {
+              tone: 'error',
+            }),
+          );
+        return;
+      }
+      if (hostBridge.aiMode !== 'builtin') {
+        pushToast('当前宿主模式不支持内置 AI 对话', { tone: 'error' });
+        return;
+      }
+      setPendingChatChips((prev) => {
+        const exists = prev.some((c) => c.id === chip.id);
+        if (exists) {
+          return prev.map((c) => (c.id === chip.id ? chip : c));
+        }
+        return [...prev, chip];
+      });
+      if (!uiStateRef.current.chat_drawer_open) {
+        persistUiPatch({ chat_drawer_open: true }, true);
+      }
+      pushToast(`已带入 AI 上下文：${chip.label}`);
+    },
+    [activeProject, hostBridge, persistUiPatch, pushToast],
+  );
+
+  const handleExecutePaletteAction = useCallback(
+    (action: PaletteActionDto) => {
+      switch (action.kind) {
+        case 'navigate':
+          applyNavigationTarget(action.target);
+          break;
+        case 'toggle_sidebar':
+          persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+          break;
+        case 'toggle_split_files':
+          setOverviewOpen(false);
+          setSplitOpen((v) => !v);
+          break;
+        case 'refresh_all':
+          handleRefreshAll();
+          break;
+        case 'fetch_all':
+          handleFetchAllRepos();
+          break;
+        case 'open_add_project':
+          setAddModalOpen(true);
+          break;
+        case 'switch_theme':
+          handleChangeTheme(action.theme_id);
+          break;
+        case 'open_quick_open':
+          if (activeProject) {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: 'files' }, true);
+            setQuickOpenNonce((n) => n + 1);
+          }
+          break;
+        case 'open_content_search':
+          if (activeProject) {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: 'files' }, true);
+            setContentSearchNonce((n) => n + 1);
+          }
+          break;
+        case 'open_settings':
+          setSettingsTab(hostBridge.aiMode === 'builtin' ? 'ai' : 'skills');
+          setSettingsOpen(true);
+          break;
+        case 'toggle_chat_drawer':
+          if (hostBridge.aiMode === 'builtin') {
+            persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true);
+          } else {
+            pushToast('当前宿主环境使用外部宿主对话流，未挂载右侧抽屉。');
+          }
+          break;
+        case 'open_shortcuts':
+          setShortcutsOpen(true);
+          break;
+      }
+    },
+    [
+      activeProject,
+      applyNavigationTarget,
+      handleChangeTheme,
+      handleFetchAllRepos,
+      handleRefreshAll,
+      hostBridge.aiMode,
+      persistUiPatch,
+      pushToast,
+    ],
+  );
+
+  const renderPrimaryTopicPane = () => {
+    if (!activeProject) return null;
+    if (uiState.active_topic === 'steps') {
+      return (
+        <StepsPane
+          projectPath={activeProject.path}
+          transport={transport}
+          projectChangeNonce={stepsRefreshNonce}
+          focusRequest={stepsFocus}
+          onJumpToGitBranch={(branch) =>
+            applyNavigationTarget({
+              kind: 'git_commit',
+              project_path: activeProject.path,
+              oid: null,
+              branch_filter: branch,
+              file_filter: null,
+            })
+          }
+          onJumpToGitCommit={(oid) =>
+            applyNavigationTarget({
+              kind: 'git_commit',
+              project_path: activeProject.path,
+              oid,
+              branch_filter: null,
+              file_filter: null,
+            })
+          }
+          onJumpToFile={(relPath, line, openInSplit) =>
+            applyNavigationTarget({
+              kind: 'file_location',
+              project_path: activeProject.path,
+              rel_path: relPath,
+              line: line ?? null,
+              open_in_split: Boolean(openInSplit),
+            })
+          }
+          onRunAiWorkflow={runOrDispatchWorkflow}
+          onAttachAiContext={handleAttachAiContext}
+          onToast={pushToast}
+        />
+      );
+    }
+    if (uiState.active_topic === 'git') {
+      return (
+        <GitPane
+          projectPath={activeProject.path}
+          transport={transport}
+          projectChangeNonce={gitRefreshNonce}
+          focusRequest={gitFocus}
+          onGitMutated={() => handleRefreshOne(activeProject.path)}
+          onRefreshAllProjects={handleRefreshAll}
+          onJumpToStep={(stepId, segmentId, taskId) =>
+            applyNavigationTarget({
+              kind: 'step_segment',
+              project_path: activeProject.path,
+              step_id: stepId,
+              segment_id: segmentId ?? null,
+              highlight_task: taskId ?? null,
+            })
+          }
+          onJumpToFile={(relPath, openInSplit) =>
+            applyNavigationTarget({
+              kind: 'file_location',
+              project_path: activeProject.path,
+              rel_path: relPath,
+              line: null,
+              open_in_split: Boolean(openInSplit),
+            })
+          }
+          aiCommitDraft={aiCommitDraft}
+          onRunAiWorkflow={runOrDispatchWorkflow}
+          onAttachAiContext={handleAttachAiContext}
+          onToast={pushToast}
+        />
+      );
+    }
+    return (
+      <FilesPane
+        projectPath={activeProject.path}
+        transport={transport}
+        projectChangeNonce={filesRefreshNonce}
+        focusRequest={filesFocus}
+        quickOpenNonce={quickOpenNonce}
+        contentSearchNonce={contentSearchNonce}
+        onNavigateSteps={(target) => applyNavigationTarget(target)}
+        onNavigateGitFileHistory={(relPath) =>
+          applyNavigationTarget({
+            kind: 'git_commit',
+            project_path: activeProject.path,
+            oid: null,
+            branch_filter: null,
+            file_filter: relPath,
+          })
+        }
+        onNavigateGitChangeFile={(relPath) =>
+          applyNavigationTarget({
+            kind: 'git_change_file',
+            project_path: activeProject.path,
+            rel_path: relPath,
+          })
+        }
+        onOpenInSplit={(relPath, line) =>
+          applyNavigationTarget({
+            kind: 'file_location',
+            project_path: activeProject.path,
+            rel_path: relPath,
+            line: line ?? null,
+            open_in_split: true,
+          })
+        }
+        onFileSaved={() => handleRefreshOne(activeProject.path)}
+        onAttachAiContext={handleAttachAiContext}
+        onToast={pushToast}
+      />
+    );
+  };
+
+  return (
+    <div
+      className="pm-root"
+      data-theme={uiState.theme_id}
+      style={hostCssVars as React.CSSProperties}
+    >
+      <TopBar
+        sidebarCollapsed={uiState.sidebar_collapsed}
+        activeProject={activeProject}
+        activeSummary={activeSummary}
+        activeTopic={uiState.active_topic}
+        overviewOpen={overviewOpen}
+        themeId={uiState.theme_id}
+        refreshing={refreshing}
+        canGoBack={navState.canBack}
+        canGoForward={navState.canForward}
+        splitOpen={splitOpen}
+        onToggleSidebar={() =>
+          persistUiPatch({ sidebar_collapsed: !uiState.sidebar_collapsed }, true)
+        }
+        onGoBack={handleGoBack}
+        onGoForward={handleGoForward}
+        onToggleSplit={() => setSplitOpen((v) => !v)}
+        onSelectTopic={(topic) => {
+          if (activeProject) {
+            applyNavigationTarget({
+              kind: 'project_topic',
+              project_path: activeProject.path,
+              topic,
+            });
+          } else {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: topic }, true);
+          }
+        }}
+        onToggleOverview={() => {
+          if (overviewOpen) {
+            setOverviewOpen(false);
+          } else {
+            applyNavigationTarget({ kind: 'overview' });
+          }
+        }}
+        onChangeTheme={handleChangeTheme}
+        onRefreshAll={handleRefreshAll}
+        onOpenAddModal={() => setAddModalOpen(true)}
+        onOpenPalette={(mode) => {
+          setPaletteMode(mode);
+          setPaletteOpen(true);
+        }}
+        onOpenSettings={(tab) => {
+          setSettingsTab(hostBridge.aiMode === 'builtin' ? tab : 'skills');
+          setSettingsOpen(true);
+        }}
+        showAiChatToggle={hostBridge.aiMode === 'builtin'}
+        chatDrawerOpen={uiState.chat_drawer_open}
+        onToggleChatDrawer={() =>
+          persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true)
+        }
+      />
+
+      <div className="pm-body">
+        {!uiState.sidebar_collapsed && (
+          <ProjectSidebar
+            width={uiState.sidebar_width}
+            projects={workspace?.projects ?? []}
+            summaries={workspace?.summaries ?? {}}
+            parentHints={workspace?.parent_hints ?? {}}
+            selectedProjectPath={activeProject?.path ?? null}
+            refreshing={refreshing}
+            onResizeWidth={(w) => setUiState((prev) => ({ ...prev, sidebar_width: w }))}
+            onResizeCommit={(w) => persistUiPatch({ sidebar_width: w }, true)}
+            onSelectProject={handleSelectProject}
+            onTogglePin={handleTogglePin}
+            onRefreshAll={handleRefreshAll}
+            onRefreshOne={handleRefreshOne}
+            onRemoveProject={handleRemoveProject}
+            onOpenAddModal={() => setAddModalOpen(true)}
+          />
+        )}
+
+        <main
+          className={`pm-main ${
+            !fatalError && !loading && !overviewOpen && activeProject ? 'is-pane' : ''
+          }`}
+        >
+          {fatalError ? (
+            <div className="pm-placeholder-wrap">
+              <div className="pm-inline-error">工作台初始化失败：{fatalError}</div>
+            </div>
+          ) : loading ? (
+            <div className="pm-placeholder-wrap">
+              <div className="pm-slot-note">正在加载本地项目清册与监控摘要...</div>
+            </div>
+          ) : !overviewOpen && activeProject ? (
+            splitOpen ? (
+              <div className="pm-split-wrap" ref={splitWrapRef}>
+                <div className="pm-split-primary" style={{ width: `${splitRatio * 100}%` }}>
+                  {renderPrimaryTopicPane()}
+                </div>
+                <div
+                  className={`pm-split-handle ${splitDragging ? 'is-dragging' : ''}`}
+                  onMouseDown={handleStartSplitDrag}
+                  title="左右拖拽调整分屏比例"
+                />
+                <div className="pm-split-secondary">
+                  <FilesPane
+                    projectPath={activeProject.path}
+                    transport={transport}
+                    projectChangeNonce={filesRefreshNonce}
+                    compactMode
+                    focusRequest={splitFileFocus}
+                    onCloseSplit={() => setSplitOpen(false)}
+                    onNavigateSteps={(target) => applyNavigationTarget(target)}
+                    onNavigateGitFileHistory={(relPath) =>
+                      applyNavigationTarget({
+                        kind: 'git_commit',
+                        project_path: activeProject.path,
+                        oid: null,
+                        branch_filter: null,
+                        file_filter: relPath,
+                      })
+                    }
+                    onNavigateGitChangeFile={(relPath) =>
+                      applyNavigationTarget({
+                        kind: 'git_change_file',
+                        project_path: activeProject.path,
+                        rel_path: relPath,
+                      })
+                    }
+                    onFileSaved={() => handleRefreshOne(activeProject.path)}
+                    onAttachAiContext={handleAttachAiContext}
+                    onToast={pushToast}
+                  />
+                </div>
+              </div>
+            ) : (
+              renderPrimaryTopicPane()
+            )
+          ) : overviewOpen ? (
+            <OverviewPane
+              projects={workspace?.projects ?? []}
+              summaries={workspace?.summaries ?? {}}
+              parentHints={workspace?.parent_hints ?? {}}
+              refreshing={refreshing}
+              fetchingAll={fetchingAll}
+              onRefreshAll={handleRefreshAll}
+              onFetchAll={handleFetchAllRepos}
+              onOpenAddModal={() => setAddModalOpen(true)}
+              onOpenProjectTopic={(projectPath, topic) =>
+                applyNavigationTarget({
+                  kind: 'project_topic',
+                  project_path: projectPath,
+                  topic,
+                })
+              }
+            />
+          ) : (
+            <TopicPlaceholder
+              activeTopic={uiState.active_topic}
+              overviewOpen={overviewOpen}
+              project={activeProject}
+              summary={activeSummary}
+              totalProjects={workspace?.projects.length ?? 0}
+              onOpenAddModal={() => setAddModalOpen(true)}
+            />
+          )}
+        </main>
+
+        {hostBridge.aiMode === 'builtin' && uiState.chat_drawer_open && activeProject && (
+          <AiChatDrawer
+            projectPath={activeProject.path}
+            projectName={activeProject.name}
+            width={uiState.chat_drawer_width}
+            transport={transport}
+            pendingChips={pendingChatChips}
+            onRemoveChip={(id) =>
+              setPendingChatChips((prev) => prev.filter((c) => c.id !== id))
+            }
+            onClearChips={() => setPendingChatChips([])}
+            onResizeWidth={(w) => setUiState((prev) => ({ ...prev, chat_drawer_width: w }))}
+            onResizeCommit={(w) => persistUiPatch({ chat_drawer_width: w }, true)}
+            onClose={() => persistUiPatch({ chat_drawer_open: false }, true)}
+            onNavigateTarget={(target) => applyNavigationTarget(target)}
+            onToast={pushToast}
+          />
+        )}
+      </div>
+
+      <StatusBar
+        activeProject={activeProject}
+        activeSummary={activeSummary}
+        totalProjects={workspace?.projects.length ?? 0}
+        themeId={uiState.theme_id}
+        hostKind={hostBridge.hostKind}
+        lastUpdatedAt={lastUpdatedAt}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+
+      <AddProjectModal
+        open={addModalOpen}
+        transport={transport}
+        hostBridge={hostBridge}
+        initialLegacyPreview={legacyPreview}
+        onClose={() => setAddModalOpen(false)}
+        onAddedSingle={handleAddedSingle}
+        onAddedBatch={handleAddedBatch}
+        onImportedLegacy={handleImportedLegacy}
+      />
+
+      <PaletteModal
+        open={paletteOpen}
+        mode={paletteMode}
+        activeProjectPath={activeProject?.path ?? null}
+        transport={transport}
+        onChangeMode={setPaletteMode}
+        onClose={() => setPaletteOpen(false)}
+        onExecuteAction={handleExecutePaletteAction}
+      />
+
+      <SettingsSkillsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        activeProjectPath={activeProject?.path ?? null}
+        transport={transport}
+        hostBridge={hostBridge}
+        onClose={() => setSettingsOpen(false)}
+        onToast={pushToast}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        shortcutProfile={hostBridge.shortcutProfile}
+        transport={transport}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      {preflightMissing && (
+        <div className="pm-preflight-banner" role="alert">
+          <div style={{ fontWeight: 600, fontSize: 13 }}>
+            启动工作流前检测到缺失核心技能：
+            {preflightMissing.missing.map((m) => m.skillName).join('、')}
+          </div>
+          <div className="pm-ai-muted">
+            {preflightMissing.missing[0]?.summaryCn}。建议先一键安装到用户全局{' '}
+            <code>~/.agents/skills</code> 后再继续执行。
+          </div>
+          <div className="pm-ai-actions-row">
+            <button
+              type="button"
+              className="pm-btn"
+              onClick={() => {
+                const { req, missing } = preflightMissing;
+                setPreflightMissing(null);
+                void Promise.all(
+                  missing.map((m) =>
+                    transport.skillsInstallOne({
+                      repoPath: req.repoPath,
+                      scope: m.recommendedScope,
+                      skillName: m.skillName,
+                    }),
+                  ),
+                )
+                  .then(() => {
+                    pushToast(
+                      `已自动补齐技能 ${missing.map((m) => m.skillName).join('、')}，开始执行工作流`,
+                    );
+                    void launchBuiltinWorkflow(req);
+                  })
+                  .catch((err) => {
+                    pushToast(`补齐技能失败：${err instanceof Error ? err.message : String(err)}`, {
+                      tone: 'error',
+                    });
+                  });
+              }}
+            >
+              一键补齐并继续
+            </button>
+            <button
+              type="button"
+              className="pm-btn pm-btn-subtle"
+              onClick={() => {
+                setPreflightMissing(null);
+                setSettingsTab('skills');
+                setSettingsOpen(true);
+              }}
+            >
+              打开技能中心查看
+            </button>
+            <button
+              type="button"
+              className="pm-btn pm-btn-subtle"
+              onClick={() => {
+                const { req } = preflightMissing;
+                setPreflightMissing(null);
+                void launchBuiltinWorkflow(req);
+              }}
+            >
+              跳过检查直接运行
+            </button>
+            <button
+              type="button"
+              className="pm-btn pm-btn-subtle"
+              onClick={() => setPreflightMissing(null)}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      <AiWorkflowDrawer
+        run={activeWorkflowRun}
+        onCancel={(runId) => {
+          void transport.aiCancelRun(runId);
+        }}
+        onClose={() => setActiveWorkflowRun(null)}
+        onRetry={lastWorkflowReq ? () => void launchBuiltinWorkflow(lastWorkflowReq) : undefined}
+        onApplyCommitMessage={(raw) => {
+          void transport.aiParseCommitMessage(raw).then((parsed) => {
+            if (parsed.fullMessage.trim()) {
+              setAiCommitDraft({ text: parsed.fullMessage, nonce: focusSeqRef.current++ });
+              pushToast('已回填提交语到 Git 提交框（未自动提交）');
+            }
+          });
+        }}
+      />
+
+      <ToastBar toasts={toasts} onDismiss={dismissToast} />
+    </div>
+  );
+};

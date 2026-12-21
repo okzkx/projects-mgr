@@ -5,9 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::model::ActiveTopic;
+use crate::model::{ActiveTopic, ThemeId, metrics};
 use crate::storage::atomic::{atomic_write_json, read_json_with_recovery};
-use crate::ui::theme::{ThemeId, metrics};
 
 pub const UI_STATE_FILE_NAME: &str = "ui_state.json";
 pub const DEFAULT_WINDOW_WIDTH: f32 = 1320.0;
@@ -74,7 +73,7 @@ impl Default for UiLayoutState {
             active_topic: ActiveTopic::default(),
             chat_drawer_open: false,
             chat_drawer_width: default_chat_drawer_width(),
-            theme_id: ThemeId::WarmBeige,
+            theme_id: ThemeId::Light,
         }
     }
 }
@@ -324,7 +323,7 @@ mod tests {
             active_topic: ActiveTopic::Git,
             chat_drawer_open: true,
             chat_drawer_width: 400.0,
-            theme_id: ThemeId::ZedWarmGray,
+            theme_id: ThemeId::WarmBeige,
         };
         store.save(&state).unwrap();
 

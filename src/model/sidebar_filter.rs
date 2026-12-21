@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::model::{ProjectEntry, ProjectSummary, path_compare_key};
 
 /// 侧栏状态筛选胶囊
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SidebarFilter {
     #[default]
     All,
@@ -54,7 +57,8 @@ impl SidebarFilter {
 }
 
 /// 侧栏多维排序方式
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SidebarSort {
     #[default]
     Default,

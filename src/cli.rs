@@ -1,10 +1,13 @@
 //! 命令行参数解析：支持传入本地目录直接定位打开、指定初始专题与隔离状态目录。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
 
 use crate::model::{ActiveTopic, normalize_project_path};
+use crate::monitor::MonitorEngine;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliOptions {
     pub show_version: bool,
     pub self_check: bool,
@@ -137,6 +140,44 @@ impl CliOptions {
         }
         opts
     }
+}
+
+/// Release 构建采用 windows 子系统避免双击闪黑框；命令行执行 `--version`/`--self-check` 时挂回父控制台输出
+pub fn attach_parent_console_if_needed() {
+    #[cfg(all(windows, not(debug_assertions)))]
+    unsafe {
+        let _ = windows::Win32::System::Console::AttachConsole(
+            windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
+        );
+    }
+}
+
+/// 生成与原版兼容的 `--self-check` 自检摘要文本（纯 Rust，不启动桌面窗口）
+pub fn format_self_check_report(opts: &CliOptions, data_dir: Option<&Path>) -> String {
+    let engine = MonitorEngine::new();
+    let target = opts
+        .target_dir
+        .clone()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let probe = engine.probe_one(&target.to_string_lossy(), true);
+    let data_dir_str = data_dir
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "<unavailable>".to_string());
+    format!(
+        "projects-mgr self-check OK\nversion: {}\ndata_dir: {}\ntarget: {} (exists={}, git={}, branch={}, dirty={}, has_steps_dir={}, steps={}/{}, segments={}/{})",
+        env!("CARGO_PKG_VERSION"),
+        data_dir_str,
+        probe.path,
+        probe.exists,
+        probe.git.is_repo,
+        probe.git.display_branch(),
+        probe.git.total_dirty(),
+        probe.steps.has_steps_dir,
+        probe.steps.completed_steps,
+        probe.steps.total_steps,
+        probe.steps.completed_segments,
+        probe.steps.total_segments,
+    )
 }
 
 #[cfg(test)]

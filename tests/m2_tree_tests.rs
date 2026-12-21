@@ -8,10 +8,9 @@ use std::time::Instant;
 use tempfile::TempDir;
 
 use projects_mgr::files::{
-    GitFileStatus, assert_inside_root, collect_git_badge_map, create_workspace_entry,
-    list_directory, rename_workspace_entry,
+    FileTreeState, GitFileStatus, assert_inside_root, collect_git_badge_map,
+    create_workspace_entry, list_directory, rename_workspace_entry,
 };
-use projects_mgr::ui::files_pane::FilesWorkspaceState;
 
 fn run_git(dir: &Path, args: &[&str]) {
     let mut cmd = Command::new("git");
@@ -98,7 +97,7 @@ fn large_directory_lazy_single_layer_stays_fast() {
         elapsed
     );
 
-    let mut state = FilesWorkspaceState::default();
+    let mut state = FileTreeState::default();
     state.sync_project(Some(&big.to_string_lossy()));
     assert_eq!(state.flat_rows.len(), 301);
     assert!(!state.dir_cache.contains_key("deep_branch"));
