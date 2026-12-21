@@ -254,11 +254,18 @@ export const IconPush: React.FC<IconProps> = ({ size = 13, className }) => (
   </svg>
 );
 
-export const IconFetch: React.FC<IconProps> = ({ size = 13, className }) => (
+export const IconPull: React.FC<IconProps> = ({ size = 13, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M8 3.25v8.25" />
     <path d="M4.5 8.25L8 11.75l3.5-3.5" />
     <path d="M3.25 13.5h9.5" />
+  </svg>
+);
+
+export const IconFetch: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M4.2 10.2A2.5 2.5 0 0 1 4.6 5.3a3.6 3.6 0 0 1 6.9.7 2.2 2.2 0 0 1 .4 4.2" />
+    <path d="M8 7.25v5.5M5.75 10.75L8 13l2.25-2.25" />
   </svg>
 );
 

@@ -20,6 +20,7 @@ import {
   IconCommit,
   IconFetch,
   IconMerge,
+  IconPull,
   IconPush,
   IconRefresh,
   IconSparkle,
@@ -121,6 +122,7 @@ export const GitPane: React.FC<GitPaneProps> = ({
   const [actionBusy, setActionBusy] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [fetchingAll, setFetchingAll] = useState(false);
+  const [pulling, setPulling] = useState(false);
   const [pushing, setPushing] = useState(false);
   const [mergeChainDialog, setMergeChainDialog] = useState<{
     open: boolean;
@@ -792,6 +794,25 @@ export const GitPane: React.FC<GitPaneProps> = ({
     }
   }, [fetchingAll, loadBundle, onRefreshAllProjects, onToast, projectPath, transport]);
 
+  const handlePullCurrent = useCallback(async () => {
+    if (pulling) return;
+    setPulling(true);
+    try {
+      const msg = await transport.gitPullBranch(projectPath);
+      onToast(msg);
+      await loadBundle(projectPath, { silent: true });
+      onGitMutated();
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      onToast(errMsg.startsWith('拉取失败') ? errMsg : `拉取失败：${errMsg}`, { tone: 'error' });
+      // 拉取若因合并冲突中断，立即刷新以便展示冲突文件与 MERGING 状态
+      await loadBundle(projectPath, { silent: true });
+      onGitMutated();
+    } finally {
+      setPulling(false);
+    }
+  }, [loadBundle, onGitMutated, onToast, projectPath, pulling, transport]);
+
   const handlePushCurrent = useCallback(async () => {
     if (pushing) return;
     setPushing(true);
@@ -938,6 +959,7 @@ export const GitPane: React.FC<GitPaneProps> = ({
   });
 
   const totalDirty = status?.counts.total || 0;
+  const canPull = Boolean(overview && !overview.isDetached && overview.remotes.length > 0);
   const canPush = Boolean(
     overview && overview.hasCommits && !overview.isDetached && overview.remotes.length > 0,
   );
@@ -1019,8 +1041,28 @@ export const GitPane: React.FC<GitPaneProps> = ({
 
               <button
                 type="button"
+                className={`tool-btn wb-pull-btn ${overview.behind > 0 ? 'has-pending' : ''}`}
+                disabled={!canPull || pulling || pushing || fetching || actionBusy}
+                onClick={() => void handlePullCurrent()}
+                title={
+                  canPull
+                    ? overview.upstream
+                      ? `拉取远端 ${overview.upstream} 的更新到当前分支 (git pull)`
+                      : `拉取远端同名分支更新到当前分支 (git pull ${overview.remotes.includes('origin') ? 'origin' : overview.remotes[0]} ${overview.branch})`
+                    : '需处于本地分支且配置远端后才能拉取'
+                }
+              >
+                <IconPull size={12} />
+                <span className="btn-label">{pulling ? '拉取中...' : 'Pull'}</span>
+                {overview.behind > 0 && (
+                  <span className="pull-count-pill mono">↓{overview.behind}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 className={`tool-btn wb-push-btn ${overview.ahead > 0 ? 'has-pending' : ''}`}
-                disabled={!canPush || pushing || actionBusy}
+                disabled={!canPush || pushing || pulling || fetching || actionBusy}
                 onClick={() => void handlePushCurrent()}
                 title={
                   canPush

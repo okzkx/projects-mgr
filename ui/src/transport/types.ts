@@ -149,6 +149,7 @@ export interface ProjectsMgrTransport {
   gitStashAction(req: GitStashReq): Promise<GitStashEntryDto[]>;
   gitFetchRepo(repoPath: string): Promise<GitFetchItemDto>;
   gitFetchAllRepos(): Promise<GitFetchAllResultDto>;
+  gitPullBranch(repoPath: string): Promise<string>;
   gitPushBranch(repoPath: string): Promise<string>;
   gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto>;
   gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto>;

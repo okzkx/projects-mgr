@@ -351,6 +351,10 @@ export class McpAppTransport implements ProjectsMgrTransport {
     return this.callTool<GitFetchAllResultDto>('pm_git_fetch_all_repos');
   }
 
+  gitPullBranch(repoPath: string): Promise<string> {
+    return this.callTool<string>('pm_git_pull_branch', { repoPath });
+  }
+
   gitPushBranch(repoPath: string): Promise<string> {
     return this.callTool<string>('pm_git_push_branch', { repoPath });
   }

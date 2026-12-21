@@ -367,6 +367,19 @@
   color: var(--accent);
 }
 
+.pm-root .pane-git .tool-btn.wb-pull-btn.has-pending {
+  border-color: color-mix(in srgb, var(--git-untracked) 45%, var(--border));
+  background: color-mix(in srgb, var(--git-untracked) 13%, transparent);
+  color: var(--git-untracked);
+  font-weight: 600;
+}
+
+.pm-root .pane-git .tool-btn.wb-pull-btn.has-pending:hover:not(:disabled) {
+  background: var(--git-untracked);
+  border-color: var(--git-untracked);
+  color: #ffffff;
+}
+
 .pm-root .pane-git .tool-btn.wb-push-btn.has-pending {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   background: var(--accent-soft);
@@ -393,6 +406,7 @@
   color: #ffffff;
 }
 
+.pm-root .pane-git .pull-count-pill,
 .pm-root .pane-git .push-count-pill {
   font-size: 10px;
   font-weight: 700;

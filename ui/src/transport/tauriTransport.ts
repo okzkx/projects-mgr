@@ -276,6 +276,10 @@ export class TauriTransport implements ProjectsMgrTransport {
     return invoke<GitFetchAllResultDto>('git_fetch_all_repos');
   }
 
+  gitPullBranch(repoPath: string): Promise<string> {
+    return invoke<string>('git_pull_branch', { repoPath });
+  }
+
   gitPushBranch(repoPath: string): Promise<string> {
     return invoke<string>('git_push_branch', { repoPath });
   }
