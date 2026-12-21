@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "projects-mgr": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/launch-mcp.mjs",
+        "--plugin-root=${PLUGIN_ROOT}",
+        "--data_dir=${PLUGIN_DATA}"
+      ]
+    }
+  }
+}
