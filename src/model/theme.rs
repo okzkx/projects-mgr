@@ -2,35 +2,37 @@
 
 use serde::{Deserialize, Serialize};
 
-/// 主题标识（支持持久化与按需即时切换）
+/// 主题标识（默认清爽浅色对齐 agy-* 视觉，内置深色与米黄羊皮纸，向下兼容旧版 ui_state.json 键名）
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeId {
     #[default]
+    #[serde(alias = "zed_warm_gray")]
+    Light,
+    #[serde(alias = "zed_dark")]
+    Dark,
     WarmBeige,
-    ZedWarmGray,
-    ZedDark,
 }
 
 impl ThemeId {
     pub const fn all_presets() -> &'static [Self] {
-        &[Self::WarmBeige, Self::ZedWarmGray, Self::ZedDark]
+        &[Self::Light, Self::Dark, Self::WarmBeige]
     }
 
     pub const fn short_label(self) -> &'static str {
         match self {
-            Self::WarmBeige => "米黄（默认）",
-            Self::ZedWarmGray => "Zed 暖灰浅色",
-            Self::ZedDark => "Zed 深色",
+            Self::Light => "清爽浅色（默认）",
+            Self::Dark => "深色",
+            Self::WarmBeige => "米黄羊皮纸",
         }
     }
 
     pub const fn is_dark(self) -> bool {
-        matches!(self, Self::ZedDark)
+        matches!(self, Self::Dark)
     }
 }
 
-/// 统一桌面主题色板（纯 RGB 数值，供各前端/主题校验复用）
+/// 统一桌面主题色板（纯 RGB 数值，供主题可读性校验与多宿主复用）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ThemePalette {
     pub id: ThemeId,
@@ -87,11 +89,85 @@ pub mod metrics {
 }
 
 impl ThemePalette {
-    /// 米黄羊皮纸预设
+    /// 默认清爽浅色（对齐 agy-git / agy-steps / agy-files 浅色语义）
+    pub const fn light() -> Self {
+        Self {
+            id: ThemeId::Light,
+            name: "清爽浅色（默认）",
+
+            bg_canvas: 0xFFFFFF,
+            bg_topbar: 0xF6F7F9,
+            bg_sidebar: 0xF6F7F9,
+            bg_statusbar: 0xEEF0F4,
+            bg_panel: 0xFFFFFF,
+            bg_card: 0xF7F8FA,
+            bg_card_hover: 0xEEF0F4,
+            bg_card_active: 0xE6ECF7,
+            bg_input: 0xFFFFFF,
+            bg_track: 0xE2E6EC,
+            bg_modal_backdrop: 0x0F172A,
+
+            border_subtle: 0xECEFF4,
+            border_strong: 0xD2D8E2,
+
+            text_primary: 0x181A1F,
+            text_secondary: 0x525A67,
+            text_muted: 0x7A8394,
+            text_on_accent: 0xFFFFFF,
+
+            accent_primary: 0x1D5FD6,
+            accent_emerald: 0x157A4B,
+            accent_amber: 0xA85C08,
+            accent_rose: 0xC81E3E,
+            accent_violet: 0x6D3FD6,
+
+            font_ui: "Segoe UI Variable",
+            font_mono: "Cascadia Code",
+        }
+    }
+
+    /// 深色预设（对齐 agy-* 暗灰蓝底色与高可读语义色）
+    pub const fn dark() -> Self {
+        Self {
+            id: ThemeId::Dark,
+            name: "深色",
+
+            bg_canvas: 0x131519,
+            bg_topbar: 0x181B21,
+            bg_sidebar: 0x1A1D23,
+            bg_statusbar: 0x16191F,
+            bg_panel: 0x1A1D23,
+            bg_card: 0x20242C,
+            bg_card_hover: 0x282D37,
+            bg_card_active: 0x2E3645,
+            bg_input: 0x15181E,
+            bg_track: 0x2B303B,
+            bg_modal_backdrop: 0x050608,
+
+            border_subtle: 0x232731,
+            border_strong: 0x3A4150,
+
+            text_primary: 0xE8EBF0,
+            text_secondary: 0xA5AEBD,
+            text_muted: 0x7C8697,
+            text_on_accent: 0x0F1218,
+
+            accent_primary: 0x60A5FA,
+            accent_emerald: 0x34D399,
+            accent_amber: 0xFBBF24,
+            accent_rose: 0xFB7185,
+            accent_violet: 0xB898FA,
+
+            font_ui: "Segoe UI Variable",
+            font_mono: "Cascadia Code",
+        }
+    }
+
+    /// 米黄羊皮纸预设（延续 Zed 暖米黄高对比护眼体系）
     pub const fn warm_beige() -> Self {
         Self {
             id: ThemeId::WarmBeige,
-            name: "米黄羊皮纸（默认）",
+            name: "米黄羊皮纸",
 
             bg_canvas: 0xFBF8EE,
             bg_topbar: 0xF2EAD6,
@@ -119,90 +195,16 @@ impl ThemePalette {
             accent_rose: 0xBE2A46,
             accent_violet: 0x6A4CA8,
 
-            font_ui: "Microsoft YaHei UI",
-            font_mono: "Cascadia Mono",
-        }
-    }
-
-    /// 暖灰浅色预设
-    pub const fn zed_warm_gray() -> Self {
-        Self {
-            id: ThemeId::ZedWarmGray,
-            name: "Zed 暖灰浅色",
-
-            bg_canvas: 0xF5F5F3,
-            bg_topbar: 0xEAEAE6,
-            bg_sidebar: 0xEFEFEC,
-            bg_statusbar: 0xE6E6E2,
-            bg_panel: 0xFFFFFF,
-            bg_card: 0xFAFAF8,
-            bg_card_hover: 0xEDEDEA,
-            bg_card_active: 0xE2E3DF,
-            bg_input: 0xFFFFFF,
-            bg_track: 0xDFDFDA,
-            bg_modal_backdrop: 0x1E2024,
-
-            border_subtle: 0xDADAD4,
-            border_strong: 0xB8B8B0,
-
-            text_primary: 0x1E2228,
-            text_secondary: 0x4E5560,
-            text_muted: 0x737B87,
-            text_on_accent: 0xFFFFFF,
-
-            accent_primary: 0x1A65A3,
-            accent_emerald: 0x147852,
-            accent_amber: 0xA65D08,
-            accent_rose: 0xBA2844,
-            accent_violet: 0x6747A6,
-
-            font_ui: "Microsoft YaHei UI",
-            font_mono: "Cascadia Mono",
-        }
-    }
-
-    /// 深色预设
-    pub const fn zed_dark() -> Self {
-        Self {
-            id: ThemeId::ZedDark,
-            name: "Zed 深色",
-
-            bg_canvas: 0x1B1E23,
-            bg_topbar: 0x16191E,
-            bg_sidebar: 0x1E2228,
-            bg_statusbar: 0x14171C,
-            bg_panel: 0x22262E,
-            bg_card: 0x262B34,
-            bg_card_hover: 0x2F3542,
-            bg_card_active: 0x353D4C,
-            bg_input: 0x191D23,
-            bg_track: 0x323947,
-            bg_modal_backdrop: 0x0A0C0F,
-
-            border_subtle: 0x313846,
-            border_strong: 0x495367,
-
-            text_primary: 0xEEF1F6,
-            text_secondary: 0xB7C0CE,
-            text_muted: 0x8A94A6,
-            text_on_accent: 0x101318,
-
-            accent_primary: 0x72B8F7,
-            accent_emerald: 0x5AD99E,
-            accent_amber: 0xF2B65A,
-            accent_rose: 0xF68095,
-            accent_violet: 0xBE9EF7,
-
-            font_ui: "Microsoft YaHei UI",
-            font_mono: "Cascadia Mono",
+            font_ui: "Segoe UI Variable",
+            font_mono: "Cascadia Code",
         }
     }
 
     pub const fn for_id(id: ThemeId) -> Self {
         match id {
+            ThemeId::Light => Self::light(),
+            ThemeId::Dark => Self::dark(),
             ThemeId::WarmBeige => Self::warm_beige(),
-            ThemeId::ZedWarmGray => Self::zed_warm_gray(),
-            ThemeId::ZedDark => Self::zed_dark(),
         }
     }
 
@@ -213,7 +215,7 @@ impl ThemePalette {
 
 impl Default for ThemePalette {
     fn default() -> Self {
-        Self::warm_beige()
+        Self::light()
     }
 }
 
@@ -245,9 +247,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn warm_beige_palette_meets_high_readability_contrast() {
-        assert_eq!(ThemeId::default(), ThemeId::WarmBeige);
-        assert_eq!(ThemePalette::default().id, ThemeId::WarmBeige);
+    fn all_three_themes_meet_wcag_contrast_and_legacy_serde_aliases() {
+        assert_eq!(ThemeId::default(), ThemeId::Light);
+        assert_eq!(ThemePalette::default().id, ThemeId::Light);
+
+        // 向下兼容 GPUI 版 ui_state.json 主题名
+        let legacy_gray: ThemeId = serde_json::from_str("\"zed_warm_gray\"").unwrap();
+        let legacy_dark: ThemeId = serde_json::from_str("\"zed_dark\"").unwrap();
+        let legacy_beige: ThemeId = serde_json::from_str("\"warm_beige\"").unwrap();
+        assert_eq!(legacy_gray, ThemeId::Light);
+        assert_eq!(legacy_dark, ThemeId::Dark);
+        assert_eq!(legacy_beige, ThemeId::WarmBeige);
 
         for &id in ThemeId::all_presets() {
             let p = ThemePalette::for_id(id);

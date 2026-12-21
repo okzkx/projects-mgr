@@ -1,0 +1,172 @@
+export type ActiveTopic = 'steps' | 'git' | 'files';
+
+export type ThemeId = 'light' | 'dark' | 'warm_beige';
+
+export type SidebarFilter =
+  | 'all'
+  | 'active_steps'
+  | 'dirty_git'
+  | 'sync_pending'
+  | 'has_fixes'
+  | 'has_steps';
+
+export type SidebarSort = 'default' | 'status_priority' | 'recent_opened' | 'name_asc';
+
+export interface ProjectEntry {
+  path: string;
+  name: string;
+  pinned: boolean;
+  added_at: number;
+  last_opened: number;
+  note?: string | null;
+}
+
+export interface GitSummary {
+  is_repo: boolean;
+  branch: string | null;
+  detached_head: boolean;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  conflicts: number;
+  error: string | null;
+}
+
+export interface StepsSummary {
+  has_steps_dir: boolean;
+  roadmap_title: string | null;
+  current_step: number | null;
+  next_segment: string | null;
+  total_steps: number;
+  completed_steps: number;
+  total_segments: number;
+  completed_segments: number;
+  open_fixes: number;
+  error: string | null;
+}
+
+export interface ProjectSummary {
+  path: string;
+  exists: boolean;
+  git: GitSummary;
+  steps: StepsSummary;
+  collected_at_ms: number;
+}
+
+export interface ScannedProjectCandidate {
+  path: string;
+  name: string;
+  parent_hint: string | null;
+  is_git_repo: boolean;
+  has_steps_dir: boolean;
+  already_added: boolean;
+}
+
+export interface LegacyImportPreview {
+  candidates: ProjectEntry[];
+  skipped_missing: number;
+  sources_found: string[];
+}
+
+export interface LegacyImportReport {
+  imported_count: number;
+  skipped_duplicate: number;
+  skipped_missing: number;
+  sources_found: string[];
+}
+
+export interface UiLayoutState {
+  window_x: number | null;
+  window_y: number | null;
+  window_width: number;
+  window_height: number;
+  maximized: boolean;
+  sidebar_collapsed: boolean;
+  sidebar_width: number;
+  last_selected_project: string | null;
+  active_topic: ActiveTopic;
+  chat_drawer_open: boolean;
+  chat_drawer_width: number;
+  theme_id: ThemeId;
+}
+
+export interface StartupOptions {
+  show_version: boolean;
+  self_check: boolean;
+  target_dir: string | null;
+  initial_topic: ActiveTopic | null;
+  state_dir: string | null;
+  open_file: string | null;
+  search_query: string | null;
+  git_tab: string | null;
+  steps_tab: string | null;
+  overview: boolean;
+  open_chat: boolean;
+  open_settings: string | null;
+}
+
+export interface StateSignatureDto {
+  revision: number;
+  signature: string;
+  dirty_projects: string[];
+}
+
+export interface WorkspaceSnapshotDto {
+  projects: ProjectEntry[];
+  summaries: Record<string, ProjectSummary>;
+  parent_hints: Record<string, string>;
+  last_project: string | null;
+  can_undo_remove: boolean;
+  state_signature: StateSignatureDto;
+}
+
+export interface BootstrapDto {
+  version: string;
+  data_dir: string;
+  startup: StartupOptions;
+  ui_state: UiLayoutState;
+  workspace: WorkspaceSnapshotDto;
+  legacy_preview: LegacyImportPreview;
+}
+
+export interface AddProjectResultDto {
+  entry: ProjectEntry;
+  is_new: boolean;
+  workspace: WorkspaceSnapshotDto;
+}
+
+export interface BatchAddResultDto {
+  added_count: number;
+  workspace: WorkspaceSnapshotDto;
+}
+
+export interface RemoveProjectResultDto {
+  removed: boolean;
+  removed_name: string | null;
+  workspace: WorkspaceSnapshotDto;
+}
+
+export interface ImportLegacyResultDto {
+  report: LegacyImportReport;
+  workspace: WorkspaceSnapshotDto;
+}
+
+export interface ProjectUpdatedEvent {
+  kind: 'project_updated';
+  path: string;
+  summary: ProjectSummary;
+  state_signature: StateSignatureDto;
+}
+
+export function pathCompareKey(raw: string | null | undefined): string {
+  if (!raw) return '';
+  let norm = raw.trim().replace(/\//g, '\\');
+  while (norm.length > 1 && norm.endsWith('\\')) {
+    if (norm.length === 3 && norm[1] === ':') break;
+    norm = norm.slice(0, -1);
+  }
+  return norm.toLowerCase();
+}

@@ -73,7 +73,7 @@ impl Default for UiLayoutState {
             active_topic: ActiveTopic::default(),
             chat_drawer_open: false,
             chat_drawer_width: default_chat_drawer_width(),
-            theme_id: ThemeId::WarmBeige,
+            theme_id: ThemeId::Light,
         }
     }
 }
@@ -323,7 +323,7 @@ mod tests {
             active_topic: ActiveTopic::Git,
             chat_drawer_open: true,
             chat_drawer_width: 400.0,
-            theme_id: ThemeId::ZedWarmGray,
+            theme_id: ThemeId::WarmBeige,
         };
         store.save(&state).unwrap();
 
