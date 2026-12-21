@@ -253,7 +253,7 @@ mod tests {
         assert!(batch[4].exists);
         assert!(batch[4].git.is_repo);
         assert!(batch[4].steps.has_steps_dir);
-        assert_eq!(batch[4].steps.total_steps, 7);
-        assert_eq!(batch[4].steps.total_segments, 21);
+        assert_eq!(batch[4].steps.total_steps, 8);
+        assert_eq!(batch[4].steps.total_segments, 26);
     }
 }

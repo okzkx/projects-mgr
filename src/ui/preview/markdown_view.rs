@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use gpui::{AnyElement, Context, SharedString, StyledText, div, img, prelude::*, px, rgb};
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-use crate::files::{SyntaxLang, assert_inside_root, build_line_highlights, to_rel_posix_path};
-use crate::ui::theme::{ThemePalette, badge_pill, color_alpha, metrics};
+use crate::files::{SyntaxLang, assert_inside_root, to_rel_posix_path};
+use crate::ui::theme::{ThemePalette, badge_pill, build_line_highlights, color_alpha, metrics};
 
 /// 目录大纲条目
 #[derive(Debug, Clone, PartialEq, Eq)]

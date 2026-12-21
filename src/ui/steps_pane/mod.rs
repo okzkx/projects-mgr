@@ -13,7 +13,7 @@ pub use extensions_view::render_extensions_view;
 pub use fixes_view::render_fixes_view;
 pub use notes_view::render_notes_view;
 pub use roadmap_view::render_roadmap_header;
-pub use state::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
+pub use crate::steps::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 pub use step_detail_view::render_roadmap_split_body;
 
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};

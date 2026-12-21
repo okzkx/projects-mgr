@@ -1,17 +1,21 @@
 //! 核心领域模型定义：专题枚举、项目清册条目、监控摘要与侧栏筛选排序模型。
 
 pub mod project;
+pub mod shortcuts;
 pub mod sidebar_filter;
 pub mod summary;
+pub mod theme;
 
 pub use project::{
     ProjectEntry, RegistryState, RemovedProjectSnapshot, ScannedProjectCandidate,
     compute_parent_hints, normalize_project_path, path_compare_key, project_name_from_path,
 };
+pub use shortcuts::{SHORTCUT_REGISTRY, ShortcutEntry, shortcut_hint};
 pub use sidebar_filter::{
     SidebarFilter, SidebarSort, count_by_filter, filter_and_sort_projects,
 };
 pub use summary::{GitSummary, ProjectHealth, ProjectSummary, StepsSummary};
+pub use theme::{ThemeId, ThemePalette, contrast_ratio, metrics, relative_luminance};
 
 use serde::{Deserialize, Serialize};
 

@@ -8,6 +8,7 @@ pub mod logging;
 pub mod model;
 pub mod monitor;
 pub mod navigation;
+pub mod palette;
 pub mod skills;
 pub mod steps;
 pub mod storage;

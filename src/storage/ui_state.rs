@@ -5,9 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::model::ActiveTopic;
+use crate::model::{ActiveTopic, ThemeId, metrics};
 use crate::storage::atomic::{atomic_write_json, read_json_with_recovery};
-use crate::ui::theme::{ThemeId, metrics};
 
 pub const UI_STATE_FILE_NAME: &str = "ui_state.json";
 pub const DEFAULT_WINDOW_WIDTH: f32 = 1320.0;

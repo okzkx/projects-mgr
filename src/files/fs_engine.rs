@@ -6,9 +6,10 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 
 /// 单个目录树节点的轻量元数据
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DirEntryNode {
     pub name: String,
     /// 以 `/` 分隔的相对项目根路径（如 `src/ui/sidebar.rs`）

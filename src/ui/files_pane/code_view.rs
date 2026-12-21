@@ -6,10 +6,10 @@ use gpui::{
     AnyElement, Context, SharedString, StyledText, div, prelude::*, px, rgb, uniform_list,
 };
 
-use crate::files::{SyntaxLang, build_line_highlights, format_file_size};
+use crate::files::{SyntaxLang, format_file_size};
 use crate::ui::app_view::ProjectsMgrApp;
 use crate::ui::files_pane::tabs::OpenFileTab;
-use crate::ui::theme::{badge_pill, color_alpha, metrics};
+use crate::ui::theme::{badge_pill, build_line_highlights, color_alpha, metrics};
 
 /// 渲染代码/文本标签页主内容（工具条 + 冲突条 + 查找条 + 虚拟滚动语法高亮或行内编辑）
 pub fn render_code_editor_view(

@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::model::{ProjectEntry, normalize_project_path, path_compare_key, project_name_from_path};
 use crate::storage::ProjectStore;
 
 /// 旧插件导入统计报告
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LegacyImportReport {
     pub imported_count: usize,
     pub skipped_duplicate: usize,
@@ -21,7 +21,7 @@ pub struct LegacyImportReport {
 }
 
 /// 预览结果（供添加弹窗展示“可从旧插件导入 N 个项目”）
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LegacyImportPreview {
     pub candidates: Vec<ProjectEntry>,
     pub skipped_missing: usize,

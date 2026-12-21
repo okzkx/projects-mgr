@@ -6,8 +6,9 @@ use std::thread;
 use std::time::Duration;
 
 use projects_mgr::monitor::probe_steps_summary;
-use projects_mgr::steps::{StepDocKind, compute_steps_dir_signature, parse_steps_workspace};
-use projects_mgr::ui::steps_pane::StepsWorkspaceState;
+use projects_mgr::steps::{
+    StepDocKind, StepsWorkspaceState, compute_steps_dir_signature, parse_steps_workspace,
+};
 use tempfile::tempdir;
 
 #[test]
@@ -16,9 +17,9 @@ fn self_host_parses_projects_mgr_own_steps_accurately() {
     let ws = parse_steps_workspace(repo_root);
 
     assert!(ws.has_steps_dir, "projects-mgr 必须命中 .agents/steps");
-    assert_eq!(ws.steps.len(), 7, "应识别出全部 7 个大步骤");
-    assert_eq!(ws.total_segments(), 21, "应识别出全部 21 个分段");
-    assert_eq!(ws.total_subtasks(), 61, "应识别出全部 61 个小步任务");
+    assert_eq!(ws.steps.len(), 8, "应识别出全部 8 个大步骤");
+    assert_eq!(ws.total_segments(), 26, "应识别出全部 26 个分段");
+    assert_eq!(ws.total_subtasks(), 76, "应识别出全部 76 个小步任务");
     assert!(ws.signature != 0, "目录指纹签名应非零");
 
     // 校验每大步与每分段均能识别出对应的施工计划文档
@@ -39,12 +40,13 @@ fn self_host_parses_projects_mgr_own_steps_accurately() {
         }
     }
 
-    // 校验外置拓展需求 #1~#5 与两大登记处路径
+    // 校验外置拓展需求 #1~#6 与两大登记处路径
     assert!(ws.fixes_rel_path.is_some());
     assert!(ws.extensions_rel_path.is_some());
-    assert_eq!(ws.extensions.len(), 5, "外置拓展需求应包含 #1~#5 共 5 条");
-    let ext_ids: Vec<u32> = ws.extensions.iter().map(|e| e.id).collect();
-    assert_eq!(ext_ids, vec![1, 2, 3, 4, 5]);
+    assert_eq!(ws.extensions.len(), 6, "外置拓展需求应包含 #1~#6 共 6 条");
+    let mut ext_ids: Vec<u32> = ws.extensions.iter().map(|e| e.id).collect();
+    ext_ids.sort_unstable();
+    assert_eq!(ext_ids, vec![1, 2, 3, 4, 5, 6]);
 
     // 校验笔记库严禁混入任何施工计划
     assert!(
@@ -98,8 +100,8 @@ fn state_preserves_expansion_on_same_project_and_probe_matches_strict_single_pat
     let ws = parse_steps_workspace(repo_root);
     let summary = probe_steps_summary(repo_root);
     assert!(summary.has_steps_dir);
-    assert_eq!(summary.total_steps, 7);
-    assert_eq!(summary.total_segments, 21);
+    assert_eq!(summary.total_steps, 8);
+    assert_eq!(summary.total_segments, 26);
 
     let mut state = StepsWorkspaceState::default();
     assert!(state.sync_project(Some(&repo_root.to_string_lossy())));

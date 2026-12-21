@@ -256,9 +256,9 @@ mod tests {
         let summary = probe_steps_summary(repo_root);
         assert!(summary.has_steps_dir);
         assert_eq!(summary.roadmap_title.as_deref(), Some("学习目标实现步骤"));
-        assert!(summary.current_step.is_some_and(|s| (1..=7).contains(&s)));
-        assert_eq!(summary.total_steps, 7);
-        assert_eq!(summary.total_segments, 21);
+        assert!(summary.current_step.is_some_and(|s| (1..=8).contains(&s)));
+        assert_eq!(summary.total_steps, 8);
+        assert_eq!(summary.total_segments, 26);
         assert_eq!(summary.open_fixes, 0);
     }
 
