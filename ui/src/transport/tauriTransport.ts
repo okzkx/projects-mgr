@@ -1,6 +1,25 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  FilesContentSearchDto,
+  FilesContentSearchReq,
+  FilesCreateReq,
+  FilesEntryDto,
+  FilesFuzzySearchDto,
+  FilesFuzzySearchReq,
+  FilesGitBadgesDto,
+  FilesListDirDto,
+  FilesListDirReq,
+  FilesPathReq,
+  FilesReadDto,
+  FilesReadReq,
+  FilesRenameReq,
+  FilesResolvedLocationDto,
+  FilesResolveLocationReq,
+  FilesSaveOutcomeDto,
+  FilesSaveReq,
+} from '../types/files';
+import type {
   GitBranchCheckoutReq,
   GitBranchCreateReq,
   GitBranchDeleteReq,
@@ -247,5 +266,46 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   stepsReadLocalAsset(req: StepsLocalAssetReq): Promise<string | null> {
     return invoke<string | null>('steps_read_local_asset', { req });
+  }
+
+  // 文件管理与预览专题转发
+  filesListDir(req: FilesListDirReq): Promise<FilesListDirDto> {
+    return invoke<FilesListDirDto>('files_list_dir', { req });
+  }
+
+  filesGetGitBadges(repoPath: string): Promise<FilesGitBadgesDto> {
+    return invoke<FilesGitBadgesDto>('files_get_git_badges', { repoPath });
+  }
+
+  filesReadFile(req: FilesReadReq): Promise<FilesReadDto> {
+    return invoke<FilesReadDto>('files_read_file', { req });
+  }
+
+  filesSaveFile(req: FilesSaveReq): Promise<FilesSaveOutcomeDto> {
+    return invoke<FilesSaveOutcomeDto>('files_save_file', { req });
+  }
+
+  filesCreateEntry(req: FilesCreateReq): Promise<FilesEntryDto> {
+    return invoke<FilesEntryDto>('files_create_entry', { req });
+  }
+
+  filesRenameEntry(req: FilesRenameReq): Promise<FilesEntryDto> {
+    return invoke<FilesEntryDto>('files_rename_entry', { req });
+  }
+
+  filesRevealInExplorer(req: FilesPathReq): Promise<void> {
+    return invoke<void>('files_reveal_in_explorer', { req });
+  }
+
+  filesFuzzySearch(req: FilesFuzzySearchReq): Promise<FilesFuzzySearchDto> {
+    return invoke<FilesFuzzySearchDto>('files_fuzzy_search', { req });
+  }
+
+  filesContentSearch(req: FilesContentSearchReq): Promise<FilesContentSearchDto> {
+    return invoke<FilesContentSearchDto>('files_content_search', { req });
+  }
+
+  filesResolveCodeLocation(req: FilesResolveLocationReq): Promise<FilesResolvedLocationDto | null> {
+    return invoke<FilesResolvedLocationDto | null>('files_resolve_code_location', { req });
   }
 }

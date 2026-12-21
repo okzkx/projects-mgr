@@ -7,6 +7,7 @@ import { StatusBar } from './components/StatusBar';
 import { ToastBar, type ToastItem } from './components/ToastBar';
 import { TopBar } from './components/TopBar';
 import { TopicPlaceholder } from './components/TopicPlaceholder';
+import { FilesPane } from './panes/files/FilesPane';
 import { GitPane } from './panes/git/GitPane';
 import { StepsPane } from './panes/steps/StepsPane';
 import type { HostBridge } from './host/types';
@@ -60,6 +61,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
   const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
+  const [filesRefreshNonce, setFilesRefreshNonce] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [hostCssVars, setHostCssVars] = useState<Record<string, string>>(
     () => hostBridge.getHostThemeVariables?.() ?? {},
@@ -166,6 +168,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       if (pathCompareKey(ev.path) === pathCompareKey(uiStateRef.current.last_selected_project)) {
         setGitRefreshNonce((n) => n + 1);
         setStepsRefreshNonce((n) => n + 1);
+        setFilesRefreshNonce((n) => n + 1);
       }
       setLastUpdatedAt(Date.now());
     });
@@ -416,7 +419,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             !loading &&
             !overviewOpen &&
             activeProject &&
-            (uiState.active_topic === 'git' || uiState.active_topic === 'steps')
+            (uiState.active_topic === 'git' ||
+              uiState.active_topic === 'steps' ||
+              uiState.active_topic === 'files')
               ? 'is-pane'
               : ''
           }`}
@@ -443,6 +448,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               projectChangeNonce={gitRefreshNonce}
               onGitMutated={() => handleRefreshOne(activeProject.path)}
               onRefreshAllProjects={handleRefreshAll}
+              onToast={pushToast}
+            />
+          ) : !overviewOpen && activeProject && uiState.active_topic === 'files' ? (
+            <FilesPane
+              projectPath={activeProject.path}
+              transport={transport}
+              projectChangeNonce={filesRefreshNonce}
+              onFileSaved={() => handleRefreshOne(activeProject.path)}
               onToast={pushToast}
             />
           ) : (

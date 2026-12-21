@@ -1,4 +1,23 @@
 import type {
+  FilesContentSearchDto,
+  FilesContentSearchReq,
+  FilesCreateReq,
+  FilesEntryDto,
+  FilesFuzzySearchDto,
+  FilesFuzzySearchReq,
+  FilesGitBadgesDto,
+  FilesListDirDto,
+  FilesListDirReq,
+  FilesPathReq,
+  FilesReadDto,
+  FilesReadReq,
+  FilesRenameReq,
+  FilesResolvedLocationDto,
+  FilesResolveLocationReq,
+  FilesSaveOutcomeDto,
+  FilesSaveReq,
+} from '../types/files';
+import type {
   GitBranchCheckoutReq,
   GitBranchCreateReq,
   GitBranchDeleteReq,
@@ -102,4 +121,16 @@ export interface ProjectsMgrTransport {
   stepsGetSignature(repoPath: string): Promise<StepsSignatureDto>;
   stepsReadDoc(req: StepsDocReadReq): Promise<StepsDocReadDto>;
   stepsReadLocalAsset(req: StepsLocalAssetReq): Promise<string | null>;
+
+  // 文件管理与预览专题
+  filesListDir(req: FilesListDirReq): Promise<FilesListDirDto>;
+  filesGetGitBadges(repoPath: string): Promise<FilesGitBadgesDto>;
+  filesReadFile(req: FilesReadReq): Promise<FilesReadDto>;
+  filesSaveFile(req: FilesSaveReq): Promise<FilesSaveOutcomeDto>;
+  filesCreateEntry(req: FilesCreateReq): Promise<FilesEntryDto>;
+  filesRenameEntry(req: FilesRenameReq): Promise<FilesEntryDto>;
+  filesRevealInExplorer(req: FilesPathReq): Promise<void>;
+  filesFuzzySearch(req: FilesFuzzySearchReq): Promise<FilesFuzzySearchDto>;
+  filesContentSearch(req: FilesContentSearchReq): Promise<FilesContentSearchDto>;
+  filesResolveCodeLocation(req: FilesResolveLocationReq): Promise<FilesResolvedLocationDto | null>;
 }

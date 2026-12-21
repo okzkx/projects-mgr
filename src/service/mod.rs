@@ -1,8 +1,19 @@
 //! 纯 Rust 业务服务层：统一纯 JSON 契约，零界面框架（无 `tauri::`）耦合，同时支持主动事件推送与轻量状态指纹探针。
 
+pub mod files;
 pub mod git;
 pub mod steps;
 pub mod workspace;
+
+pub use files::{
+    FilesContentMatchFileDto, FilesContentMatchLineDto, FilesContentSearchDto,
+    FilesContentSearchReq, FilesCreateReq, FilesEntryDto, FilesFuzzyMatchDto, FilesFuzzySearchDto,
+    FilesFuzzySearchReq, FilesGitBadgesDto, FilesListDirDto, FilesListDirReq, FilesPathReq,
+    FilesReadDto, FilesReadReq, FilesRenameReq, FilesResolveLocationReq, FilesResolvedLocationDto,
+    FilesSaveOutcomeDto, FilesSaveReq, files_content_search, files_create_entry,
+    files_fuzzy_search, files_get_git_badges, files_list_dir, files_read_file, files_rename_entry,
+    files_resolve_code_location, files_reveal_in_explorer, files_save_file,
+};
 
 pub use git::{
     GitBranchCheckoutReq, GitBranchCreateReq, GitBranchDeleteReq, GitBranchInfoDto,

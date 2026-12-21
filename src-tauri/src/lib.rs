@@ -94,6 +94,16 @@ pub fn run(opts: CliOptions) {
             commands::steps::steps_get_signature,
             commands::steps::steps_read_doc,
             commands::steps::steps_read_local_asset,
+            commands::files::files_list_dir,
+            commands::files::files_get_git_badges,
+            commands::files::files_read_file,
+            commands::files::files_save_file,
+            commands::files::files_create_entry,
+            commands::files::files_rename_entry,
+            commands::files::files_reveal_in_explorer,
+            commands::files::files_fuzzy_search,
+            commands::files::files_content_search,
+            commands::files::files_resolve_code_location,
         ])
         .run(tauri::generate_context!())
         .expect("运行 projects-mgr Tauri 应用失败");
