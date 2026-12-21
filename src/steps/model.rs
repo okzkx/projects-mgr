@@ -125,8 +125,10 @@ pub struct SegmentNode {
     pub status: StepStatus,
     pub status_label: String,
     pub summary: String,
+    pub result_summary: String,
     pub plan_md: String,
     pub result_md: String,
+    pub explicit_plan_doc: Option<String>,
     pub tasks: Vec<SubTaskRow>,
     pub docs: Vec<StepDocRef>,
 }
@@ -134,6 +136,12 @@ pub struct SegmentNode {
 impl SegmentNode {
     pub fn plan_doc(&self) -> Option<&StepDocRef> {
         self.docs.iter().find(|d| d.kind == StepDocKind::Plan)
+    }
+
+    pub fn plan_doc_rel_path(&self) -> Option<&str> {
+        self.explicit_plan_doc
+            .as_deref()
+            .or_else(|| self.plan_doc().map(|d| d.rel_path.as_str()))
     }
 }
 
@@ -148,6 +156,7 @@ pub struct StepNode {
     pub status: StepStatus,
     pub status_label: String,
     pub summary: String,
+    pub updated_at: Option<String>,
     pub plan_md: String,
     pub result_md: String,
     pub segments: Vec<SegmentNode>,

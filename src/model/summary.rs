@@ -52,11 +52,19 @@ pub struct StepsSummary {
     pub has_steps_dir: bool,
     pub roadmap_title: Option<String>,
     pub current_step: Option<u32>,
+    #[serde(default)]
+    pub current_step_title: Option<String>,
     pub next_segment: Option<String>,
+    #[serde(default)]
+    pub next_segment_title: Option<String>,
     pub total_steps: usize,
     pub completed_steps: usize,
+    #[serde(default)]
+    pub in_progress_steps: usize,
     pub total_segments: usize,
     pub completed_segments: usize,
+    #[serde(default)]
+    pub in_progress_segments: usize,
     pub open_fixes: usize,
     pub error: Option<String>,
 }
@@ -74,7 +82,9 @@ impl StepsSummary {
 
     pub fn is_in_progress(&self) -> bool {
         self.has_steps_dir
-            && (self.next_segment.as_deref().is_some_and(|s| !s.is_empty())
+            && (self.in_progress_steps > 0
+                || self.in_progress_segments > 0
+                || self.next_segment.as_deref().is_some_and(|s| !s.is_empty())
                 || (self.total_segments > 0 && self.completed_segments < self.total_segments))
     }
 }

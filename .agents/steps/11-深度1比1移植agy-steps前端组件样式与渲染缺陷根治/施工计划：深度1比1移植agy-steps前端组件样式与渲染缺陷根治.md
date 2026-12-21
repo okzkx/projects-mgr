@@ -2,7 +2,7 @@
 
 保留纯 Rust 核心与 Tauri/AGY 双宿架构，将 `agy-steps` 的左侧高密度监控栏、右侧步骤详情页与路线图/待修复/外置拓展/笔记库四大子视图 1:1 搬入 `projects-mgr`，并根治内联分段点开空白、侧栏漏计内联段、正文卡片压扁、反引号原样渲染与提交 SHA 重复显示等全部实机缺陷；本步骤不替换框架，不改动严格单路径 `.agents/steps` 约定。
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 所属：[步骤 11：深度1比1移植agy-steps前端组件样式与渲染缺陷根治](README.md) ｜ 上级：[执行路线图](../学习目标实现步骤.md)
+> 状态：**✅ 全段收官（2026-12-21）** ｜ 所属：[步骤 11：深度1比1移植agy-steps前端组件样式与渲染缺陷根治](README.md) ｜ 上级：[执行路线图](../学习目标实现步骤.md)
 
 ## 一、当前现状核实
 
@@ -37,11 +37,29 @@
 
 ### 11.3 右侧步骤详情与专题子视图1比1移植及双宿真机终验
 
-1:1 移植 `StepDetailView` 并根治全部右侧渲染 Bug，同步对齐四大子视图视觉，最后完成桌面 Release 与 AGY 单文件多仓库真机审图终验。
+1:1 移植 `StepDetailView` 并根治全部右侧渲染 Bug，同步对齐四大子视图视觉，完成前端双宿构建与作用域检查（整步 6 视角 Release 真机审图统一放在追加段 `11.4.3` 一次终验）。
 
 - **打算做成什么**：
   - `11.3.1`：新增行内 Markdown 安全渲染器 `renderInlineMarkdownSafe` 与 `DocReader` 的 `embedded` 模式；1:1 移植 `StepDetailView`（补 `flex-shrink: 0` 防压扁、两位等宽步号头部、三页签含嵌入式 `完整 README` 与分组 `计划与笔记`、步骤级始终可展开正文卡、`施工分段` 过滤条、分段展开必显 `计划`/`结果` 绝不空白、全宽 `.task-row` 去重提交芯片与原地展开 commit 正文抽屉）。
   - `11.3.2`：按 `agy-steps` 精修 `RoadmapView`（融合聚焦卡进 Hero 卡 + 两位步号）、`FixesView`（可点击 KPI + 折叠卡片 + 行内 Markdown）、`ExtensionsView`（折叠卡片 + `#dep` 芯片 + Markdown 正文）、`DocsHubView`（四色比例条 Hero + 可折叠分组卡）与 `StepsPane` 37px 子导航条。
-  - `11.3.3`：全仓回归并重编双宿 Release 产物，实机截取桌面版（`projects-mgr` 与 `bevy`）与 AGY 单文件（`projects-mgr` 浅色、`bevy` 步骤 19 展开 `19.3`、深色窄栏）共 5 张真机图并逐张审图，验证 `WM_CLOSE` `ExitCode=0`。
-- **怎么判断算过关**：Clippy 零警告、全仓测试全绿、5 张实机截图审图全部达标（特别确认 `bevy` 侧栏 150 段准确、`19.3` 展开不再空白、任务行无反引号/无重复 SHA、正文不被压扁）、`WM_CLOSE` `ExitCode=0`。
-- **明确不碰什么**：绝不提交临时截图与构建产物进 Git；绝不破坏 AGY 隐藏手动主题/缩放门控。
+  - `11.3.3`：跑通 `npm run typecheck && npm run build:all` 与多宿主解耦及 `.pm-root .pane-steps` 作用域体检。
+- **怎么判断算过关**：TypeScript 零错、双宿构建通过、解耦与作用域零违规。
+- **明确不碰什么**：绝不引入宿主裸依赖或全局裸样式。
+
+### 11.4 Git自动分步提交引擎与工作台1比1移植agy-steps
+
+在纯 Rust 业务层 1:1 移植 `agy-steps` 的后台自动分步提交执行器，并在 Git 管理本地变更区与顶栏补齐 `Push` 开关、常显发光 `✨ 自动提交` 按钮与实时进度横幅，最后完成涵盖步骤 11 全量改动的 6 视角双宿真机审图与 `WM_CLOSE` 终验。
+
+- **打算做成什么**：
+  - `11.4.1`：新建纯 Rust `src/service/auto_commit.rs`（自动探测 `agy` CLI 并支持回退已配置默认 CLI、剥离 `ANTIGRAVITY_*`、`CREATE_NO_WINDOW`、10 分钟超时、`stream-json` 实时解析、进程树取消与提交数/脏数统计），贯通 `WorkspaceService`、Tauri、MCP app-only 工具与双宿 Transport。
+  - `11.4.2`：在 `ChangesView`、`GitPane` 与 `git-workbench.css`（`.pm-root .pane-git`）1:1 移植 `Push` 勾选、常显发光 `✨ 自动提交`、顶栏自动提交入口、1.2 秒轮询 `.wb-auto-commit-banner` 进度横幅与三档执行策略。
+  - `11.4.3`：全仓回归并重编双宿 Release 产物，完成 6 张真机截图审图（桌面版 `projects-mgr` 与 `bevy` 含 `WM_CLOSE` `ExitCode=0`；AGY 浅色 `projects-mgr`、`bevy 19.3` 展开、Git 自动提交视图、深色窄栏）及 `link-agy-plugin.ps1 -SkipBuild` 验证。
+- **怎么判断算过关**：Clippy 零警告、全仓测试全绿、6 张实机截图审图全部达标、`WM_CLOSE` `ExitCode=0`。
+- **明确不碰什么**：未勾选 `Push` 绝不推送远端；绝不提交临时截图与构建产物进 Git；绝不破坏 AGY 隐藏手动主题/缩放门控。
+
+## 三、全步验收结论（2026-12-21）
+
+- [x] `11.1` Rust 步骤引擎数据补齐与内联分段修复（`eeeede4`）
+- [x] `11.2` 左侧多项目监控栏 1:1 移植 `agy-steps` 风格（`d349d61`）
+- [x] `11.3` 右侧步骤详情与专题子视图 1:1 移植（`444e0df`）
+- [x] `11.4` Git 自动分步提交引擎与工作台 1:1 移植及 6 视角双宿真机终验（Clippy 零警告、125 项测试全绿、6 张实机截屏审图全部达标、`WM_CLOSE` `ExitCode=0`）

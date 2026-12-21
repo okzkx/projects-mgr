@@ -261,3 +261,9 @@ export const IconFetch: React.FC<IconProps> = ({ size = 13, className }) => (
     <path d="M3.25 13.5h9.5" />
   </svg>
 );
+
+export const IconSparkle: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M8 2.2 9.4 6.6 13.8 8 9.4 9.4 8 13.8 6.6 9.4 2.2 8 6.6 6.6 8 2.2Z" />
+  </svg>
+);

@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::files::to_rel_posix_path;
+use crate::files::{assert_inside_root, to_rel_posix_path};
 use crate::steps::extensions::parse_extensions_file;
 use crate::steps::fixes::parse_fixes_file;
 use crate::steps::frontmatter::{FrontmatterData, split_and_parse_frontmatter};
@@ -154,6 +154,11 @@ fn parse_step_directory(
         raw_label
     };
     let summary = fm.get("summary").unwrap_or("").to_string();
+    let updated_at = fm
+        .get("updated_at")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
     let plan_md = extract_h2_section(&body, "计划");
     let result_md = extract_h2_section(&body, "结果");
 
@@ -183,15 +188,35 @@ fn parse_step_directory(
             })
             .collect()
     } else {
-        // 无子目录时回退读取步骤 Frontmatter 内联 `segments[]`
+        // 无子目录时回退读取步骤 Frontmatter 内联 `segments[]`（保留 plan_doc 与 summary）
         fm.get_list("segments")
             .iter()
             .filter_map(|item| {
                 let seg_id = item.get("id")?.trim().to_string();
+                if seg_id.is_empty() {
+                    return None;
+                }
                 let seg_title = item.get("title").cloned().unwrap_or_else(|| seg_id.clone());
                 let st_raw = item.get("status").map(String::as_str).unwrap_or("");
                 let st_lbl = item.get("status_label").map(String::as_str).unwrap_or("");
                 let st = StepStatus::from_raw(st_raw, st_lbl);
+
+                let mut seg_docs = Vec::new();
+                let explicit_plan_doc = item.get("plan_doc").and_then(|raw_path| {
+                    let doc = resolve_frontmatter_doc_ref(
+                        project_root,
+                        step_path,
+                        None,
+                        raw_path,
+                        StepDocKind::Plan,
+                        Some(step_id),
+                        Some(seg_id.clone()),
+                    )?;
+                    let rel = doc.rel_path.clone();
+                    push_unique_doc(&mut seg_docs, doc);
+                    Some(rel)
+                });
+
                 Some(SegmentNode {
                     id: seg_id,
                     step_id,
@@ -205,16 +230,42 @@ fn parse_step_directory(
                         st_lbl.to_string()
                     },
                     summary: item.get("summary").cloned().unwrap_or_default(),
+                    result_summary: item.get("result_summary").cloned().unwrap_or_default(),
                     plan_md: String::new(),
                     result_md: String::new(),
+                    explicit_plan_doc,
                     tasks: Vec::new(),
-                    docs: Vec::new(),
+                    docs: seg_docs,
                 })
             })
             .collect()
     };
 
-    let docs = scan_extra_md_docs(project_root, step_path, Some(step_id), None);
+    let mut docs = scan_extra_md_docs(project_root, step_path, Some(step_id), None);
+    // 合并步骤 Frontmatter 显式登记的跨目录/本目录文档（docs.plans / designs / research / reports）
+    for (list_key, kind) in [
+        ("docs.plans", StepDocKind::Plan),
+        ("docs.designs", StepDocKind::Design),
+        ("docs.research", StepDocKind::Research),
+        ("docs.reports", StepDocKind::Report),
+    ] {
+        for item in fm.get_list(list_key) {
+            let Some(raw_path) = item.get("path") else {
+                continue;
+            };
+            if let Some(doc) = resolve_frontmatter_doc_ref(
+                project_root,
+                step_path,
+                item.get("title").map(String::as_str),
+                raw_path,
+                kind,
+                Some(step_id),
+                None,
+            ) {
+                push_unique_doc(&mut docs, doc);
+            }
+        }
+    }
 
     StepNode {
         id: step_id,
@@ -228,6 +279,7 @@ fn parse_step_directory(
         status,
         status_label,
         summary,
+        updated_at,
         plan_md,
         result_md,
         segments,
@@ -276,14 +328,46 @@ fn parse_segment_directory(
     let summary = fm.get("summary").unwrap_or("").to_string();
     let plan_md = extract_h2_section(&body, "计划");
     let result_md = extract_h2_section(&body, "结果");
+    let result_summary = extract_concise_result_summary(&result_md);
     let tasks_section = extract_h2_section(&body, "任务与记录");
     let tasks = parse_subtask_table(&tasks_section);
-    let docs = scan_extra_md_docs(
+    let mut docs = scan_extra_md_docs(
         project_root,
         seg_path,
         Some(step_id),
         Some(seg_id.to_string()),
     );
+    // 合并分段 Frontmatter 声明的 research_docs[]
+    for item in fm.get_list("research_docs") {
+        let Some(raw_path) = item.get("path") else {
+            continue;
+        };
+        if let Some(doc) = resolve_frontmatter_doc_ref(
+            project_root,
+            seg_path,
+            item.get("title").map(String::as_str),
+            raw_path,
+            StepDocKind::Research,
+            Some(step_id),
+            Some(seg_id.to_string()),
+        ) {
+            push_unique_doc(&mut docs, doc);
+        }
+    }
+    let explicit_plan_doc = fm.get("plan_doc").and_then(|raw_path| {
+        let doc = resolve_frontmatter_doc_ref(
+            project_root,
+            seg_path,
+            None,
+            raw_path,
+            StepDocKind::Plan,
+            Some(step_id),
+            Some(seg_id.to_string()),
+        )?;
+        let rel = doc.rel_path.clone();
+        push_unique_doc(&mut docs, doc);
+        Some(rel)
+    });
 
     SegmentNode {
         id: seg_id.to_string(),
@@ -297,8 +381,10 @@ fn parse_segment_directory(
         status,
         status_label,
         summary,
+        result_summary,
         plan_md,
         result_md,
+        explicit_plan_doc,
         tasks,
         docs,
     }
@@ -487,6 +573,82 @@ fn parse_segment_dir_id(dir_name: &str) -> Option<(u32, u32, String)> {
     Some((maj, min, format!("{maj}.{min}")))
 }
 
+/// 按相对路径解析 Frontmatter 登记的文档引用，严格校验目标必须位于项目根目录内且真实存在。
+fn resolve_frontmatter_doc_ref(
+    project_root: &Path,
+    base_dir: &Path,
+    title_opt: Option<&str>,
+    raw_rel_path: &str,
+    kind: StepDocKind,
+    step_id: Option<u32>,
+    segment_id: Option<String>,
+) -> Option<StepDocRef> {
+    let trimmed = raw_rel_path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let decoded = trimmed.replace("%20", " ");
+    let candidate = base_dir.join(&decoded);
+    let candidate_str = candidate.to_string_lossy();
+    let safe_abs = assert_inside_root(project_root, &candidate_str).ok()?;
+    if !safe_abs.is_file() {
+        return None;
+    }
+    let rel_path = to_rel_posix_path(project_root, &safe_abs).ok()?;
+    let fallback_title = safe_abs
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(trimmed)
+        .to_string();
+    let title = title_opt
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or(fallback_title);
+    Some(StepDocRef {
+        title,
+        rel_path,
+        abs_path: safe_abs,
+        kind,
+        step_id,
+        segment_id,
+    })
+}
+
+fn push_unique_doc(docs: &mut Vec<StepDocRef>, item: StepDocRef) {
+    if !docs
+        .iter()
+        .any(|existing| existing.rel_path.eq_ignore_ascii_case(&item.rel_path))
+    {
+        docs.push(item);
+    }
+}
+
+/// 从分段的 `## 结果` 正文中提取精炼可读摘要（首段非空文本）
+fn extract_concise_result_summary(result_md: &str) -> String {
+    let mut lines = Vec::new();
+    for raw in result_md.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            if !lines.is_empty() {
+                break;
+            }
+            continue;
+        }
+        if line.starts_with('#') || line.starts_with('|') || line.starts_with("```") {
+            if !lines.is_empty() {
+                break;
+            }
+            continue;
+        }
+        lines.push(line);
+        if lines.len() >= 3 {
+            break;
+        }
+    }
+    lines.join(" ")
+}
+
 /// 识别并排除类似 `1.2.3-记录.md` 的历史小步日志文件
 pub fn is_substep_log_filename(file_name: &str) -> bool {
     let stem = file_name.trim_end_matches(".md");
@@ -568,5 +730,46 @@ mod tests {
         assert_eq!(t5.len(), 1);
         assert_eq!(t5[0].plan, "做C");
         assert_eq!(t5[0].record, "`def5678`");
+    }
+
+    #[test]
+    fn parses_inline_segment_plan_doc_cross_dir_frontmatter_docs_and_blocks_escape() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let step19 = root.join(".agents/steps/19-次世代表面");
+        let research_dir = root.join(".agents/docs/笔记/光照与材质");
+        fs::create_dir_all(&step19).unwrap();
+        fs::create_dir_all(&research_dir).unwrap();
+
+        fs::write(
+            root.join(".agents/steps/学习目标实现步骤.md"),
+            "---\nschema: agy-steps/v1\nkind: roadmap\ntitle: 测试\ncurrent_step: 19\n---\n",
+        )
+        .unwrap();
+        fs::write(step19.join("施工计划：次世代表面.md"), "# 施工计划\n").unwrap();
+        fs::write(research_dir.join("Filament BRDF参考.md"), "# BRDF\n").unwrap();
+        fs::write(
+            step19.join("README.md"),
+            "---\nschema: agy-steps/v1\nkind: step\nid: 19\ntitle: 次世代表面\nstatus: planned\nupdated_at: \"2026-12-19\"\ndocs:\n  plans:\n    - title: 施工计划：次世代表面\n      path: 施工计划：次世代表面.md\n  research:\n    - title: Filament BRDF 参考\n      path: ../../docs/笔记/光照与材质/Filament BRDF参考.md\n    - title: 越界文档\n      path: ../../../../../outside.md\nsegments:\n  - id: \"19.3\"\n    title: 皮肤次表面散射\n    status: planned\n    summary: 落地分离式屏幕空间次表面散射\n    plan_doc: 施工计划：次世代表面.md\n---\n\n## 计划\n总计划\n\n## 结果\n尚未开工。\n",
+        )
+        .unwrap();
+
+        let ws = parse_steps_workspace_core(root);
+        assert_eq!(ws.steps.len(), 1);
+        let st = &ws.steps[0];
+        assert_eq!(st.updated_at.as_deref(), Some("2026-12-19"));
+        // 1 篇计划 + 1 篇合法跨目录调研，越界路径被安全拦截
+        assert_eq!(st.docs.len(), 2);
+        assert!(st.docs.iter().any(|d| d.kind == StepDocKind::Research && d.title == "Filament BRDF 参考"));
+        assert!(!st.docs.iter().any(|d| d.title == "越界文档"));
+
+        assert_eq!(st.segments.len(), 1);
+        let seg = &st.segments[0];
+        assert_eq!(seg.id, "19.3");
+        assert_eq!(seg.summary, "落地分离式屏幕空间次表面散射");
+        assert_eq!(
+            seg.plan_doc_rel_path(),
+            Some(".agents/steps/19-次世代表面/施工计划：次世代表面.md")
+        );
     }
 }

@@ -112,6 +112,7 @@ struct ServiceInner {
     listener: Mutex<Option<ServiceEventListener>>,
     nav_history: Mutex<NavigationHistory>,
     ai_cancels: Mutex<HashMap<String, crate::ai::AiCancelToken>>,
+    auto_commit: Arc<crate::service::AutoCommitRunner>,
 }
 
 /// 纯 Rust 工作台服务（线程安全、可跨任意宿主共享，零 Tauri 耦合）
@@ -162,6 +163,8 @@ impl WorkspaceService {
             summary_map.insert(path_compare_key(&s.path), s);
         }
 
+        let auto_commit = Arc::new(crate::service::AutoCommitRunner::new(data_dir.clone()));
+
         let inner = Arc::new(ServiceInner {
             data_dir,
             startup: opts,
@@ -176,6 +179,7 @@ impl WorkspaceService {
             listener: Mutex::new(None),
             nav_history: Mutex::new(NavigationHistory::default()),
             ai_cancels: Mutex::new(HashMap::new()),
+            auto_commit,
         });
 
         let service = Self {
@@ -232,6 +236,11 @@ impl WorkspaceService {
         if let Ok(mut guard) = self.inner.ai_cancels.lock() {
             guard.remove(run_id);
         }
+    }
+
+    /// 获取共享的后台自动分步提交执行器（纯 Rust，双宿复用）
+    pub fn auto_commit_runner(&self) -> Arc<crate::service::AutoCommitRunner> {
+        Arc::clone(&self.inner.auto_commit)
     }
 
     pub fn data_dir(&self) -> &Path {

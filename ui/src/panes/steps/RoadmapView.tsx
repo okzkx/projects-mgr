@@ -35,6 +35,11 @@ function pipClass(status: StepStatusKey): string {
   return 'pip-planned';
 }
 
+function extractProjectEyebrow(rootPath: string): string {
+  const name = rootPath.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean).pop();
+  return (name || 'ROADMAP').toUpperCase();
+}
+
 export const RoadmapView: React.FC<RoadmapViewProps> = ({
   workspace,
   selectedStepId,
@@ -68,7 +73,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
       leading.push(filteredSteps[idx]);
       idx += 1;
     }
-    // 只有连续 2 个及以上已收官大步骤时折叠收纳
     if (leading.length >= 2) {
       return { completedLeading: leading, remainingSteps: filteredSteps.slice(idx) };
     }
@@ -81,10 +85,19 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   const renderStepRow = (step: StepsStepDto, isLast: boolean) => {
     const isSelected = step.id === selectedStepId;
     const isCurrent = step.id === workspace.currentStep || step.status === 'in_progress';
-    const docChip = step.planDocPath
-      ? { label: '施工计划', path: step.planDocPath, cls: 'chip-plan' }
-      : null;
-    const extraDocs = step.docs.filter((d) => d.kind !== 'plan').slice(0, 2);
+
+    // 统计各类型文档数，对齐 agy-steps 的「计划 N / 调研 M / 原理 K / 复盘 J」微芯片
+    const docCounts = { plan: 0, research: 0, design: 0, report: 0 };
+    const seen = new Set<string>();
+    const addDoc = (rel: string, kind: keyof typeof docCounts) => {
+      if (seen.has(rel)) return;
+      seen.add(rel);
+      docCounts[kind] += 1;
+    };
+    for (const d of step.docs) addDoc(d.relPath, d.kind);
+    for (const seg of step.segments) {
+      for (const d of seg.docs) addDoc(d.relPath, d.kind);
+    }
 
     return (
       <div
@@ -120,11 +133,11 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
         >
           <div className="step-card-head">
             <div className="step-card-title-row">
-              <span className="step-num">步 {step.id}</span>
+              <span className="step-num mono">{String(step.id).padStart(2, '0')}</span>
               <h4 className="step-title" title={step.title}>
                 {step.title}
               </h4>
-              {step.milestone && <span className="milestone-badge">{step.milestone}</span>}
+              {step.milestone && <span className="milestone-badge mono">{step.milestone}</span>}
             </div>
             <span className={`status-badge ${statusBadgeClass(step.status)}`}>
               {step.statusLabel}
@@ -152,7 +165,7 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                   );
                 })}
               </div>
-              <span className="seg-count">
+              <span className="seg-count mono">
                 {step.completedSegments}/{step.totalSegments} 段
               </span>
             </div>
@@ -168,13 +181,9 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     e.stopPropagation();
                     onJumpToGitBranch?.(step.git!.branchName!);
                   }}
-                  title={`点击跳至 Git 历史筛选分支：${step.git.branchName}${
-                    step.git.ahead || step.git.behind
-                      ? `（领先 ${step.git.ahead} / 落后 ${step.git.behind}）`
-                      : ''
-                  }`}
+                  title={`点击跳至 Git 历史筛选分支：${step.git.branchName}`}
                 >
-                  <IconBranch size={11} />
+                  <IconBranch size={10} />
                   <span>{step.git.branchName}</span>
                 </button>
               )}
@@ -186,37 +195,34 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     e.stopPropagation();
                     onJumpToGitCommit?.(step.git!.mergedShortOid!);
                   }}
-                  title={`点击跳至 Git 提交详情：${step.git.mergedSubject || step.git.mergedShortOid}`}
+                  title={`合入提交：${step.git.mergedSubject || step.git.mergedShortOid}`}
                 >
-                  <IconCommit size={11} />
-                  <span>合入 {step.git.mergedShortOid}</span>
+                  <IconCommit size={10} />
+                  <span>{step.git.mergedShortOid.slice(0, 7)}</span>
                 </button>
               )}
-              {docChip && (
+              {docCounts.plan > 0 && (
                 <button
                   type="button"
-                  className={`micro-chip ${docChip.cls}`}
+                  className="micro-chip chip-plan"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onOpenDoc(docChip.path);
+                    if (step.planDocPath) onOpenDoc(step.planDocPath);
+                    else onSelectStep(step.id, null);
                   }}
                 >
-                  {docChip.label}
+                  计划 {docCounts.plan}
                 </button>
               )}
-              {extraDocs.map((d) => (
-                <button
-                  key={d.relPath}
-                  type="button"
-                  className={`micro-chip chip-${d.kind}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenDoc(d.relPath);
-                  }}
-                >
-                  {d.kindLabel}
-                </button>
-              ))}
+              {docCounts.research > 0 && (
+                <span className="micro-chip chip-research">调研 {docCounts.research}</span>
+              )}
+              {docCounts.design > 0 && (
+                <span className="micro-chip chip-design">原理 {docCounts.design}</span>
+              )}
+              {docCounts.report > 0 && (
+                <span className="micro-chip chip-report">复盘 {docCounts.report}</span>
+              )}
             </div>
             <IconChevronRight size={13} className="step-chevron" />
           </div>
@@ -225,88 +231,113 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
     );
   };
 
-  const foldFirst = completedLeading[0]?.id;
-  const foldLast = completedLeading[completedLeading.length - 1]?.id;
+  const foldFirst =
+    completedLeading[0] !== undefined ? String(completedLeading[0].id).padStart(2, '0') : '';
+  const foldLast =
+    completedLeading.length > 0
+      ? String(completedLeading[completedLeading.length - 1].id).padStart(2, '0')
+      : '';
   const foldSegCount = completedLeading.reduce((acc, s) => acc + s.totalSegments, 0);
 
   return (
     <div className="roadmap-view">
-      {/* 路线图总览 Hero 卡 */}
-      <section className="roadmap-hero">
-        <div className="hero-top-row">
-          <div className="hero-title-wrap">
-            <h2 className="hero-title">{workspace.title || '开发步骤路线图'}</h2>
-            {workspace.subtitle && <p className="hero-subtitle">{workspace.subtitle}</p>}
+      {/* Unified Hero Progress Card with Embedded Next-Action Focus Anchor (1:1 agy-steps) */}
+      <section className="hero-card">
+        <div className="hero-top">
+          <div className="hero-title-group">
+            <span className="hero-eyebrow mono">{extractProjectEyebrow(workspace.rootPath)}</span>
+            <h2 className="hero-title">{workspace.title || '开发目标实现步骤'}</h2>
           </div>
+          <div className="hero-ratio">
+            <span className="hero-pct mono">{stats.progressPct}%</span>
+            <span className="hero-ratio-sub mono">
+              {stats.completedSteps}/{stats.totalSteps} 步 · {stats.completedSegments}/
+              {stats.totalSegments} 段
+            </span>
+          </div>
+        </div>
+
+        <div className="progress-track" aria-label={`总体进度 ${stats.progressPct}%`}>
+          <div className="progress-seg progress-done" style={{ width: `${doneRatio}%` }} />
+          <div className="progress-seg progress-active" style={{ width: `${activeRatio}%` }} />
+        </div>
+
+        <div className="hero-legend">
+          <span className="legend-item">
+            <i className="dot dot-completed" />
+            <span>
+              已完成 <b>{stats.completedSteps} 步</b>
+            </span>
+          </span>
+          <span className="legend-item">
+            <i className="dot dot-in_progress" />
+            <span>
+              进行中 <b>{stats.inProgressSteps} 步</b>
+            </span>
+          </span>
+          <span className="legend-item">
+            <i className="dot dot-planned" />
+            <span>
+              已计划 <b>{stats.plannedSteps} 步</b>
+            </span>
+          </span>
           {workspace.roadmapRelPath && (
             <button
               type="button"
-              className="btn-subtle-sm"
+              className="legend-doc-btn"
               onClick={() => onOpenDoc(workspace.roadmapRelPath!)}
               title="阅读路线图原始文档"
             >
-              <IconBook size={12} />
-              <span>路线图全文</span>
+              <IconBook size={11} />
+              <span>路线图原文</span>
             </button>
           )}
         </div>
 
-        <div className="hero-progress-head">
-          <span className="hero-pct">{stats.progressPct}%</span>
-          <span className="hero-ratio">
-            已完成 {stats.completedSegments}/{stats.totalSegments} 段 · 共 {stats.totalSteps} 大步 ·{' '}
-            {stats.totalSubtasks} 小步
-          </span>
-          {workspace.updatedAt && <span className="hero-date">更新 {workspace.updatedAt}</span>}
-        </div>
-
-        <div className="hero-bar-track" aria-label={`总体进度 ${stats.progressPct}%`}>
-          <div className="hero-bar-done" style={{ width: `${doneRatio}%` }} />
-          <div className="hero-bar-active" style={{ width: `${activeRatio}%` }} />
-        </div>
-      </section>
-
-      {/* 暖色「下一步推进」聚焦卡 */}
-      {stats.nextFocus && (
-        <section className="focus-card">
-          <div className="focus-head">
-            <span className="focus-tag">
-              <span className="pulse-dot" />
-              <span>下一步推进</span>
-            </span>
-            <span className="focus-step-ref">
-              步骤 {stats.nextFocus.stepId} · {stats.nextFocus.stepTitle}
-            </span>
-          </div>
-          <div className="focus-main">
-            <span className="focus-seg-id">{stats.nextFocus.segmentId}</span>
-            <span className="focus-seg-title">{stats.nextFocus.segmentTitle}</span>
-          </div>
-          {stats.nextFocus.summary && <p className="focus-summary">{stats.nextFocus.summary}</p>}
-          <div className="focus-actions">
-            <button
-              type="button"
-              className="btn-primary-sm"
-              onClick={() =>
-                onSelectStep(stats.nextFocus!.stepId, stats.nextFocus!.segmentId)
-              }
-            >
-              定位到该分段
-            </button>
-            {stats.nextFocus.planDocPath && (
+        {stats.nextFocus && (
+          <div className="focus-anchor">
+            <div className="focus-anchor-head">
+              <span className="focus-tag">
+                <span className="pulse-dot" />
+                <span>下一步推进</span>
+              </span>
+              <span className="focus-step-ref">
+                步骤 {stats.nextFocus.stepId} · {stats.nextFocus.stepTitle}
+              </span>
+            </div>
+            <div className="focus-main">
+              <span className="focus-seg-id mono">{stats.nextFocus.segmentId}</span>
+              <span className="focus-seg-title">{stats.nextFocus.segmentTitle}</span>
+            </div>
+            {stats.nextFocus.summary && (
+              <p className="focus-summary">{stats.nextFocus.summary}</p>
+            )}
+            <div className="focus-actions">
               <button
                 type="button"
-                className="btn-subtle-sm"
-                onClick={() => onOpenDoc(stats.nextFocus!.planDocPath!)}
+                className="btn-primary-sm"
+                onClick={() =>
+                  onSelectStep(stats.nextFocus!.stepId, stats.nextFocus!.segmentId)
+                }
               >
-                阅读施工计划
+                打开本段
               </button>
-            )}
+              {stats.nextFocus.planDocPath && (
+                <button
+                  type="button"
+                  className="btn-subtle-sm"
+                  onClick={() => onOpenDoc(stats.nextFocus!.planDocPath!)}
+                >
+                  <IconBook size={11} />
+                  <span>看施工计划</span>
+                </button>
+              )}
+            </div>
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
-      {/* 状态筛选胶囊 */}
+      {/* Status Filter Pills */}
       <div className="filter-bar">
         <button
           type="button"
@@ -314,35 +345,35 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           onClick={() => setFilter('all')}
         >
           <span>全部</span>
-          <span className="pill-num">{stats.totalSteps}</span>
+          <span className="pill-num mono">{stats.totalSteps}</span>
         </button>
         <button
           type="button"
           className={`filter-pill ${filter === 'in_progress' ? 'is-active' : ''}`}
           onClick={() => setFilter('in_progress')}
         >
-          <span>施工中</span>
-          <span className="pill-num">{stats.inProgressSteps}</span>
+          <span>进行中</span>
+          <span className="pill-num mono">{stats.inProgressSteps}</span>
         </button>
         <button
           type="button"
           className={`filter-pill ${filter === 'planned' ? 'is-active' : ''}`}
           onClick={() => setFilter('planned')}
         >
-          <span>待开工</span>
-          <span className="pill-num">{stats.plannedSteps}</span>
+          <span>已计划</span>
+          <span className="pill-num mono">{stats.plannedSteps}</span>
         </button>
         <button
           type="button"
           className={`filter-pill ${filter === 'completed' ? 'is-active' : ''}`}
           onClick={() => setFilter('completed')}
         >
-          <span>已收官</span>
-          <span className="pill-num">{stats.completedSteps}</span>
+          <span>已完成</span>
+          <span className="pill-num mono">{stats.completedSteps}</span>
         </button>
       </div>
 
-      {/* 纵向工程脊线 */}
+      {/* Vertical Engineering Spine */}
       <div className="step-spine">
         {completedLeading.length > 0 && (
           <>
@@ -373,14 +404,16 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                     )}
                   </span>
                   <span className="fold-label">已收官步骤</span>
-                  <span className="fold-range">
-                    步 {foldFirst}～{foldLast}
+                  <span className="fold-range mono">
+                    {foldFirst}–{foldLast}
                   </span>
                   <span className="fold-meta">
-                    {completedLeading.length} 大步 · {foldSegCount} 段
+                    共 {completedLeading.length} 步 · {foldSegCount} 段
                   </span>
-                  {selectedInFold && !completedFoldExpanded && (
-                    <span className="fold-selected-pill">当前查看 步 {selectedStepId}</span>
+                  {selectedInFold && !completedFoldExpanded && selectedStepId != null && (
+                    <span className="fold-selected-pill mono">
+                      当前 {String(selectedStepId).padStart(2, '0')}
+                    </span>
                   )}
                 </div>
                 <span className="fold-action">{completedFoldExpanded ? '收起' : '展开'}</span>
@@ -388,7 +421,10 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
             </div>
             {completedFoldExpanded &&
               completedLeading.map((step, idx) =>
-                renderStepRow(step, remainingSteps.length === 0 && idx === completedLeading.length - 1),
+                renderStepRow(
+                  step,
+                  remainingSteps.length === 0 && idx === completedLeading.length - 1,
+                ),
               )}
           </>
         )}

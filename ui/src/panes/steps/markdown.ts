@@ -154,6 +154,33 @@ export function renderMarkdownSafe(markdownText: string): RenderedMarkdown {
   return { html, codeBlocks, localImages };
 }
 
+/** 轻量安全行内 Markdown 渲染（用于分段摘要、小步任务、待修复描述，彻底消除原样反引号） */
+export function renderInlineMarkdownSafe(text: string): string {
+  if (!text) return '';
+  const marked = new Marked({ gfm: true, breaks: false });
+  marked.use({
+    renderer: {
+      html(token: Tokens.HTML | Tokens.Tag) {
+        return escapeHtml(token.text || '');
+      },
+      link(token: Tokens.Link) {
+        const href = (token.href || '').trim();
+        const titleAttr = token.title ? ` title="${escapeHtml(token.title)}"` : '';
+        const body = this.parser.parseInline(token.tokens);
+        if (!href) return body;
+        if (isSafeExternalUrl(href)) {
+          return `<a href="${escapeHtml(href)}" data-external-href="${escapeHtml(href)}" class="md-ext-link" target="_blank" rel="noreferrer"${titleAttr}>${body}</a>`;
+        }
+        if (/^(javascript|vbscript|data):/i.test(href)) {
+          return `<span class="md-blocked-link">${body}</span>`;
+        }
+        return `<a href="#" data-local-href="${escapeHtml(href)}" class="md-local-link"${titleAttr}>${body}</a>`;
+      },
+    },
+  });
+  return marked.parseInline(text, { async: false }) as string;
+}
+
 export function resolveRelativeDocPath(baseRelPath: string, href: string): string {
   const cleanHref = href.split('#')[0].split('?')[0].trim();
   let decoded = cleanHref;

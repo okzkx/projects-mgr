@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
+  GitAutoCommitJobDto,
   GitParsedDiffDto,
   GitStepContextDto,
   GitWorkingFileDto,
@@ -17,6 +18,7 @@ import {
   IconList,
   IconMinus,
   IconPlus,
+  IconSparkle,
   IconTree,
   IconUndo,
 } from './GitIcons';
@@ -46,11 +48,17 @@ interface ChangesViewProps {
   onViewFileHistory: (filePath: string) => void;
   onSwitchToHistory: () => void;
   stepContext?: GitStepContextDto | null;
+  uncommittedTasks?: Array<{ id: string; plan: string }>;
   onJumpToStep?: (stepId: number, segmentId?: string | null) => void;
   onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
   aiCommitDraft?: { text: string; nonce: number } | null;
   onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
+  autoCommitJob?: GitAutoCommitJobDto | null;
+  autoCommitAvailable?: boolean;
+  pushAfterAutoCommit?: boolean;
+  onTogglePushAfterAutoCommit?: (checked: boolean) => void;
+  onStartAutoCommit?: (opts: { split: boolean; push: boolean }) => void;
 }
 
 function serializeParsedDiff(diff: GitParsedDiffDto | null): string {
@@ -100,11 +108,17 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   onViewFileHistory,
   onSwitchToHistory,
   stepContext,
+  uncommittedTasks,
   onJumpToStep,
   onJumpToFile,
   aiCommitDraft,
   onRunAiWorkflow,
   onAttachAiContext,
+  autoCommitJob,
+  autoCommitAvailable,
+  pushAfterAutoCommit = false,
+  onTogglePushAfterAutoCommit,
+  onStartAutoCommit,
 }) => {
   const [commitMsg, setCommitMsg] = useState('');
   const [amend, setAmend] = useState(false);
@@ -384,19 +398,42 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   return (
     <div className="workbench-split changes-layout">
       <aside className="side-list-pane">
-        {stepContext && stepContext.stepId !== null && onJumpToStep && (
-          <div className="step-context-banner">
-            <span className="step-context-label">
-              当前施工：{stepContext.segmentId ? `分段 ${stepContext.segmentId}` : `步骤 ${stepContext.stepId}`}
-            </span>
-            <button
-              type="button"
-              className="step-link-pill"
-              onClick={() => onJumpToStep(stepContext.stepId!, stepContext.segmentId)}
-              title="回到开发步骤看板查看本段计划与任务"
-            >
-              回到步骤
-            </button>
+        {stepContext && stepContext.stepId !== null && (
+          <div className="changes-step-banner">
+            <div className="changes-step-head">
+              <span className="changes-step-id mono">
+                当前施工：{stepContext.segmentId ? `分段 ${stepContext.segmentId}` : `步骤 ${stepContext.stepId}`}
+              </span>
+              {onJumpToStep && (
+                <button
+                  type="button"
+                  className="step-link-pill"
+                  onClick={() => onJumpToStep(stepContext.stepId!, stepContext.segmentId)}
+                  title="回到开发步骤看板查看本段计划与任务"
+                >
+                  回到步骤
+                </button>
+              )}
+            </div>
+            {uncommittedTasks && uncommittedTasks.length > 0 && (
+              <div className="changes-task-chips">
+                <span className="changes-task-label">未提交小步：</span>
+                {uncommittedTasks.slice(0, 6).map((t) => {
+                  const shortPlan = t.plan.replace(/`/g, '').trim().slice(0, 44);
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className="changes-task-fill-chip mono"
+                      title={`点击预填提交语：feat(${t.id}): ${shortPlan}`}
+                      onClick={() => setCommitMsg(`feat(${t.id}): ${shortPlan}`)}
+                    >
+                      {t.id}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         <form className="commit-box" onSubmit={(e) => void handleCommitSubmit(e)}>
@@ -414,7 +451,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
             placeholder={
               staged.length > 0
                 ? `输入中文提交说明（将提交 ${staged.length} 个已暂存文件，Ctrl+Enter）`
-                : '输入提交说明（请先暂存变更，或勾选 Amend 修改上次提交）'
+                : '输入提交说明（请先暂存变更，或点击右侧 ✨ 自动提交按功能分组提交）'
             }
           />
           <div className="commit-bar">
@@ -427,52 +464,77 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                 />
                 <span>Amend</span>
               </label>
+              <label
+                className="amend-toggle"
+                title="勾选后，点击 ✨ 自动提交会在本地提交完成后自动推送到远端（默认不推送）"
+              >
+                <input
+                  type="checkbox"
+                  checked={pushAfterAutoCommit}
+                  onChange={(e) => onTogglePushAfterAutoCommit?.(e.target.checked)}
+                />
+                <span>Push</span>
+              </label>
               {onRunAiWorkflow && (
-                <>
-                  <button
-                    type="button"
-                    className="group-action"
-                    disabled={busy || staged.length === 0}
-                    onClick={() =>
-                      onRunAiWorkflow({
-                        kind: 'git_commit_msg',
-                        stepContext: stepContext?.segmentId ?? (stepContext?.stepId ? `步骤 ${stepContext.stepId}` : null),
-                      })
-                    }
-                    title="仅读取已暂存 Diff 生成规范中文提交语，自动回填输入框不自动提交"
-                  >
-                    AI 生成提交语
-                  </button>
-                  <button
-                    type="button"
-                    className="group-action"
-                    disabled={busy || totalDirty === 0}
-                    onClick={() =>
-                      onRunAiWorkflow({
-                        kind: 'git_auto_commit',
-                        pushAfter: false,
-                      })
-                    }
-                    title="通过 AI /auto-commit 按功能拆分暂存并分步提交（仅本地不推送）"
-                  >
-                    AI 分步提交
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="group-action"
+                  disabled={busy || staged.length === 0}
+                  onClick={() =>
+                    onRunAiWorkflow({
+                      kind: 'git_commit_msg',
+                      stepContext:
+                        stepContext?.segmentId ??
+                        (stepContext?.stepId ? `步骤 ${stepContext.stepId}` : null),
+                    })
+                  }
+                  title="仅读取已暂存 Diff 生成规范中文提交语，自动回填输入框不自动提交"
+                >
+                  生成提交语
+                </button>
               )}
             </div>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={
-                committing ||
-                busy ||
-                !commitMsg.trim() ||
-                (!amend && staged.length === 0)
-              }
-            >
-              <IconCheck size={12} />
-              {committing ? '提交中...' : amend ? '修改上次提交' : `提交 (${staged.length})`}
-            </button>
+            <div className="commit-bar-actions">
+              {onStartAutoCommit && (totalDirty > 0 || autoCommitJob?.status === 'running') && (
+                <button
+                  type="button"
+                  className={`btn btn-ai-commit ${
+                    autoCommitJob?.status === 'running' ? 'is-running' : ''
+                  }`}
+                  disabled={busy || autoCommitJob?.status === 'running'}
+                  onClick={() =>
+                    onStartAutoCommit({ split: true, push: Boolean(pushAfterAutoCommit) })
+                  }
+                  title={
+                    autoCommitJob?.status === 'running'
+                      ? autoCommitJob.phase || '正在执行自动分步提交...'
+                      : autoCommitAvailable === false
+                        ? '通过 /auto-commit 按功能分步中文提交（若未检测到本地 CLI 将自动复制指令）'
+                        : pushAfterAutoCommit
+                          ? '通过 AI /auto-commit 按功能分步中文提交并推送到远端'
+                          : '通过 AI /auto-commit 按功能分步中文提交（仅本地不推送）'
+                  }
+                >
+                  <IconSparkle size={12} />
+                  <span>
+                    {autoCommitJob?.status === 'running' ? '自动提交中...' : '自动提交'}
+                  </span>
+                </button>
+              )}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={
+                  committing ||
+                  busy ||
+                  !commitMsg.trim() ||
+                  (!amend && staged.length === 0)
+                }
+              >
+                <IconCheck size={12} />
+                {committing ? '提交中...' : amend ? '修改上次提交' : `提交 (${staged.length})`}
+              </button>
+            </div>
           </div>
           {commitError && <div className="inline-error">{commitError}</div>}
         </form>

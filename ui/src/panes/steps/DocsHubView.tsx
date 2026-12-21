@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { StepsDocKindKey, StepsNoteDto, StepsWorkspaceDto } from '../../types/steps';
-import { IconChevronDown, IconChevronRight } from './StepsIcons';
+import { IconCheck, IconChevronDown, IconChevronRight } from './StepsIcons';
 
 interface DocsHubViewProps {
   workspace: StepsWorkspaceDto;
@@ -10,13 +10,28 @@ interface DocsHubViewProps {
 type Perspective = 'topic' | 'step' | 'kind';
 type KindFilter = 'all' | 'research' | 'design' | 'report';
 
+interface NoteGroup {
+  key: string;
+  label: string;
+  completed: boolean;
+  stepId: number | null;
+  items: StepsNoteDto[];
+}
+
+const CAT_META: Array<{ key: 'research' | 'design' | 'report'; label: string }> = [
+  { key: 'research', label: '调研分析' },
+  { key: 'design', label: '原理设计' },
+  { key: 'report', label: '复盘验收' },
+];
+
 export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }) => {
   const [perspective, setPerspective] = useState<Perspective>('topic');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
   const [completedStepsExpanded, setCompletedStepsExpanded] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [allExpanded, setAllExpanded] = useState(true);
 
-  // 严格双重兜底：笔记库绝不混入施工计划
   const nonPlanNotes = useMemo(
     () => workspace.notes.filter((n) => n.kind !== 'plan'),
     [workspace.notes],
@@ -40,27 +55,30 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
     return nonPlanNotes.filter((n) => {
       if (kindFilter !== 'all' && n.kind !== kindFilter) return false;
       if (q) {
-        const hay = `${n.title} ${n.relPath} ${n.topicGroup} ${n.kindLabel} ${n.stepTitle ?? ''}`.toLowerCase();
+        const hay =
+          `${n.title} ${n.relPath} ${n.topicGroup} ${n.kindLabel} ${n.stepTitle ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [kindFilter, nonPlanNotes, query]);
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, { label: string; completed: boolean; items: StepsNoteDto[] }>();
+  const grouped = useMemo<NoteGroup[]>(() => {
+    const map = new Map<string, NoteGroup>();
     for (const n of filtered) {
       let key: string;
       let label: string;
       let completed = false;
+      let stepId: number | null = null;
       if (perspective === 'topic') {
         key = n.topicGroup || '通用项目笔记';
         label = key;
       } else if (perspective === 'step') {
         if (n.stepId !== null) {
           key = `step-${String(n.stepId).padStart(3, '0')}`;
-          label = `步骤 ${n.stepId} · ${n.stepTitle ?? ''}`;
+          label = `步骤 ${String(n.stepId).padStart(2, '0')} · ${n.stepTitle ?? ''}`;
           completed = n.stepCompleted;
+          stepId = n.stepId;
         } else {
           key = 'zzz-standalone';
           label = '项目级独立笔记';
@@ -69,13 +87,11 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
         key = n.kind;
         label = n.kindLabel;
       }
-      const existing = map.get(key) ?? { label, completed, items: [] };
+      const existing = map.get(key) ?? { key, label, completed, stepId, items: [] };
       existing.items.push(n);
       map.set(key, existing);
     }
-    return Array.from(map.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([, val]) => val);
+    return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
   }, [filtered, perspective]);
 
   const completedGroups = useMemo(
@@ -87,103 +103,148 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
     [grouped, perspective],
   );
 
-  const renderGroup = (group: { label: string; items: StepsNoteDto[] }) => (
-    <section key={group.label} className="ext-group">
-      <h3 className="ext-group-title">
-        {group.label}（{group.items.length}）
-      </h3>
-      <div className="card-stack">
-        {group.items.map((note) => (
+  const isGroupOpen = (key: string): boolean => {
+    if (query.trim().length > 0) return true;
+    if (expandedGroups[key] !== undefined) return expandedGroups[key];
+    return allExpanded;
+  };
+
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((prev) => {
+      const current = prev[key] !== undefined ? prev[key] : allExpanded;
+      return { ...prev, [key]: !current };
+    });
+  };
+
+  const handleToggleAll = () => {
+    const next = !allExpanded;
+    setAllExpanded(next);
+    setExpandedGroups({});
+  };
+
+  const totalNotes = nonPlanNotes.length;
+
+  const renderGroupCard = (group: NoteGroup) => {
+    const open = isGroupOpen(group.key);
+    return (
+      <section key={group.key} className={`note-group-card ${open ? 'is-expanded' : ''}`}>
+        <div className="note-group-head-row">
           <button
-            key={note.relPath}
             type="button"
-            className="doc-list-row"
-            onClick={() => onOpenDoc(note.relPath)}
+            className="note-group-head"
+            onClick={() => toggleGroup(group.key)}
           >
-            <span className={`micro-chip chip-${note.kind}`}>{note.kindLabel}</span>
-            <div className="doc-row-main">
-              <div className="doc-row-title">{note.title}</div>
-              <div className="doc-row-path">{note.relPath}</div>
-            </div>
-            {note.segmentId && <span className="seg-id">{note.segmentId}</span>}
+            <span className="note-group-chevron">
+              {open ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+            </span>
+            <span className="note-group-title">{group.label}</span>
+            <span className="note-group-count mono">{group.items.length}</span>
           </button>
-        ))}
-      </div>
-    </section>
-  );
+        </div>
+
+        {open && (
+          <div className="note-group-body">
+            <div className="note-group-list">
+              {group.items.map((note) => (
+                <button
+                  key={note.relPath}
+                  type="button"
+                  className="note-item-row"
+                  onClick={() => onOpenDoc(note.relPath)}
+                >
+                  <span className={`doc-cat-pill cat-${note.kind}`}>{note.kindLabel}</span>
+                  <div className="note-item-main">
+                    <div className="note-item-title">{note.title}</div>
+                    <div className="note-item-meta">
+                      {perspective !== 'topic' && note.topicGroup && (
+                        <span className="note-meta-topic">{note.topicGroup}</span>
+                      )}
+                      {note.segmentId && <span className="note-meta-sub mono">{note.segmentId}</span>}
+                      <span className="doc-row-path mono">{note.relPath}</span>
+                    </div>
+                  </div>
+                  <IconChevronRight size={12} className="doc-row-arrow" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  };
 
   return (
     <div className="ledger-view">
-      <section className="ledger-head-card">
-        <div className="ledger-head-top">
-          <div>
-            <h2 className="ledger-title">三视角分类项目笔记库</h2>
-            <span className="muted-tiny">
-              仅收录调研分析、设计说明与验收报告，严禁混入任何施工计划与 N.M.K 日志
-            </span>
+      {/* Proportional 4-color Notes Hero Card (1:1 agy-steps) */}
+      <section className="hero-card notes-hero">
+        <div className="hero-top">
+          <div className="hero-title-group">
+            <span className="hero-eyebrow mono">PROJECT NOTES</span>
+            <h2 className="hero-title">三视角分类项目笔记库</h2>
           </div>
+          <div className="hero-ratio">
+            <span className="notes-hero-total mono">{totalNotes}</span>
+            <span className="hero-ratio-sub">篇笔记（不含施工计划）</span>
+          </div>
+        </div>
 
-          <div className="perspective-group" role="group" aria-label="笔记归类视角">
-            {(
-              [
-                ['topic', '按专题'],
-                ['step', '按步骤'],
-                ['kind', '按类型'],
-              ] as const
-            ).map(([key, label]) => (
+        {totalNotes > 0 && (
+          <div className="progress-track notes-dist-track">
+            {CAT_META.filter((c) => counts[c.key] > 0).map((c) => (
               <button
-                key={key}
+                key={c.key}
                 type="button"
-                className={`perspective-btn ${perspective === key ? 'is-active' : ''}`}
-                onClick={() => setPerspective(key)}
-              >
-                {label}
-              </button>
+                className={`progress-seg seg-cat-${c.key} ${
+                  kindFilter !== 'all' && kindFilter !== c.key ? 'is-dimmed' : ''
+                }`}
+                style={{ width: `${(counts[c.key] / totalNotes) * 100}%` }}
+                title={`${c.label}：${counts[c.key]} 篇`}
+                onClick={() => setKindFilter(kindFilter === c.key ? 'all' : c.key)}
+              />
             ))}
           </div>
-        </div>
+        )}
 
-        <div className="kpi-row">
-          <div className="kpi-tile">
-            <span className="kpi-val">{nonPlanNotes.length}</span>
-            <span className="kpi-label">全部笔记</span>
-          </div>
-          <div className="kpi-tile">
-            <span className="kpi-val">{counts.research}</span>
-            <span className="kpi-label">调研分析</span>
-          </div>
-          <div className="kpi-tile">
-            <span className="kpi-val">{counts.design}</span>
-            <span className="kpi-label">设计笔记</span>
-          </div>
-          <div className="kpi-tile">
-            <span className="kpi-val">{counts.report}</span>
-            <span className="kpi-label">验收报告</span>
-          </div>
-        </div>
-      </section>
-
-      <div className="ledger-controls">
-        <div className="filter-bar">
-          {(
-            [
-              ['all', '全部', nonPlanNotes.length],
-              ['research', '调研分析', counts.research],
-              ['design', '设计笔记', counts.design],
-              ['report', '验收报告', counts.report],
-            ] as const
-          ).map(([key, label, cnt]) => (
+        <div className="hero-legend notes-hero-legend">
+          {CAT_META.map((c) => (
             <button
-              key={key}
+              key={c.key}
               type="button"
-              className={`filter-pill ${kindFilter === key ? 'is-active' : ''}`}
-              onClick={() => setKindFilter(key)}
+              className={`notes-legend-btn ${kindFilter === c.key ? 'is-active' : ''}`}
+              onClick={() => setKindFilter(kindFilter === c.key ? 'all' : c.key)}
             >
-              <span>{label}</span>
-              <span className="pill-num">{cnt}</span>
+              <i className={`dot dot-cat-${c.key}`} />
+              <span>{c.label}</span>
+              <b className="mono">{counts[c.key]}</b>
             </button>
           ))}
         </div>
+      </section>
+
+      {/* Toolbar: Group Switch + Expand/Collapse All + Search */}
+      <div className="notes-toolbar">
+        <div className="notes-group-switch" role="group" aria-label="笔记归类视角">
+          {(
+            [
+              ['topic', '按专题'],
+              ['step', '按步骤'],
+              ['kind', '按类型'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`notes-mode-btn ${perspective === key ? 'is-active' : ''}`}
+              onClick={() => setPerspective(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <button type="button" className="notes-expand-all-btn" onClick={handleToggleAll}>
+          {allExpanded ? '收起全部' : '展开全部'}
+        </button>
 
         <input
           type="text"
@@ -201,35 +262,38 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
       ) : filtered.length === 0 ? (
         <div className="steps-muted-box">没有匹配当前筛选条件的笔记。</div>
       ) : (
-        <>
+        <div className="note-group-stack">
           {completedGroups.length > 0 && (
-            <div className="promoted-box">
+            <div className="notes-completed-fold">
               <button
                 type="button"
-                className="promoted-toggle"
+                className={`completed-fold-bar notes-fold-bar ${
+                  completedStepsExpanded ? 'is-expanded' : ''
+                }`}
                 onClick={() => setCompletedStepsExpanded((v) => !v)}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  {completedStepsExpanded ? (
-                    <IconChevronDown size={13} />
-                  ) : (
-                    <IconChevronRight size={13} />
-                  )}
-                  <span>
-                    已收官步骤的历史笔记（{completedGroups.length} 组 ·{' '}
-                    {completedGroups.reduce((s, g) => s + g.items.length, 0)} 篇）
+                <div className="fold-main">
+                  <span className="notes-fold-check">
+                    <IconCheck size={9} />
                   </span>
-                </span>
-                <span className="muted-tiny">{completedStepsExpanded ? '收起' : '展开'}</span>
+                  <span className="fold-label">已收官步骤的历史笔记</span>
+                  <span className="fold-meta mono">
+                    {completedGroups.length} 组 ·{' '}
+                    {completedGroups.reduce((s, g) => s + g.items.length, 0)} 篇
+                  </span>
+                </div>
+                <span className="fold-action">{completedStepsExpanded ? '收起' : '展开'}</span>
               </button>
               {completedStepsExpanded && (
-                <div className="promoted-list">{completedGroups.map(renderGroup)}</div>
+                <div className="notes-fold-children note-group-stack">
+                  {completedGroups.map(renderGroupCard)}
+                </div>
               )}
             </div>
           )}
 
-          {activeGroups.map(renderGroup)}
-        </>
+          {activeGroups.map(renderGroupCard)}
+        </div>
       )}
     </div>
   );

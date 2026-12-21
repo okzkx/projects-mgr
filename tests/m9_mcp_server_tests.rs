@@ -133,6 +133,27 @@ fn m9_end_to_end_stdio_mcp_server_handshake_resources_and_three_topics() {
         .expect("应包含 app-only Git 工具");
     assert_eq!(git_tool["_meta"]["ui"]["visibility"], json!(["app"]));
 
+    let ac_tool = tools
+        .iter()
+        .find(|t| t["name"] == "pm_git_auto_commit_status")
+        .expect("应包含 app-only 自动提交状态工具");
+    assert_eq!(ac_tool["_meta"]["ui"]["visibility"], json!(["app"]));
+
+    let ac_resp = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 501,
+            "method": "tools/call",
+            "params": {
+                "name": "pm_git_auto_commit_status",
+                "arguments": { "repoPath": env!("CARGO_MANIFEST_DIR") }
+            }
+        }),
+    );
+    assert!(ac_resp["result"]["structuredContent"]["data"]["cliSource"].is_string());
+
     // 严禁暴露任何 API Key / DPAPI 凭据工具
     assert!(
         !tools
