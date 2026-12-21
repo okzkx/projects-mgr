@@ -4,8 +4,8 @@ kind: step
 id: 8
 title: Tauri界面重构与插件UI融合
 milestone: M8
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 将现有 GPUI 完整版存档至独立分支，复用纯 Rust 业务内核把主干升级为 Tauri v2 桌面界面，并直接移植融合 agy-git、agy-steps 与 agy-files 前端表现及全量 AI 协同能力
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 8：Tauri 界面重构与插件 UI 融合
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 先把现有完整收官的 GPUI 版本安全存档到独立分支，再把已经跑稳的纯 Rust 业务内核原样留作后台，把桌面界面整体升级为 Rust Tauri v2 并直接融合 `agy-git`、`agy-steps` 与 `agy-files` 三个成熟插件的交互视觉，为后续在 `main` 分支长期演进一套好看、顺手且易维护的多项目工作台打牢新底座；本步骤不新增外置拓展清单中的长期模块。
 
