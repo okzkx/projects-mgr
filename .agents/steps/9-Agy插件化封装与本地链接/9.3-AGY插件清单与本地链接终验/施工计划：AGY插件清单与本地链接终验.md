@@ -2,7 +2,7 @@
 
 在工程根目录补齐标准 AGY 插件清单、图标、Skill 与工作区追踪钩子，将 `projects-mgr` 链接进本机 `~/.gemini/config/plugins.json`，并通过 `GetAllPlugins`、MCP 协议冒烟与双端真实渲染截图完成里程碑 M9 终验；本段绝不触碰 `~/.gemini/config/config.json`，也不停用或改动既有同级插件。
 
-> 状态：**⬜ 待开工（2026-12-21 已立案）** ｜ 归属：[9.3 AGY插件清单与本地链接终验](README.md) ｜ 上级：[步骤 9](../README.md)
+> 状态：**✅ 已收官（2026-12-21）** ｜ 归属：[9.3 AGY插件清单与本地链接终验](README.md) ｜ 上级：[步骤 9](../README.md)
 
 ## 一、当前现状核实
 
