@@ -38,9 +38,9 @@ interface TopBarProps {
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
-  { id: 'light', label: '浅色' },
+  { id: 'light', label: '暖纸' },
   { id: 'dark', label: '深色' },
-  { id: 'warm_beige', label: '米黄' },
+  { id: 'warm_beige', label: '羊皮纸' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
