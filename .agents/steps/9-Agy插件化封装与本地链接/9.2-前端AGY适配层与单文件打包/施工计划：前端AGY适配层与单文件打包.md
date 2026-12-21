@@ -2,7 +2,7 @@
 
 在不复制任何业务组件的前提下，通过新增 `McpAppTransport` 与 `AgyHostBridge` 两个薄适配层把同一套容器化 `ProjectsMgrWorkbench` 接入 Antigravity MCP Apps，并产出满足沙箱 CSP 的单文件 `dist/agy-app.html`；本段不修改桌面版构建流，也不触碰本机 AGY 全局插件配置。
 
-> 状态：**⬜ 待开工（2026-12-21 已立案）** ｜ 归属：[9.2 前端AGY适配层与单文件打包](README.md) ｜ 上级：[步骤 9](../README.md)
+> 状态：**✅ 已收官（2026-12-21）** ｜ 归属：[9.2 前端AGY适配层与单文件打包](README.md) ｜ 上级：[步骤 9](../README.md)
 
 ## 一、当前现状核实
 

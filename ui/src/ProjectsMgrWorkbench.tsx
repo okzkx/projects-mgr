@@ -44,6 +44,9 @@ export interface ProjectsMgrWorkbenchProps {
   hostBridge: HostBridge;
   initialProject?: string | null;
   initialTopic?: ActiveTopic;
+  initialOpenFile?: string | null;
+  initialOverview?: boolean;
+  liveNavNonce?: number;
 }
 
 const DEFAULT_UI_STATE: UiLayoutState = {
@@ -66,6 +69,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   hostBridge,
   initialProject,
   initialTopic,
+  initialOpenFile,
+  initialOverview,
+  liveNavNonce = 0,
 }) => {
   const [loading, setLoading] = useState(true);
   const [fatalError, setFatalError] = useState<string | null>(null);
@@ -171,12 +177,18 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [transport],
   );
 
-  // 订阅外部宿主注入的主题 CSS 变量（为未来 AGY / DSH 主题接管预留）
+  // 订阅外部宿主注入的主题 CSS 变量与浅/深色模式切换（为 AGY / DSH 主题接管服务）
   useEffect(() => {
-    if (!hostBridge.subscribeHostTheme) return;
-    return hostBridge.subscribeHostTheme((vars) => {
+    const unsubVars = hostBridge.subscribeHostTheme?.((vars) => {
       setHostCssVars(vars);
     });
+    const unsubMode = hostBridge.subscribeHostThemeMode?.((mode) => {
+      setUiState((prev) => (prev.theme_id === mode ? prev : { ...prev, theme_id: mode }));
+    });
+    return () => {
+      unsubVars?.();
+      unsubMode?.();
+    };
   }, [hostBridge]);
 
   // 首次引导加载 + 订阅后端防抖文件监听推送
@@ -194,18 +206,29 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           boot.workspace.last_project ??
           boot.workspace.projects[0]?.path ??
           null;
-        const resolvedTopic =
-          initialTopic ?? boot.startup.initial_topic ?? boot.ui_state.active_topic ?? 'steps';
+        const resolvedOpenFile = initialOpenFile ?? boot.startup.open_file ?? null;
+        const resolvedTopic: ActiveTopic =
+          resolvedOpenFile
+            ? 'files'
+            : (initialTopic ?? boot.startup.initial_topic ?? boot.ui_state.active_topic ?? 'steps');
+        const hostMode = hostBridge.getHostThemeMode?.() ?? null;
+        const narrowEmbedded =
+          hostBridge.hostKind === 'agy' &&
+          typeof window !== 'undefined' &&
+          window.innerWidth < 760;
         const mergedUi: UiLayoutState = {
           ...boot.ui_state,
           last_selected_project: resolvedProject,
           active_topic: resolvedTopic,
+          theme_id: hostMode ?? boot.ui_state.theme_id,
+          sidebar_collapsed: narrowEmbedded ? true : boot.ui_state.sidebar_collapsed,
         };
         setUiState(mergedUi);
-        const initialOverview = Boolean(boot.startup.overview);
-        setOverviewOpen(initialOverview);
-        if (boot.startup.open_file && resolvedProject) {
-          const openTarget = boot.startup.open_file.replace(/\\/g, '/');
+        const startOverview =
+          initialOverview !== undefined ? initialOverview : Boolean(boot.startup.overview);
+        setOverviewOpen(startOverview);
+        if (resolvedOpenFile && resolvedProject) {
+          const openTarget = resolvedOpenFile.replace(/\\/g, '/');
           setFilesFocus({ relPath: openTarget, line: null, nonce: focusSeqRef.current++ });
         }
         if (boot.startup.open_settings) {
@@ -220,7 +243,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         setLastUpdatedAt(Date.now());
         setLoading(false);
 
-        const initTarget: NavigationTarget = initialOverview
+        const initTarget: NavigationTarget = startOverview
           ? { kind: 'overview' }
           : resolvedProject
             ? { kind: 'project_topic', project_path: resolvedProject, topic: resolvedTopic }
@@ -310,7 +333,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         window.clearTimeout(saveTimerRef.current);
       }
     };
-  }, [hostBridge.aiMode, initialProject, initialTopic, pushToast, transport]);
+    // 仅在 transport 首次挂载时引导；后续外部工具重入通过 liveNavNonce 响应
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transport]);
 
   const selectedProjectPath =
     uiState.last_selected_project ??
@@ -792,6 +817,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             title: `项目「${activeProject.name}」工作流`,
             prompt: kindLabelMap[fullReq.kind],
             projectPath: activeProject.path,
+            mode: 'message',
           })
           .then(() => pushToast('已派发工作流指令到当前宿主会话'))
           .catch((err) =>
@@ -845,8 +871,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             title: `附带上下文：${chip.label}`,
             prompt: `以下是来自「${activeProject?.name ?? '当前项目'}」的上下文（${chip.label} ${chip.detail}）：\n\n${chip.content.slice(0, 12_000)}`,
             projectPath: activeProject?.path,
+            mode: 'context',
           })
-          .then(() => pushToast(`已将「${chip.label}」派发到当前宿主对话`))
+          .then(() => pushToast(`已将「${chip.label}」附带为宿主对话上下文`))
           .catch((err) =>
             pushToast(`派发宿主上下文失败：${err instanceof Error ? err.message : String(err)}`, {
               tone: 'error',
@@ -940,6 +967,61 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     ],
   );
 
+  // 响应嵌入宿主（AGY）后续重复调用 open_projects_mgr 传入的新项目 / 专题 / 文件定位
+  useEffect(() => {
+    if (liveNavNonce === 0 || loading) return;
+    if (initialOverview) {
+      applyNavigationTarget({ kind: 'overview' });
+      return;
+    }
+    const targetProject = initialProject ?? uiStateRef.current.last_selected_project;
+    if (initialOpenFile && targetProject) {
+      applyNavigationTarget({
+        kind: 'file_location',
+        project_path: targetProject,
+        rel_path: initialOpenFile.replace(/\\/g, '/'),
+        line: null,
+        open_in_split: false,
+      });
+      return;
+    }
+    if (targetProject) {
+      applyNavigationTarget({
+        kind: 'project_topic',
+        project_path: targetProject,
+        topic: initialTopic ?? uiStateRef.current.active_topic,
+      });
+    }
+  }, [applyNavigationTarget, initialOpenFile, initialOverview, initialProject, initialTopic, liveNavNonce, loading]);
+
+  const handleOpenHostFile = useCallback(
+    (relPath: string) => {
+      if (!hostBridge.openHostFile || !activeProject) return;
+      const root = activeProject.path.replace(/[\\/]+$/, '');
+      const cleanRel = relPath.replace(/^[\\/]+/, '');
+      const sep = root.includes('\\') ? '\\' : '/';
+      const absPath = `${root}${sep}${cleanRel.replace(/[\\/]/g, sep)}`;
+      void hostBridge
+        .openHostFile(absPath)
+        .then((ok) => {
+          if (ok) {
+            pushToast(`已在宿主侧栏打开 ${cleanRel}`);
+          } else {
+            pushToast('当前宿主视图不支持侧栏打开文件', { tone: 'error' });
+          }
+        })
+        .catch(() => {
+          pushToast('当前宿主视图不支持侧栏打开文件', { tone: 'error' });
+        });
+    },
+    [activeProject, hostBridge, pushToast],
+  );
+
+  const aiActionsEnabled = hostBridge.aiMode !== 'disabled';
+  const workflowHandler = aiActionsEnabled ? runOrDispatchWorkflow : undefined;
+  const attachContextHandler = aiActionsEnabled ? handleAttachAiContext : undefined;
+  const openHostFileHandler = hostBridge.openHostFile ? handleOpenHostFile : undefined;
+
   const renderPrimaryTopicPane = () => {
     if (!activeProject) return null;
     if (uiState.active_topic === 'steps') {
@@ -976,8 +1058,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               open_in_split: Boolean(openInSplit),
             })
           }
-          onRunAiWorkflow={runOrDispatchWorkflow}
-          onAttachAiContext={handleAttachAiContext}
+          onRunAiWorkflow={workflowHandler}
+          onAttachAiContext={attachContextHandler}
           onToast={pushToast}
         />
       );
@@ -1010,8 +1092,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             })
           }
           aiCommitDraft={aiCommitDraft}
-          onRunAiWorkflow={runOrDispatchWorkflow}
-          onAttachAiContext={handleAttachAiContext}
+          onRunAiWorkflow={workflowHandler}
+          onAttachAiContext={attachContextHandler}
           onToast={pushToast}
         />
       );
@@ -1050,8 +1132,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             open_in_split: true,
           })
         }
+        onOpenHostFile={openHostFileHandler}
         onFileSaved={() => handleRefreshOne(activeProject.path)}
-        onAttachAiContext={handleAttachAiContext}
+        onAttachAiContext={attachContextHandler}
         onToast={pushToast}
       />
     );
@@ -1186,8 +1269,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
                         rel_path: relPath,
                       })
                     }
+                    onOpenHostFile={openHostFileHandler}
                     onFileSaved={() => handleRefreshOne(activeProject.path)}
-                    onAttachAiContext={handleAttachAiContext}
+                    onAttachAiContext={attachContextHandler}
                     onToast={pushToast}
                   />
                 </div>

@@ -4,14 +4,14 @@ kind: segment
 id: "9.2"
 step: 9
 title: 前端AGY适配层与单文件打包
-status: planned
-status_label: 待开工
+status: completed
+status_label: 已收官
 summary: 不复制任何业务组件，新增 McpAppTransport 与 AgyHostBridge 适配 AGY 宿主能力与主题变量，并通过单文件构建输出满足 CSP 的 dist/agy-app.html
 ---
 
 # 9.2 前端AGY适配层与单文件打包
 
-> 状态：**⬜ 待开工**（2026-12-21 已立案）｜ 上级：[步骤 9：Agy插件化封装与本地链接](../README.md)
+> 状态：**✅ 已收官**（2026-12-21）｜ 上级：[步骤 9：Agy插件化封装与本地链接](../README.md)
 
 ## 计划
 
@@ -25,15 +25,15 @@ summary: 不复制任何业务组件，新增 McpAppTransport 与 AgyHostBridge 
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+已收官（2026-12-21）：零复制复用全部 `ProjectsMgrWorkbench` 与三专题业务组件，完成 `McpAppTransport`、`AgyHostBridge` 与 `vite-plugin-singlefile` 单文件构建管线。产出零外链 `dist/agy-app.html`（体积 `1,019,676` 字节 / 约 `0.97 MiB`，gzip `276.56 kB`，远低于 10 MiB 上限），与桌面端 `dist/index.html` 共存无冲突；多宿主解耦体检、`npm run typecheck`、`npm run build:all`、`cargo clippy --workspace --all-targets -- -D warnings` 及全仓 119 项测试全绿。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 9.2.1 | 引入 `@modelcontextprotocol/ext-apps` 与 `vite-plugin-singlefile`，实现 `McpAppTransport` 对接 Rust MCP 工具与轻量状态指纹轮询同步 | 尚未开工 | 待施工 |
-| 9.2.2 | 实现 `AgyHostBridge` 对接宿主主题变量实时同步、窄屏 Aux Pane 自适应、对话上下文/发消息能力探测与侧栏打开文件扩展 | 尚未开工 | 待施工 |
-| 9.2.3 | 搭建 `ui/agy-app.html`、`ui/src/agy-main.tsx` 与 `vite.agy.config.ts` 单文件构建管线，验证零外链 `dist/agy-app.html` 复用主壳与双端零冲突 | 尚未开工 | 待施工 |
+| 9.2.1 | 引入 `@modelcontextprotocol/ext-apps` 与 `vite-plugin-singlefile`，实现 `McpAppTransport` 对接 Rust MCP 工具与轻量状态指纹轮询同步 | 已落地 `ui/src/transport/mcpAppTransport.ts` 全量接口转发与 2500ms 页面可见态指纹轮询，`npm run typecheck` 全绿 | `765bb33` |
+| 9.2.2 | 实现 `AgyHostBridge` 对接宿主主题变量实时同步、窄屏 Aux Pane 自适应、对话上下文/发消息能力探测与侧栏打开文件扩展 | 已落地 `ui/src/host/agyHostBridge.ts`、宿主浅深主题同步、能力门控对话交互、侧栏开文件与窄屏响应式 CSS，`npm run build` 全绿 | `0774b7f` |
+| 9.2.3 | 搭建 `ui/agy-app.html`、`ui/src/agy-main.tsx` 与 `vite.agy.config.ts` 单文件构建管线，验证零外链 `dist/agy-app.html` 复用主壳与双端零冲突 | 已落地单文件构建与 `build:agy`/`build:all`，产出零外链 `0.97 MiB` `dist/agy-app.html` 且解耦体检与 119 项测试全绿 | `82b864f` |
 
 ## 详细材料
 

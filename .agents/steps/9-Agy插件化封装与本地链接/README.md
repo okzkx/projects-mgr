@@ -41,14 +41,14 @@ docs:
 
 ## 结果
 
-施工中（2026-12-21）：分段 `9.1`（纯 Rust 无头 stdio MCP Server 与 66 项 app-only 业务复用及端到端管道测试）已收官验收，即将推进分段 `9.2`（前端 AGY 适配层与单文件打包）。
+施工中（2026-12-21）：分段 `9.1`（纯 Rust 无头 stdio MCP Server 与 66 项业务复用）与分段 `9.2`（`McpAppTransport`、`AgyHostBridge` 与 `0.97 MiB` 零外链单文件 `dist/agy-app.html`）均已收官验收，即将推进最后分段 `9.3`（AGY 插件清单与本机链接终验）。
 
 ## 施工顺序
 
 | 段 | 文件夹 | 计划做什么 | 实际结果 | 状态 |
 |---|---|---|---|---|
 | 9.1 | [9.1-纯Rust无头MCP服务与业务复用](9.1-纯Rust无头MCP服务与业务复用/README.md) | 在纯 Rust 核心库实现 SEP-1865 stdio MCP Server，复用步骤 8 全部纯 Rust 服务方法，暴露界面资源、`open_projects_mgr` 双入口与端到端协议测试 | 纯 Rust `src/mcp/` 与无 Tauri 入口 `projects-mgr-mcp` 零耦合落地，1:1 复用 66 项纯 Rust 服务并补齐 `m9_mcp_server_tests` 端到端管道测试，119 项测试全绿 | ✅ 收官 |
-| 9.2 | [9.2-前端AGY适配层与单文件打包](9.2-前端AGY适配层与单文件打包/README.md) | 新增 `McpAppTransport` 与 `AgyHostBridge` 零复制复用全套 React 界面，接入 AGY 宿主主题、对话上下文与侧栏开文件，输出单文件 `dist/agy-app.html` | 尚未开工 | ⬜ 待开工 |
+| 9.2 | [9.2-前端AGY适配层与单文件打包](9.2-前端AGY适配层与单文件打包/README.md) | 新增 `McpAppTransport` 与 `AgyHostBridge` 零复制复用全套 React 界面，接入 AGY 宿主主题、对话上下文与侧栏开文件，输出单文件 `dist/agy-app.html` | 已落地 `McpAppTransport`、`AgyHostBridge`、窄屏 Aux Pane 响应式布局与 `build:all`，产出零外链 `0.97 MiB` `dist/agy-app.html` 且解耦体检与 119 项测试全绿 | ✅ 收官 |
 | 9.3 | [9.3-AGY插件清单与本地链接终验](9.3-AGY插件清单与本地链接终验/README.md) | 补齐 `plugin.json`/`mcp_config.json`/Skill/工作区钩子，注册链接进本机 `~/.gemini/config/plugins.json`，完成 `GetAllPlugins`、MCP 冒烟与双端真机终验 | 尚未开工 | ⬜ 待开工 |
 
 ## 详细材料

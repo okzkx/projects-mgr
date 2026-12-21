@@ -1515,3 +1515,80 @@
 .pm-root .pm-spin {
   animation: pm-spin 0.9s linear infinite;
 }
+
+/* 窄屏 Aux Pane（420px–780px）响应式适配：防顶栏溢出与单列卡片收敛 */
+@media (max-width: 960px) {
+  .pm-root .pm-topbar {
+    height: auto;
+    min-height: 38px;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    padding: 5px 8px;
+  }
+
+  .pm-root .pm-topbar-left,
+  .pm-root .pm-topbar-right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
+
+  .pm-root .pm-topbar-center {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+
+  .pm-root .pm-active-crumb {
+    max-width: 180px;
+  }
+
+  .pm-root .pm-ov-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pm-root .pm-brand,
+  .pm-root .pm-crumb-sep,
+  .pm-root .pm-theme-switch,
+  .pm-root .pm-status-path {
+    display: none;
+  }
+
+  .pm-root .pm-topic-tab {
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+
+  .pm-root .pm-btn {
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
+
+  .pm-root .pm-overview {
+    padding: 12px 12px 24px;
+  }
+
+  .pm-root .pm-ov-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pm-root .pm-ov-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pm-root .pm-ov-search {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .pm-root .pm-sidebar {
+    max-width: 240px;
+  }
+
+  .pm-root .pm-split-primary,
+  .pm-root .pm-split-secondary {
+    min-width: 180px;
+  }
+}
