@@ -67,6 +67,7 @@ pub struct StepsTaskCommitDto {
     pub oid: String,
     pub short_oid: String,
     pub subject: String,
+    pub body: String,
     pub date_short: String,
 }
 
@@ -102,6 +103,7 @@ pub struct StepsSegmentDto {
     pub status: String,
     pub status_label: String,
     pub summary: String,
+    pub result_summary: String,
     pub plan_md: String,
     pub result_md: String,
     pub plan_doc_path: Option<String>,
@@ -121,6 +123,7 @@ pub struct StepsStepDto {
     pub status: String,
     pub status_label: String,
     pub summary: String,
+    pub updated_at: Option<String>,
     pub plan_md: String,
     pub result_md: String,
     pub plan_doc_path: Option<String>,
@@ -350,6 +353,7 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
                                 oid: c.oid.clone(),
                                 short_oid: c.short_oid.clone(),
                                 subject: c.subject.clone(),
+                                body: c.body.clone(),
                                 date_short: c.date_short.clone(),
                             })
                             .collect()
@@ -390,9 +394,10 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
                     seg.status_label.clone()
                 },
                 summary: seg.summary.clone(),
+                result_summary: seg.result_summary.clone(),
                 plan_md: seg.plan_md.clone(),
                 result_md: seg.result_md.clone(),
-                plan_doc_path: seg.plan_doc().map(|d| d.rel_path.clone()),
+                plan_doc_path: seg.plan_doc_rel_path().map(ToOwned::to_owned),
                 tasks: tasks_dto,
                 docs: seg_docs,
                 git: tracker
@@ -428,6 +433,7 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
                 step.status_label.clone()
             },
             summary: step.summary.clone(),
+            updated_at: step.updated_at.clone(),
             plan_md: step.plan_md.clone(),
             result_md: step.result_md.clone(),
             plan_doc_path: step.plan_doc().map(|d| d.rel_path.clone()),
