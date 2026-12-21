@@ -1,4 +1,32 @@
 import type {
+  GitBranchCheckoutReq,
+  GitBranchCreateReq,
+  GitBranchDeleteReq,
+  GitCommitDetailDto,
+  GitCommitDetailReq,
+  GitCommitFileDiffReq,
+  GitCommitHistoryPageDto,
+  GitCommitReq,
+  GitDiscardReq,
+  GitFetchAllResultDto,
+  GitFetchItemDto,
+  GitHistoryReq,
+  GitLoadBundleDto,
+  GitLoadBundleReq,
+  GitMergeChainExecuteReq,
+  GitMergeChainOutcomeDto,
+  GitMergeChainPreviewDto,
+  GitMergeChainPreviewReq,
+  GitParsedDiffDto,
+  GitRepoStateDto,
+  GitRepoStateReq,
+  GitStageReq,
+  GitStashEntryDto,
+  GitStashReq,
+  GitWorkingDiffReq,
+  GitWorkingStatusDto,
+} from '../types/git';
+import type {
   AddProjectResultDto,
   BatchAddResultDto,
   BootstrapDto,
@@ -19,6 +47,7 @@ import type {
  * 未来切换 AGY MCP App（callServerTool）或 DSH HTTP/RPC 仅需替换实现类。
  */
 export interface ProjectsMgrTransport {
+  // 多项目工作台
   getBootstrap(): Promise<BootstrapDto>;
   listProjects(): Promise<WorkspaceSnapshotDto>;
   getStateSignature(): Promise<StateSignatureDto>;
@@ -37,4 +66,26 @@ export interface ProjectsMgrTransport {
   getUiState(): Promise<UiLayoutState>;
   saveUiState(uiState: UiLayoutState): Promise<UiLayoutState>;
   subscribeProjectUpdates(handler: (event: ProjectUpdatedEvent) => void): () => void;
+
+  // Git 专题
+  gitLoadBundle(req: GitLoadBundleReq): Promise<GitLoadBundleDto>;
+  gitGetRepoState(req: GitRepoStateReq): Promise<GitRepoStateDto>;
+  gitGetWorkingStatus(repoPath: string): Promise<GitWorkingStatusDto>;
+  gitGetWorkingDiff(req: GitWorkingDiffReq): Promise<GitParsedDiffDto>;
+  gitStage(req: GitStageReq): Promise<GitWorkingStatusDto>;
+  gitUnstage(req: GitStageReq): Promise<GitWorkingStatusDto>;
+  gitDiscard(req: GitDiscardReq): Promise<GitWorkingStatusDto>;
+  gitCommit(req: GitCommitReq): Promise<string>;
+  gitGetHistory(req: GitHistoryReq): Promise<GitCommitHistoryPageDto>;
+  gitGetCommitDetail(req: GitCommitDetailReq): Promise<GitCommitDetailDto>;
+  gitGetCommitFileDiff(req: GitCommitFileDiffReq): Promise<GitParsedDiffDto>;
+  gitCheckoutBranch(req: GitBranchCheckoutReq): Promise<void>;
+  gitCreateBranch(req: GitBranchCreateReq): Promise<void>;
+  gitDeleteBranch(req: GitBranchDeleteReq): Promise<void>;
+  gitStashAction(req: GitStashReq): Promise<GitStashEntryDto[]>;
+  gitFetchRepo(repoPath: string): Promise<GitFetchItemDto>;
+  gitFetchAllRepos(): Promise<GitFetchAllResultDto>;
+  gitPushBranch(repoPath: string): Promise<string>;
+  gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto>;
+  gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto>;
 }

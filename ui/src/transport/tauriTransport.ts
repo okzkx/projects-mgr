@@ -1,6 +1,34 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  GitBranchCheckoutReq,
+  GitBranchCreateReq,
+  GitBranchDeleteReq,
+  GitCommitDetailDto,
+  GitCommitDetailReq,
+  GitCommitFileDiffReq,
+  GitCommitHistoryPageDto,
+  GitCommitReq,
+  GitDiscardReq,
+  GitFetchAllResultDto,
+  GitFetchItemDto,
+  GitHistoryReq,
+  GitLoadBundleDto,
+  GitLoadBundleReq,
+  GitMergeChainExecuteReq,
+  GitMergeChainOutcomeDto,
+  GitMergeChainPreviewDto,
+  GitMergeChainPreviewReq,
+  GitParsedDiffDto,
+  GitRepoStateDto,
+  GitRepoStateReq,
+  GitStageReq,
+  GitStashEntryDto,
+  GitStashReq,
+  GitWorkingDiffReq,
+  GitWorkingStatusDto,
+} from '../types/git';
+import type {
   AddProjectResultDto,
   BatchAddResultDto,
   BootstrapDto,
@@ -113,5 +141,86 @@ export class TauriTransport implements ProjectsMgrTransport {
         unlistenFn = null;
       }
     };
+  }
+
+  // Git 专题转发
+  gitLoadBundle(req: GitLoadBundleReq): Promise<GitLoadBundleDto> {
+    return invoke<GitLoadBundleDto>('git_load_bundle', { req });
+  }
+
+  gitGetRepoState(req: GitRepoStateReq): Promise<GitRepoStateDto> {
+    return invoke<GitRepoStateDto>('git_get_repo_state', { req });
+  }
+
+  gitGetWorkingStatus(repoPath: string): Promise<GitWorkingStatusDto> {
+    return invoke<GitWorkingStatusDto>('git_get_working_status', { repoPath });
+  }
+
+  gitGetWorkingDiff(req: GitWorkingDiffReq): Promise<GitParsedDiffDto> {
+    return invoke<GitParsedDiffDto>('git_get_working_diff', { req });
+  }
+
+  gitStage(req: GitStageReq): Promise<GitWorkingStatusDto> {
+    return invoke<GitWorkingStatusDto>('git_stage', { req });
+  }
+
+  gitUnstage(req: GitStageReq): Promise<GitWorkingStatusDto> {
+    return invoke<GitWorkingStatusDto>('git_unstage', { req });
+  }
+
+  gitDiscard(req: GitDiscardReq): Promise<GitWorkingStatusDto> {
+    return invoke<GitWorkingStatusDto>('git_discard', { req });
+  }
+
+  gitCommit(req: GitCommitReq): Promise<string> {
+    return invoke<string>('git_commit', { req });
+  }
+
+  gitGetHistory(req: GitHistoryReq): Promise<GitCommitHistoryPageDto> {
+    return invoke<GitCommitHistoryPageDto>('git_get_history', { req });
+  }
+
+  gitGetCommitDetail(req: GitCommitDetailReq): Promise<GitCommitDetailDto> {
+    return invoke<GitCommitDetailDto>('git_get_commit_detail', { req });
+  }
+
+  gitGetCommitFileDiff(req: GitCommitFileDiffReq): Promise<GitParsedDiffDto> {
+    return invoke<GitParsedDiffDto>('git_get_commit_file_diff', { req });
+  }
+
+  gitCheckoutBranch(req: GitBranchCheckoutReq): Promise<void> {
+    return invoke<void>('git_checkout_branch', { req });
+  }
+
+  gitCreateBranch(req: GitBranchCreateReq): Promise<void> {
+    return invoke<void>('git_create_branch', { req });
+  }
+
+  gitDeleteBranch(req: GitBranchDeleteReq): Promise<void> {
+    return invoke<void>('git_delete_branch', { req });
+  }
+
+  gitStashAction(req: GitStashReq): Promise<GitStashEntryDto[]> {
+    return invoke<GitStashEntryDto[]>('git_stash_action', { req });
+  }
+
+  gitFetchRepo(repoPath: string): Promise<GitFetchItemDto> {
+    return invoke<GitFetchItemDto>('git_fetch_repo', { repoPath });
+  }
+
+  gitFetchAllRepos(): Promise<GitFetchAllResultDto> {
+    return invoke<GitFetchAllResultDto>('git_fetch_all_repos');
+  }
+
+  gitPushBranch(repoPath: string): Promise<string> {
+    return invoke<string>('git_push_branch', { repoPath });
+  }
+
+  gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto> {
+    return invoke<GitMergeChainPreviewDto>('git_preview_merge_chain', { req });
+  }
+
+  gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto> {
+    return invoke<GitMergeChainOutcomeDto>('git_execute_merge_chain', { req });
   }
 }
