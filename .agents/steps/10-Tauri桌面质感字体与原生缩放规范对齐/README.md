@@ -4,8 +4,8 @@ kind: step
 id: 10
 title: Tauri桌面质感字体与原生缩放规范对齐
 milestone: M10
-status: planned
-status_label: 待开工
+status: in_progress
+status_label: 施工中
 summary: 对照用户级 .agents Tauri 桌面与 UI 规范补齐全部差距：落地暖纸浮卡浅色主视觉、color-mix 动态派生、去点击粗黑焦点框、离线拉丁可变字体与防截断中文回退栈、AGY 宿主能力门控、Tauri v2 权限及 80%–150% 原生 WebView 缩放并完成真机截屏与 WM_CLOSE 实测
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 10：Tauri 桌面质感字体与原生缩放规范对齐
 
-> 状态：**⬜ 待开工（2026-12-21 已立案）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 将 `projects-mgr` 的桌面版与 AGY MCP App 双宿视觉和交互体验全面对齐用户级 `.agents` 的 Tauri 2 规范基线（暖纸浮卡浅色主视觉、动态 `color-mix()` 派生、去点击粗黑框、离线精选可变字体与防截断中文回退栈、AGY 宿主自动隐藏主题/缩放控件，以及桌面端 `80%–150%` 原生 `WebviewWindow::set_zoom` 缩放与 Tauri v2 权限补齐）；本步骤不改动纯 Rust 业务引擎契约，也不引入新的业务专题。
 
