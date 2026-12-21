@@ -2133,3 +2133,195 @@
     display: none;
   }
 }
+
+/* ==========================================================================
+   AI 自动分步提交按钮、实时进度横幅与当前分段未提交小步快填条（1:1 复刻 agy-steps）
+   ========================================================================== */
+.pm-root .pane-git .tool-btn.auto-commit-tool-btn {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pm-root .pane-git .tool-btn.auto-commit-tool-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.pm-root .pane-git .tool-btn.auto-commit-tool-btn.is-running,
+.pm-root .pane-git .btn-ai-commit.is-running {
+  opacity: 0.92;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-canvas));
+  color: var(--accent);
+  cursor: progress;
+}
+
+.pm-root .pane-git .auto-commit-count {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 99px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.pm-root .pane-git .commit-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .btn-ai-commit {
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.pm-root .pane-git .btn-ai-commit:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.pm-root .pane-git .wb-auto-commit-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-rail));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  font-size: 11.5px;
+  color: var(--fg-primary);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .wb-auto-commit-banner.is-succeeded {
+  background: color-mix(in srgb, var(--success) 10%, var(--bg-rail));
+  border-bottom-color: color-mix(in srgb, var(--success) 32%, var(--border));
+}
+
+.pm-root .pane-git .wb-auto-commit-banner.is-failed {
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg-rail));
+  border-bottom-color: color-mix(in srgb, var(--danger) 32%, var(--border));
+}
+
+.pm-root .pane-git .wb-ac-title {
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .wb-auto-commit-banner.is-succeeded .wb-ac-title {
+  color: var(--success);
+}
+
+.pm-root .pane-git .wb-auto-commit-banner.is-failed .wb-ac-title {
+  color: var(--danger);
+}
+
+.pm-root .pane-git .wb-ac-phase {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .ac-elapsed {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .ac-cancel-btn {
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 7px;
+  font-size: 10.5px;
+}
+
+.pm-root .pane-git .ac-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  border-top-color: var(--accent);
+  animation: pm-ac-spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes pm-ac-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 当前施工分段上下文与未提交小步快填条 */
+.pm-root .pane-git .changes-step-banner {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-rail));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .changes-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pm-root .pane-git .changes-step-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-git .changes-task-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pm-root .pane-git .changes-task-label {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+}
+
+.pm-root .pane-git .changes-task-fill-chip {
+  height: 19px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pm-root .pane-git .changes-task-fill-chip:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}

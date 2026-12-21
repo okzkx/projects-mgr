@@ -3,6 +3,7 @@ import './git-workbench.css';
 import type { ProjectsMgrTransport } from '../../transport/types';
 import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
+  GitAutoCommitJobDto,
   GitCommitDetailDto,
   GitCommitFileDto,
   GitCommitSummaryDto,
@@ -21,6 +22,7 @@ import {
   IconMerge,
   IconPush,
   IconRefresh,
+  IconSparkle,
 } from './GitIcons';
 import { HistoryView } from './HistoryView';
 import { MergeChainDialog, type MergeChainCutoff } from './MergeChainDialog';
@@ -46,6 +48,8 @@ export interface GitPaneProps {
   aiCommitDraft?: { text: string; nonce: number } | null;
   onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
+  canSendHostMessage?: boolean;
+  onSendHostPrompt?: (title: string, prompt: string) => Promise<void>;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
 
@@ -76,6 +80,8 @@ export const GitPane: React.FC<GitPaneProps> = ({
   aiCommitDraft,
   onRunAiWorkflow,
   onAttachAiContext,
+  canSendHostMessage = false,
+  onSendHostPrompt,
   onToast,
 }) => {
   const [subTab, setSubTab] = useState<'changes' | 'history'>('history');
@@ -120,6 +126,14 @@ export const GitPane: React.FC<GitPaneProps> = ({
     open: boolean;
     cutoff: MergeChainCutoff | null;
   }>({ open: false, cutoff: null });
+
+  // 自动分步提交（1:1 复刻 agy-steps：三档执行 + 1.2s 状态轮询 + 实时横幅）
+  const [autoCommitAvailable, setAutoCommitAvailable] = useState<boolean>(true);
+  const [autoCommitJob, setAutoCommitJob] = useState<GitAutoCommitJobDto | null>(null);
+  const [pushAfterAutoCommit, setPushAfterAutoCommit] = useState<boolean>(false);
+  const [acTickNow, setAcTickNow] = useState<number>(() => Date.now());
+  const [uncommittedTasks, setUncommittedTasks] = useState<Array<{ id: string; plan: string }>>([]);
+  const prevAcStatusRef = useRef<string | null>(null);
 
   const pathRef = useRef(projectPath);
   const selectedWorkingRef = useRef(selectedWorking);
@@ -405,9 +419,87 @@ export const GitPane: React.FC<GitPaneProps> = ({
     setSelectedCommitFile(null);
     setCommitDiff(null);
     setCommitDiffError(null);
+    setAutoCommitJob(null);
+    setUncommittedTasks([]);
+    prevAcStatusRef.current = null;
     commitsRef.current = [];
     void loadBundle(projectPath, { initial: true, ref: '', search: '', filePath: '' });
-  }, [loadBundle, projectPath]);
+    void transport
+      .gitAutoCommitStatus(projectPath)
+      .then((res) => {
+        if (pathRef.current !== projectPath) return;
+        setAutoCommitAvailable(res.available);
+        setAutoCommitJob(res.job);
+        prevAcStatusRef.current = res.job?.status ?? null;
+      })
+      .catch(() => {});
+  }, [loadBundle, projectPath, transport]);
+
+  // 运行中每 1.2 秒轮询一次纯 Rust AutoCommitRunner，结束时自动刷新 Git 与项目摘要
+  useEffect(() => {
+    if (!autoCommitJob || autoCommitJob.status !== 'running') return;
+    let disposed = false;
+    const pollId = window.setInterval(() => {
+      setAcTickNow(Date.now());
+      void transport
+        .gitAutoCommitStatus(projectPath)
+        .then((res) => {
+          if (disposed || pathRef.current !== projectPath) return;
+          setAutoCommitAvailable(res.available);
+          setAutoCommitJob(res.job);
+          const prevStatus = prevAcStatusRef.current;
+          const nextStatus = res.job?.status ?? null;
+          prevAcStatusRef.current = nextStatus;
+          if (prevStatus === 'running' && nextStatus && nextStatus !== 'running') {
+            void loadBundle(projectPath, { silent: true });
+            onGitMutated();
+            if (nextStatus === 'succeeded') {
+              onToast(res.job?.phase || 'AI 自动分步提交已完成');
+            } else if (nextStatus === 'failed') {
+              onToast(`自动提交失败：${res.job?.error || '请检查 CLI 状态'}`, { tone: 'error' });
+            } else if (nextStatus === 'cancelled') {
+              onToast('已取消自动提交任务');
+            }
+          }
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => {
+      disposed = true;
+      window.clearInterval(pollId);
+    };
+  }, [autoCommitJob, loadBundle, onGitMutated, onToast, projectPath, transport]);
+
+  // 位于 step/N.M 分支时，懒加载该分段尚未提交的小步任务供本地变更快填
+  useEffect(() => {
+    const segId = overview?.stepContext?.segmentId;
+    if (!segId) {
+      setUncommittedTasks([]);
+      return;
+    }
+    let cancelled = false;
+    void transport
+      .stepsLoadWorkspace({ repoPath: projectPath })
+      .then((ws) => {
+        if (cancelled || !ws.found) return;
+        for (const st of ws.steps) {
+          const seg = st.segments.find((s) => s.id === segId);
+          if (seg) {
+            setUncommittedTasks(
+              seg.tasks
+                .filter((t) => t.commits.length === 0)
+                .map((t) => ({ id: t.id, plan: t.plan })),
+            );
+            return;
+          }
+        }
+        setUncommittedTasks([]);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [overview?.stepContext?.segmentId, projectPath, status?.counts.total, transport]);
 
   // 响应 Rust 文件监听器推送（300ms 防抖静默刷新）
   useEffect(() => {
@@ -730,6 +822,72 @@ export const GitPane: React.FC<GitPaneProps> = ({
     [loadBundle, onGitMutated, onToast, projectPath, transport],
   );
 
+  const handleStartAutoCommit = useCallback(
+    async (opts: { split: boolean; push: boolean }) => {
+      const branch = overview?.branch || 'HEAD';
+      const cmd = `/auto-commit${opts.split ? ' split' : ''}${opts.push ? ' push' : ''}`;
+      const prompt = `${cmd} 请对仓库 \`${projectPath}\`（分支 \`${branch}\`）的本地变更按功能分步中文提交${opts.push ? '并推送到远端' : '（仅本地不推送）'}。`;
+
+      // 档位 1：AGY 侧栏具备对话发送能力时直接注入当前会话
+      if (canSendHostMessage && onSendHostPrompt) {
+        try {
+          await onSendHostPrompt(`自动分步提交 (${branch})`, prompt);
+          onToast(`已向当前对话发送 ${cmd}`);
+          return;
+        } catch {
+          // 失败时无缝回退至档位 2 本地纯 Rust 执行器
+        }
+      }
+
+      // 档位 2：桌面端与 AGY 全局视图走纯 Rust AutoCommitRunner 后台执行
+      try {
+        const job = await transport.gitAutoCommitStart({
+          repoPath: projectPath,
+          branch,
+          split: opts.split,
+          push: opts.push,
+        });
+        setAutoCommitJob(job);
+        prevAcStatusRef.current = job.status;
+        setAcTickNow(Date.now());
+        onToast(opts.push ? '已启动 AI 自动分步提交（完成后推送）' : '已启动 AI 自动分步提交');
+      } catch (err) {
+        // 档位 3：未检测到本地 CLI 时复制指令到剪贴板兜底
+        const msg = err instanceof Error ? err.message : String(err);
+        if (navigator.clipboard) {
+          void navigator.clipboard.writeText(prompt).catch(() => {});
+          onToast(`${msg}；已将 ${cmd} 指令复制到剪贴板`, { tone: 'error' });
+        } else {
+          onToast(msg, { tone: 'error' });
+        }
+      }
+    },
+    [canSendHostMessage, onSendHostPrompt, onToast, overview?.branch, projectPath, transport],
+  );
+
+  const handleCancelAutoCommit = useCallback(async () => {
+    try {
+      const res = await transport.gitAutoCommitCancel(projectPath);
+      setAutoCommitJob(res.job);
+      prevAcStatusRef.current = res.job?.status ?? null;
+      if (res.cancelled) {
+        onToast('正在中止自动提交任务...');
+      }
+    } catch (err) {
+      onToast(`取消失败：${err instanceof Error ? err.message : String(err)}`, { tone: 'error' });
+    }
+  }, [onToast, projectPath, transport]);
+
+  const handleDismissAutoCommit = useCallback(async () => {
+    try {
+      await transport.gitAutoCommitDismiss(projectPath);
+      setAutoCommitJob(null);
+      prevAcStatusRef.current = null;
+    } catch {
+      setAutoCommitJob(null);
+    }
+  }, [projectPath, transport]);
+
   const handleToggleIgnoreWhitespace = useCallback(() => {
     setIgnoreWhitespace((prev) => {
       const next = !prev;
@@ -881,6 +1039,36 @@ export const GitPane: React.FC<GitPaneProps> = ({
 
               <button
                 type="button"
+                className={`tool-btn auto-commit-tool-btn ${
+                  autoCommitJob?.status === 'running' ? 'is-running' : ''
+                }`}
+                disabled={
+                  actionBusy ||
+                  autoCommitJob?.status === 'running' ||
+                  totalDirty === 0
+                }
+                onClick={() =>
+                  void handleStartAutoCommit({ split: true, push: pushAfterAutoCommit })
+                }
+                title={
+                  totalDirty === 0
+                    ? '当前工作区干净，无需自动提交'
+                    : pushAfterAutoCommit
+                      ? '按功能拆分暂存并中文分步提交后推送'
+                      : '按功能拆分暂存并中文分步提交（仅本地不推送）'
+                }
+              >
+                <IconSparkle size={12} />
+                <span className="btn-label">
+                  {autoCommitJob?.status === 'running' ? '自动提交中...' : '自动提交'}
+                </span>
+                {totalDirty > 0 && autoCommitJob?.status !== 'running' && (
+                  <span className="auto-commit-count mono">{totalDirty}</span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 className="tool-btn merge-tool-btn"
                 disabled={!canMergeChain || actionBusy}
                 onClick={() => setMergeChainDialog({ open: true, cutoff: null })}
@@ -907,6 +1095,53 @@ export const GitPane: React.FC<GitPaneProps> = ({
           </button>
         </div>
       </div>
+
+      {autoCommitJob && (
+        <div className={`wb-auto-commit-banner is-${autoCommitJob.status}`}>
+          {autoCommitJob.status === 'running' && <span className="ac-spinner" />}
+          <span className="wb-ac-title">
+            {autoCommitJob.status === 'running'
+              ? 'AI 自动分步提交'
+              : autoCommitJob.status === 'succeeded'
+                ? '自动提交已完成'
+                : autoCommitJob.status === 'cancelled'
+                  ? '自动提交已取消'
+                  : '自动提交失败'}
+          </span>
+          <span
+            className="wb-ac-phase"
+            title={autoCommitJob.error || autoCommitJob.summary || autoCommitJob.phase}
+          >
+            {autoCommitJob.status === 'failed'
+              ? autoCommitJob.error || autoCommitJob.phase
+              : autoCommitJob.status === 'succeeded' && autoCommitJob.summary
+                ? `${autoCommitJob.phase} · ${autoCommitJob.summary.replace(/\s+/g, ' ')}`
+                : autoCommitJob.phase}
+          </span>
+          {autoCommitJob.status === 'running' ? (
+            <>
+              <span className="ac-elapsed mono">
+                {Math.max(0, Math.floor((acTickNow - autoCommitJob.startedAt) / 1000))}s
+              </span>
+              <button
+                type="button"
+                className="btn ac-cancel-btn"
+                onClick={() => void handleCancelAutoCommit()}
+              >
+                取消
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn ac-cancel-btn"
+              onClick={() => void handleDismissAutoCommit()}
+            >
+              关闭
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="workbench-body">
         {loading ? (
@@ -953,11 +1188,17 @@ export const GitPane: React.FC<GitPaneProps> = ({
             }}
             onSwitchToHistory={() => setSubTab('history')}
             stepContext={overview?.stepContext ?? null}
+            uncommittedTasks={uncommittedTasks}
             onJumpToStep={onJumpToStep}
             onJumpToFile={onJumpToFile}
             aiCommitDraft={aiCommitDraft}
             onRunAiWorkflow={onRunAiWorkflow}
             onAttachAiContext={onAttachAiContext}
+            autoCommitJob={autoCommitJob}
+            autoCommitAvailable={autoCommitAvailable}
+            pushAfterAutoCommit={pushAfterAutoCommit}
+            onTogglePushAfterAutoCommit={setPushAfterAutoCommit}
+            onStartAutoCommit={(opts) => void handleStartAutoCommit(opts)}
           />
         ) : (
           <HistoryView

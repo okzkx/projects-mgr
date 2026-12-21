@@ -2,7 +2,7 @@
 
 在纯 Rust 业务层 1:1 移植 `agy-steps` 的后台自动分步提交执行器，并在 Git 管理工作台补齐 `Push` 勾选、常显发光 `✨ 自动提交` 按钮、顶栏触发入口与实时进度条横幅（解决 AGY 全屏视图因 `aiMode === 'disabled'` 看不到自动提交的问题），最后以 6 视角真机截图完成步骤 11 整体终验。
 
-> 状态：**⬜ 待开工（2026-12-21 已立案）** ｜ 归属：[11.4 Git自动分步提交引擎与工作台1比1移植agy-steps](README.md) ｜ 上级：[步骤 11](../README.md)
+> 状态：**✅ 已收官（2026-12-21）** ｜ 归属：[11.4 Git自动分步提交引擎与工作台1比1移植agy-steps](README.md) ｜ 上级：[步骤 11](../README.md)
 
 ## 一、小步拆解与验收标准
 
@@ -16,4 +16,10 @@
 
 ### 11.4.3 全仓回归、双宿 Release 构建与 6 视角真机终验
 - **打算怎么做**：执行全仓 TypeScript、双宿构建、Clippy 零警告与全部 Rust 测试；重编 Release `projects-mgr-mcp.exe` 与 `projects-mgr.exe`；完成 6 张真实截图并逐张调用看图工具审图：① 桌面 Release `projects-mgr` 多项目视图（100%，`WM_CLOSE` `ExitCode=0`）、② 桌面 Release `bevy` 视图（100%，`WM_CLOSE` `ExitCode=0`）、③ AGY 浅色 `projects-mgr` 开发步骤视图、④ AGY 浅色 `bevy` 步骤 19 展开 `19.3`（验证侧栏 150 段准确、5 篇关联文档、`.seg-body` 含计划与尚未开工及施工计划按钮）、⑤ AGY 浅色 Git 管理本地变更（验证 `Push` 勾选、发光 `✨ 自动提交` 与顶栏入口清晰可见）、⑥ AGY 深色窄栏（验证宿主门控与文字对比度）。最后执行 `scripts/link-agy-plugin.ps1 -SkipBuild` 确认插件链接完好。
-- **验收标准**：Clippy 零警告、全仓测试全绿、6 张真机审图全部达标、`WM_CLOSE` `ExitCode=0`、工作区零未追踪临时文件。
+- **验收标准**：Clippy 零警告、全仓测试全绿、6 张真机截图审图全部达标、`WM_CLOSE` `ExitCode=0`、工作区零未追踪临时文件。
+
+## 二、实测与验收记录（2026-12-21）
+
+- [x] `11.4.1`（`44685d1`）：纯 Rust `AutoCommitRunner` 与 Tauri / MCP 双宿 4 接口全量落地，新增 3 项自动提交单测与 `m9_mcp_server_tests` 校验，Clippy 零警告、125 项测试全绿。
+- [x] `11.4.2`（`6e7f483`）：Git 工作台 1:1 补齐 `Push` 开关、常显发光 `✨ 自动提交`、顶栏带脏数入口、1.2 秒轮询 `.wb-auto-commit-banner` 实时进度条与未提交 `N.M.K` 回填芯片，`typecheck`、`build:all` 与解耦/作用域审计零违规。
+- [x] `11.4.3`：重编双宿 Release 产物并完成 6 张实机截图审图（桌面版 `projects-mgr` 与 `bevy` 均 `WM_CLOSE` `ExitCode=0`；AGY 浅色 `projects-mgr`、`bevy` 步骤 19 展开 `19.3`、AGY 全局 Git 自动提交视图、AGY 深色窄栏均逐张核验通过），本机 AGY 插件幂等链接完好。

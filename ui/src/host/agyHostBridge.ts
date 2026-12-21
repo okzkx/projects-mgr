@@ -77,9 +77,9 @@ export class AgyHostBridge implements HostBridge {
   readonly canControlWindow = false;
   readonly canToggleTheme = false;
   readonly canZoomUi = false;
+  readonly canSendMessage: boolean;
 
   private readonly app: McpApp;
-  private readonly canSendMessage: boolean;
   private readonly canUpdateContext: boolean;
   private themeVars: Record<string, string> = {};
   private themeMode: 'light' | 'dark' | null = null;

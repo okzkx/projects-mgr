@@ -51,6 +51,10 @@ import type {
   ShortcutEntryDto,
 } from '../types/navigation';
 import type {
+  GitAutoCommitCancelDto,
+  GitAutoCommitJobDto,
+  GitAutoCommitStartReq,
+  GitAutoCommitStatusDto,
   GitBranchCheckoutReq,
   GitBranchCreateReq,
   GitBranchDeleteReq,
@@ -148,6 +152,10 @@ export interface ProjectsMgrTransport {
   gitPushBranch(repoPath: string): Promise<string>;
   gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto>;
   gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto>;
+  gitAutoCommitStatus(repoPath: string): Promise<GitAutoCommitStatusDto>;
+  gitAutoCommitStart(req: GitAutoCommitStartReq): Promise<GitAutoCommitJobDto>;
+  gitAutoCommitCancel(repoPath: string): Promise<GitAutoCommitCancelDto>;
+  gitAutoCommitDismiss(repoPath: string): Promise<boolean>;
 
   // 开发步骤专题
   stepsLoadWorkspace(req: StepsWorkspaceReq): Promise<StepsWorkspaceDto>;
