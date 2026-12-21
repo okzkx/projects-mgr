@@ -2346,6 +2346,21 @@
 }
 
 /* 三视角分类文档库 */
+.pm-root .pane-steps .git-readonly-pill.is-link,
+.pm-root .pane-steps .commit-readonly-pill.is-link,
+.pm-root .pane-steps .fix-loc-chip.is-link {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  transition: filter 0.12s, border-color 0.12s;
+}
+
+.pm-root .pane-steps .git-readonly-pill.is-link:hover,
+.pm-root .pane-steps .commit-readonly-pill.is-link:hover,
+.pm-root .pane-steps .fix-loc-chip.is-link:hover {
+  border-color: var(--accent);
+  filter: brightness(0.95);
+}
+
 .pm-root .pane-steps .perspective-group {
   display: inline-flex;
   border: 1px solid var(--border);

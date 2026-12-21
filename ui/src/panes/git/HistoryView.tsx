@@ -52,6 +52,8 @@ interface HistoryViewProps {
   onChangeDiffMode: (mode: 'unified' | 'split') => void;
   onToggleIgnoreWhitespace: () => void;
   onOpenMergeChain?: (cutoff?: MergeChainCutoff | null) => void;
+  onJumpToStep?: (stepId: number, segmentId?: string | null, taskId?: string | null) => void;
+  onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
 }
 
 function statusTone(status: string): string {
@@ -92,6 +94,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onChangeDiffMode,
   onToggleIgnoreWhitespace,
   onOpenMergeChain,
+  onJumpToStep,
+  onJumpToFile,
 }) => {
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [copiedHash, setCopiedHash] = useState(false);
@@ -267,6 +271,20 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     <div className="commit-cell">
                       <div className="commit-top-line">
                         <RefPillList refs={commit.refs} maxVisible={2} />
+                        {commit.stepBadges && commit.stepBadges.length > 0 && onJumpToStep && (
+                          <button
+                            type="button"
+                            className="step-link-pill"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const b = commit.stepBadges![0];
+                              onJumpToStep(b.stepId, b.segmentId, b.taskId);
+                            }}
+                            title={`点击回跳至开发步骤：${commit.stepBadges[0].label}`}
+                          >
+                            {commit.stepBadges[0].label}
+                          </button>
+                        )}
                         <span className="commit-subject" title={commit.subject}>
                           {commit.subject}
                         </span>
@@ -313,9 +331,21 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               <div className="commit-header-top">
                 <div className="commit-header-title">
                   <h2 className="commit-full-subject">{commitDetail.commit.subject}</h2>
-                  {commitDetail.commit.refs.length > 0 && (
+                  {(commitDetail.commit.refs.length > 0 ||
+                    (commitDetail.commit.stepBadges && commitDetail.commit.stepBadges.length > 0)) && (
                     <div className="commit-refs-wrap">
                       <RefPillList refs={commitDetail.commit.refs} maxVisible={8} />
+                      {commitDetail.commit.stepBadges?.map((b, idx) => (
+                        <button
+                          key={`${b.kind}-${b.label}-${idx}`}
+                          type="button"
+                          className="step-link-pill"
+                          onClick={() => onJumpToStep?.(b.stepId, b.segmentId, b.taskId)}
+                          title={`点击跳回开发步骤看板：${b.label}`}
+                        >
+                          {b.label}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -476,6 +506,18 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 error={diffError}
                 diffMode={diffMode}
                 ignoreWhitespace={ignoreWhitespace}
+                extraHeaderActions={
+                  selectedFile && onJumpToFile ? (
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      onClick={(e) => onJumpToFile(selectedFile.path, e.shiftKey)}
+                      title="在文件专题中预览或编辑此文件（Shift+点击在右侧分屏打开）"
+                    >
+                      <span className="btn-label">打开文件</span>
+                    </button>
+                  ) : null
+                }
                 onChangeDiffMode={onChangeDiffMode}
                 onToggleIgnoreWhitespace={onToggleIgnoreWhitespace}
                 onViewFileHistory={(fp) =>

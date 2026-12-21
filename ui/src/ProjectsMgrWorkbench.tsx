@@ -2,15 +2,20 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './styles/theme.css';
 import './styles/shell.css';
 import { AddProjectModal } from './components/AddProjectModal';
+import { OverviewPane } from './components/OverviewPane';
+import { PaletteModal, type PaletteMode } from './components/PaletteModal';
 import { ProjectSidebar } from './components/ProjectSidebar';
 import { StatusBar } from './components/StatusBar';
 import { ToastBar, type ToastItem } from './components/ToastBar';
 import { TopBar } from './components/TopBar';
 import { TopicPlaceholder } from './components/TopicPlaceholder';
-import { GitPane } from './panes/git/GitPane';
-import { StepsPane } from './panes/steps/StepsPane';
+import { FilesPane, type FileFocusRequest } from './panes/files/FilesPane';
+import { GitPane, type GitFocusRequest } from './panes/git/GitPane';
+import { StepsPane, type StepsFocusRequest } from './panes/steps/StepsPane';
 import type { HostBridge } from './host/types';
 import type { ProjectsMgrTransport } from './transport/types';
+import type { NavigationTarget } from './types/files';
+import type { NavStateDto, PaletteActionDto } from './types/navigation';
 import {
   pathCompareKey,
   type ActiveTopic,
@@ -60,13 +65,40 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
   const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
+  const [filesRefreshNonce, setFilesRefreshNonce] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [hostCssVars, setHostCssVars] = useState<Record<string, string>>(
     () => hostBridge.getHostThemeVariables?.() ?? {},
   );
 
+  // 统一导航栈与跨专题定位状态
+  const [navState, setNavState] = useState<NavStateDto>({
+    canBack: false,
+    canForward: false,
+    len: 0,
+    current: null,
+  });
+  const [stepsFocus, setStepsFocus] = useState<StepsFocusRequest | null>(null);
+  const [gitFocus, setGitFocus] = useState<GitFocusRequest | null>(null);
+  const [filesFocus, setFilesFocus] = useState<FileFocusRequest | null>(null);
+  const [quickOpenNonce, setQuickOpenNonce] = useState(0);
+  const [contentSearchNonce, setContentSearchNonce] = useState(0);
+
+  // 可拖拽左右主副分屏状态
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitRatio, setSplitRatio] = useState(0.54);
+  const [splitDragging, setSplitDragging] = useState(false);
+  const [splitFileFocus, setSplitFileFocus] = useState<FileFocusRequest | null>(null);
+
+  // 全局命令面板 / 跨专题搜索 + 全量 Fetch 状态
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteMode, setPaletteMode] = useState<PaletteMode>('commands');
+  const [fetchingAll, setFetchingAll] = useState(false);
+
   const toastIdRef = useRef(1);
+  const focusSeqRef = useRef(1);
   const saveTimerRef = useRef<number | null>(null);
+  const splitWrapRef = useRef<HTMLDivElement | null>(null);
   const uiStateRef = useRef<UiLayoutState>(uiState);
   uiStateRef.current = uiState;
 
@@ -142,9 +174,21 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           active_topic: resolvedTopic,
         };
         setUiState(mergedUi);
-        setOverviewOpen(Boolean(boot.startup.overview));
+        const initialOverview = Boolean(boot.startup.overview);
+        setOverviewOpen(initialOverview);
+        if (boot.startup.open_file && resolvedProject) {
+          const openTarget = boot.startup.open_file.replace(/\\/g, '/');
+          setFilesFocus({ relPath: openTarget, line: null, nonce: focusSeqRef.current++ });
+        }
         setLastUpdatedAt(Date.now());
         setLoading(false);
+
+        const initTarget: NavigationTarget = initialOverview
+          ? { kind: 'overview' }
+          : resolvedProject
+            ? { kind: 'project_topic', project_path: resolvedProject, topic: resolvedTopic }
+            : { kind: 'overview' };
+        void transport.navPush(initTarget).then(setNavState).catch(() => {});
       })
       .catch((err) => {
         if (!active) return;
@@ -166,6 +210,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       if (pathCompareKey(ev.path) === pathCompareKey(uiStateRef.current.last_selected_project)) {
         setGitRefreshNonce((n) => n + 1);
         setStepsRefreshNonce((n) => n + 1);
+        setFilesRefreshNonce((n) => n + 1);
       }
       setLastUpdatedAt(Date.now());
     });
@@ -206,36 +251,236 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     void hostBridge.setWindowTitle(title);
   }, [activeProject, hostBridge]);
 
-  // 桌面全量档基础快捷键（Ctrl+B 折叠侧栏）
-  useEffect(() => {
-    if (hostBridge.shortcutProfile !== 'desktop_full') return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+  const switchProjectSilent = useCallback(
+    (projectPath: string) => {
+      if (pathCompareKey(projectPath) === pathCompareKey(uiStateRef.current.last_selected_project)) {
+        return;
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hostBridge.shortcutProfile, persistUiPatch]);
-
-  const handleSelectProject = useCallback(
-    (path: string) => {
-      setOverviewOpen(false);
-      persistUiPatch({ last_selected_project: path }, true);
+      setSplitOpen(false);
+      setSplitFileFocus(null);
+      persistUiPatch({ last_selected_project: projectPath }, true);
       void transport
-        .selectProject(path)
+        .selectProject(projectPath)
         .then((snap) => {
           setWorkspace(snap);
           setLastUpdatedAt(Date.now());
         })
-        .catch((err) => {
-          pushToast(`切换项目失败：${err instanceof Error ? err.message : String(err)}`, {
-            tone: 'error',
-          });
-        });
+        .catch(() => {});
     },
-    [persistUiPatch, pushToast, transport],
+    [persistUiPatch, transport],
+  );
+
+  // 集中式跨专题统一导航路由器（所有 6 向双向跳转 + 前进/后退 + 总览/命令面板统一收口于此）
+  const applyNavigationTarget = useCallback(
+    (target: NavigationTarget, recordHistory = true) => {
+      const nonce = focusSeqRef.current++;
+
+      if (recordHistory) {
+        void transport.navPush(target).then(setNavState).catch(() => {});
+      }
+
+      switch (target.kind) {
+        case 'overview':
+          setOverviewOpen(true);
+          break;
+        case 'project_topic':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: target.topic }, true);
+          break;
+        case 'step_segment':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'steps' }, true);
+          setStepsFocus({
+            subTab: 'roadmap',
+            stepId: target.step_id,
+            segmentId: target.segment_id,
+            nonce,
+          });
+          break;
+        case 'step_doc':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'steps' }, true);
+          setStepsFocus({ subTab: 'roadmap', docPath: target.rel_path, nonce });
+          break;
+        case 'step_registry':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'steps' }, true);
+          setStepsFocus({ subTab: target.sub_tab, nonce });
+          break;
+        case 'git_commit':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'git' }, true);
+          setGitFocus({
+            tab: 'history',
+            oid: target.oid,
+            branchFilter: target.branch_filter,
+            fileFilter: target.file_filter,
+            nonce,
+          });
+          break;
+        case 'git_change_file':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          persistUiPatch({ last_selected_project: target.project_path, active_topic: 'git' }, true);
+          setGitFocus({
+            tab: 'changes',
+            workingFile: target.rel_path,
+            nonce,
+          });
+          break;
+        case 'file_location':
+          switchProjectSilent(target.project_path);
+          setOverviewOpen(false);
+          if (target.open_in_split) {
+            setSplitOpen(true);
+            setSplitFileFocus({ relPath: target.rel_path, line: target.line, nonce });
+          } else {
+            persistUiPatch(
+              { last_selected_project: target.project_path, active_topic: 'files' },
+              true,
+            );
+            setFilesFocus({ relPath: target.rel_path, line: target.line, nonce });
+          }
+          break;
+      }
+    },
+    [persistUiPatch, switchProjectSilent, transport],
+  );
+
+  const handleGoBack = useCallback(() => {
+    void transport
+      .navBack()
+      .then((res) => {
+        setNavState(res.state);
+        if (res.target) applyNavigationTarget(res.target, false);
+      })
+      .catch(() => {});
+  }, [applyNavigationTarget, transport]);
+
+  const handleGoForward = useCallback(() => {
+    void transport
+      .navForward()
+      .then((res) => {
+        setNavState(res.state);
+        if (res.target) applyNavigationTarget(res.target, false);
+      })
+      .catch(() => {});
+  }, [applyNavigationTarget, transport]);
+
+  // 键盘快捷键（尊重 HostBridge.shortcutProfile：embedded_safe 避让宿主冲突键位，desktop_full 启用全量键位）
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          handleGoBack();
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          handleGoForward();
+          return;
+        }
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        // Ctrl+K 跨专题聚合检索（双档安全可用）
+        if (!e.shiftKey && k === 'k') {
+          e.preventDefault();
+          setPaletteMode('cross_search');
+          setPaletteOpen(true);
+          return;
+        }
+        if (hostBridge.shortcutProfile !== 'desktop_full') return;
+
+        if (e.shiftKey && k === 'p') {
+          e.preventDefault();
+          setPaletteMode('commands');
+          setPaletteOpen(true);
+        } else if (!e.shiftKey && k === 'b') {
+          e.preventDefault();
+          persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+        } else if (!e.shiftKey && k === '0') {
+          e.preventDefault();
+          applyNavigationTarget({ kind: 'overview' });
+        } else if (!e.shiftKey && k === '1' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'steps',
+          });
+        } else if (!e.shiftKey && k === '2' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'git',
+          });
+        } else if (!e.shiftKey && k === '3' && activeProject) {
+          e.preventDefault();
+          applyNavigationTarget({
+            kind: 'project_topic',
+            project_path: activeProject.path,
+            topic: 'files',
+          });
+        } else if (!e.shiftKey && k === 'p' && activeProject) {
+          e.preventDefault();
+          setOverviewOpen(false);
+          persistUiPatch({ active_topic: 'files' }, true);
+          setQuickOpenNonce((n) => n + 1);
+        } else if (e.shiftKey && k === 'f' && activeProject) {
+          e.preventDefault();
+          setOverviewOpen(false);
+          persistUiPatch({ active_topic: 'files' }, true);
+          setContentSearchNonce((n) => n + 1);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeProject,
+    applyNavigationTarget,
+    handleGoBack,
+    handleGoForward,
+    hostBridge.shortcutProfile,
+    persistUiPatch,
+  ]);
+
+  // 左右分屏拖拽调整比例
+  const handleStartSplitDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setSplitDragging(true);
+    const onMove = (mv: MouseEvent) => {
+      const box = splitWrapRef.current?.getBoundingClientRect();
+      if (!box || box.width <= 0) return;
+      const ratio = (mv.clientX - box.left) / box.width;
+      setSplitRatio(Math.min(0.72, Math.max(0.3, ratio)));
+    };
+    const onUp = () => {
+      setSplitDragging(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleSelectProject = useCallback(
+    (path: string) => {
+      applyNavigationTarget({
+        kind: 'project_topic',
+        project_path: path,
+        topic: uiStateRef.current.active_topic,
+      });
+    },
+    [applyNavigationTarget],
   );
 
   const handleRefreshAll = useCallback(() => {
@@ -363,6 +608,194 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [persistUiPatch],
   );
 
+  const handleFetchAllRepos = useCallback(() => {
+    if (fetchingAll) return;
+    setFetchingAll(true);
+    void transport
+      .gitFetchAllRepos()
+      .then((res) => {
+        pushToast(
+          `全量 Git Fetch 完成：成功 ${res.fetched} 个，跳过 ${res.skipped} 个，失败 ${res.failed} 个`,
+          { tone: res.failed > 0 ? 'error' : 'info' },
+        );
+        handleRefreshAll();
+      })
+      .catch((err) => {
+        pushToast(`全量 Fetch 失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      })
+      .finally(() => setFetchingAll(false));
+  }, [fetchingAll, handleRefreshAll, pushToast, transport]);
+
+  const handleExecutePaletteAction = useCallback(
+    (action: PaletteActionDto) => {
+      switch (action.kind) {
+        case 'navigate':
+          applyNavigationTarget(action.target);
+          break;
+        case 'toggle_sidebar':
+          persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+          break;
+        case 'toggle_split_files':
+          setOverviewOpen(false);
+          setSplitOpen((v) => !v);
+          break;
+        case 'refresh_all':
+          handleRefreshAll();
+          break;
+        case 'fetch_all':
+          handleFetchAllRepos();
+          break;
+        case 'open_add_project':
+          setAddModalOpen(true);
+          break;
+        case 'switch_theme':
+          handleChangeTheme(action.theme_id);
+          break;
+        case 'open_quick_open':
+          if (activeProject) {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: 'files' }, true);
+            setQuickOpenNonce((n) => n + 1);
+          }
+          break;
+        case 'open_content_search':
+          if (activeProject) {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: 'files' }, true);
+            setContentSearchNonce((n) => n + 1);
+          }
+          break;
+        case 'toggle_chat_drawer':
+        case 'open_settings':
+        case 'open_shortcuts':
+          pushToast('大模型设置、快捷键速查与 AI 对话抽屉将在分段 8.5 接入。');
+          break;
+      }
+    },
+    [
+      activeProject,
+      applyNavigationTarget,
+      handleChangeTheme,
+      handleFetchAllRepos,
+      handleRefreshAll,
+      persistUiPatch,
+      pushToast,
+    ],
+  );
+
+  const renderPrimaryTopicPane = () => {
+    if (!activeProject) return null;
+    if (uiState.active_topic === 'steps') {
+      return (
+        <StepsPane
+          projectPath={activeProject.path}
+          transport={transport}
+          projectChangeNonce={stepsRefreshNonce}
+          focusRequest={stepsFocus}
+          onJumpToGitBranch={(branch) =>
+            applyNavigationTarget({
+              kind: 'git_commit',
+              project_path: activeProject.path,
+              oid: null,
+              branch_filter: branch,
+              file_filter: null,
+            })
+          }
+          onJumpToGitCommit={(oid) =>
+            applyNavigationTarget({
+              kind: 'git_commit',
+              project_path: activeProject.path,
+              oid,
+              branch_filter: null,
+              file_filter: null,
+            })
+          }
+          onJumpToFile={(relPath, line, openInSplit) =>
+            applyNavigationTarget({
+              kind: 'file_location',
+              project_path: activeProject.path,
+              rel_path: relPath,
+              line: line ?? null,
+              open_in_split: Boolean(openInSplit),
+            })
+          }
+          onToast={pushToast}
+        />
+      );
+    }
+    if (uiState.active_topic === 'git') {
+      return (
+        <GitPane
+          projectPath={activeProject.path}
+          transport={transport}
+          projectChangeNonce={gitRefreshNonce}
+          focusRequest={gitFocus}
+          onGitMutated={() => handleRefreshOne(activeProject.path)}
+          onRefreshAllProjects={handleRefreshAll}
+          onJumpToStep={(stepId, segmentId, taskId) =>
+            applyNavigationTarget({
+              kind: 'step_segment',
+              project_path: activeProject.path,
+              step_id: stepId,
+              segment_id: segmentId ?? null,
+              highlight_task: taskId ?? null,
+            })
+          }
+          onJumpToFile={(relPath, openInSplit) =>
+            applyNavigationTarget({
+              kind: 'file_location',
+              project_path: activeProject.path,
+              rel_path: relPath,
+              line: null,
+              open_in_split: Boolean(openInSplit),
+            })
+          }
+          onToast={pushToast}
+        />
+      );
+    }
+    return (
+      <FilesPane
+        projectPath={activeProject.path}
+        transport={transport}
+        projectChangeNonce={filesRefreshNonce}
+        focusRequest={filesFocus}
+        quickOpenNonce={quickOpenNonce}
+        contentSearchNonce={contentSearchNonce}
+        onNavigateSteps={(target) => applyNavigationTarget(target)}
+        onNavigateGitFileHistory={(relPath) =>
+          applyNavigationTarget({
+            kind: 'git_commit',
+            project_path: activeProject.path,
+            oid: null,
+            branch_filter: null,
+            file_filter: relPath,
+          })
+        }
+        onNavigateGitChangeFile={(relPath) =>
+          applyNavigationTarget({
+            kind: 'git_change_file',
+            project_path: activeProject.path,
+            rel_path: relPath,
+          })
+        }
+        onOpenInSplit={(relPath, line) =>
+          applyNavigationTarget({
+            kind: 'file_location',
+            project_path: activeProject.path,
+            rel_path: relPath,
+            line: line ?? null,
+            open_in_split: true,
+          })
+        }
+        onFileSaved={() => handleRefreshOne(activeProject.path)}
+        onToast={pushToast}
+      />
+    );
+  };
+
   return (
     <div
       className="pm-root"
@@ -377,17 +810,41 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         overviewOpen={overviewOpen}
         themeId={uiState.theme_id}
         refreshing={refreshing}
+        canGoBack={navState.canBack}
+        canGoForward={navState.canForward}
+        splitOpen={splitOpen}
         onToggleSidebar={() =>
           persistUiPatch({ sidebar_collapsed: !uiState.sidebar_collapsed }, true)
         }
+        onGoBack={handleGoBack}
+        onGoForward={handleGoForward}
+        onToggleSplit={() => setSplitOpen((v) => !v)}
         onSelectTopic={(topic) => {
-          setOverviewOpen(false);
-          persistUiPatch({ active_topic: topic }, true);
+          if (activeProject) {
+            applyNavigationTarget({
+              kind: 'project_topic',
+              project_path: activeProject.path,
+              topic,
+            });
+          } else {
+            setOverviewOpen(false);
+            persistUiPatch({ active_topic: topic }, true);
+          }
         }}
-        onToggleOverview={() => setOverviewOpen((v) => !v)}
+        onToggleOverview={() => {
+          if (overviewOpen) {
+            setOverviewOpen(false);
+          } else {
+            applyNavigationTarget({ kind: 'overview' });
+          }
+        }}
         onChangeTheme={handleChangeTheme}
         onRefreshAll={handleRefreshAll}
         onOpenAddModal={() => setAddModalOpen(true)}
+        onOpenPalette={(mode) => {
+          setPaletteMode(mode);
+          setPaletteOpen(true);
+        }}
       />
 
       <div className="pm-body">
@@ -412,13 +869,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
         <main
           className={`pm-main ${
-            !fatalError &&
-            !loading &&
-            !overviewOpen &&
-            activeProject &&
-            (uiState.active_topic === 'git' || uiState.active_topic === 'steps')
-              ? 'is-pane'
-              : ''
+            !fatalError && !loading && !overviewOpen && activeProject ? 'is-pane' : ''
           }`}
         >
           {fatalError ? (
@@ -429,21 +880,67 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             <div className="pm-placeholder-wrap">
               <div className="pm-slot-note">正在加载本地项目清册与监控摘要...</div>
             </div>
-          ) : !overviewOpen && activeProject && uiState.active_topic === 'steps' ? (
-            <StepsPane
-              projectPath={activeProject.path}
-              transport={transport}
-              projectChangeNonce={stepsRefreshNonce}
-              onToast={pushToast}
-            />
-          ) : !overviewOpen && activeProject && uiState.active_topic === 'git' ? (
-            <GitPane
-              projectPath={activeProject.path}
-              transport={transport}
-              projectChangeNonce={gitRefreshNonce}
-              onGitMutated={() => handleRefreshOne(activeProject.path)}
-              onRefreshAllProjects={handleRefreshAll}
-              onToast={pushToast}
+          ) : !overviewOpen && activeProject ? (
+            splitOpen ? (
+              <div className="pm-split-wrap" ref={splitWrapRef}>
+                <div className="pm-split-primary" style={{ width: `${splitRatio * 100}%` }}>
+                  {renderPrimaryTopicPane()}
+                </div>
+                <div
+                  className={`pm-split-handle ${splitDragging ? 'is-dragging' : ''}`}
+                  onMouseDown={handleStartSplitDrag}
+                  title="左右拖拽调整分屏比例"
+                />
+                <div className="pm-split-secondary">
+                  <FilesPane
+                    projectPath={activeProject.path}
+                    transport={transport}
+                    projectChangeNonce={filesRefreshNonce}
+                    compactMode
+                    focusRequest={splitFileFocus}
+                    onCloseSplit={() => setSplitOpen(false)}
+                    onNavigateSteps={(target) => applyNavigationTarget(target)}
+                    onNavigateGitFileHistory={(relPath) =>
+                      applyNavigationTarget({
+                        kind: 'git_commit',
+                        project_path: activeProject.path,
+                        oid: null,
+                        branch_filter: null,
+                        file_filter: relPath,
+                      })
+                    }
+                    onNavigateGitChangeFile={(relPath) =>
+                      applyNavigationTarget({
+                        kind: 'git_change_file',
+                        project_path: activeProject.path,
+                        rel_path: relPath,
+                      })
+                    }
+                    onFileSaved={() => handleRefreshOne(activeProject.path)}
+                    onToast={pushToast}
+                  />
+                </div>
+              </div>
+            ) : (
+              renderPrimaryTopicPane()
+            )
+          ) : overviewOpen ? (
+            <OverviewPane
+              projects={workspace?.projects ?? []}
+              summaries={workspace?.summaries ?? {}}
+              parentHints={workspace?.parent_hints ?? {}}
+              refreshing={refreshing}
+              fetchingAll={fetchingAll}
+              onRefreshAll={handleRefreshAll}
+              onFetchAll={handleFetchAllRepos}
+              onOpenAddModal={() => setAddModalOpen(true)}
+              onOpenProjectTopic={(projectPath, topic) =>
+                applyNavigationTarget({
+                  kind: 'project_topic',
+                  project_path: projectPath,
+                  topic,
+                })
+              }
             />
           ) : (
             <TopicPlaceholder
@@ -476,6 +973,16 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onAddedSingle={handleAddedSingle}
         onAddedBatch={handleAddedBatch}
         onImportedLegacy={handleImportedLegacy}
+      />
+
+      <PaletteModal
+        open={paletteOpen}
+        mode={paletteMode}
+        activeProjectPath={activeProject?.path ?? null}
+        transport={transport}
+        onChangeMode={setPaletteMode}
+        onClose={() => setPaletteOpen(false)}
+        onExecuteAction={handleExecutePaletteAction}
       />
 
       <ToastBar toasts={toasts} onDismiss={dismissToast} />

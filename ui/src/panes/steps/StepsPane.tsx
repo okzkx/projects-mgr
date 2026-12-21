@@ -21,10 +21,22 @@ import {
   IconSearch,
 } from './StepsIcons';
 
+export interface StepsFocusRequest {
+  subTab?: StepsSubTab;
+  stepId?: number | null;
+  segmentId?: string | null;
+  docPath?: string | null;
+  nonce: number;
+}
+
 export interface StepsPaneProps {
   projectPath: string;
   transport: ProjectsMgrTransport;
   projectChangeNonce: number;
+  focusRequest?: StepsFocusRequest | null;
+  onJumpToGitCommit?: (oid: string) => void;
+  onJumpToGitBranch?: (branchName: string) => void;
+  onJumpToFile?: (relPath: string, line?: number | null, openInSplit?: boolean) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
 
@@ -45,6 +57,10 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   projectPath,
   transport,
   projectChangeNonce,
+  focusRequest,
+  onJumpToGitCommit,
+  onJumpToGitBranch,
+  onJumpToFile,
   onToast,
 }) => {
   const [workspace, setWorkspace] = useState<StepsWorkspaceDto | null>(null);
@@ -178,6 +194,53 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   const handleOpenDoc = useCallback((relPath: string) => {
     setOpenDocPath(relPath);
   }, []);
+
+  const handleJumpToCodeLocation = useCallback(
+    (rawRef: string, openInSplit: boolean) => {
+      void transport
+        .filesResolveCodeLocation({
+          repoPath: projectPath,
+          rawRef,
+          baseRelPath: workspace?.fixesRelPath ?? null,
+        })
+        .then((loc) => {
+          if (loc) {
+            onJumpToFile?.(loc.relPath, loc.line, openInSplit);
+          } else {
+            onToast(`未在项目中定位到文件：${rawRef}`, { tone: 'error' });
+          }
+        })
+        .catch((err) => {
+          onToast(`定位代码位置失败：${err instanceof Error ? err.message : String(err)}`, {
+            tone: 'error',
+          });
+        });
+    },
+    [onJumpToFile, onToast, projectPath, transport, workspace?.fixesRelPath],
+  );
+
+  // 响应外部跨专题跳转请求（Git -> Steps / Files -> Steps / Palette -> Steps）
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (focusRequest.subTab) {
+      setActiveSubTab(focusRequest.subTab);
+    }
+    if (focusRequest.stepId !== undefined && focusRequest.stepId !== null) {
+      setActiveSubTab('roadmap');
+      setSelectedStepId(focusRequest.stepId);
+      setOpenDocPath(null);
+      if (focusRequest.segmentId !== undefined) {
+        setExpandedSegId(focusRequest.segmentId);
+      }
+      // 如果目标在已收官步骤里，自动展开折叠条方便一眼看到
+      if (workspace?.steps.some((s) => s.id === focusRequest.stepId && s.status === 'completed')) {
+        setCompletedFoldExpanded(true);
+      }
+    }
+    if (focusRequest.docPath) {
+      setOpenDocPath(focusRequest.docPath);
+    }
+  }, [focusRequest, workspace?.steps]);
 
   const handleSearchHit = useCallback(
     (hit: SearchHit) => {
@@ -334,6 +397,8 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                 onToggleCompletedFold={() => setCompletedFoldExpanded((v) => !v)}
                 onSelectStep={handleSelectStep}
                 onOpenDoc={handleOpenDoc}
+                onJumpToGitBranch={onJumpToGitBranch}
+                onJumpToGitCommit={onJumpToGitCommit}
               />
             </div>
 
@@ -346,6 +411,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                   refreshNonce={docRefreshNonce}
                   backLabel="返回步骤详情"
                   onClose={() => setOpenDocPath(null)}
+                  onOpenInFiles={(rel, split) => onJumpToFile?.(rel, null, split)}
                 />
               ) : selectedStep ? (
                 <StepDetailView
@@ -354,6 +420,8 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                   nextSegmentId={workspace.nextSegment}
                   onToggleSegment={handleToggleSegment}
                   onOpenDoc={handleOpenDoc}
+                  onJumpToGitBranch={onJumpToGitBranch}
+                  onJumpToGitCommit={onJumpToGitCommit}
                 />
               ) : (
                 <div className="steps-muted-box">请在左侧选择一个开发步骤查看详情。</div>
@@ -364,7 +432,11 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
           <>
             <div className={`steps-full-col ${openDocPath ? 'has-reader' : ''}`}>
               {activeSubTab === 'fixes' ? (
-                <FixesView workspace={workspace} onOpenDoc={handleOpenDoc} />
+                <FixesView
+                  workspace={workspace}
+                  onOpenDoc={handleOpenDoc}
+                  onJumpToCodeLocation={handleJumpToCodeLocation}
+                />
               ) : activeSubTab === 'extensions' ? (
                 <ExtensionsView
                   workspace={workspace}
@@ -387,6 +459,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                   refreshNonce={docRefreshNonce}
                   backLabel="关闭阅读器"
                   onClose={() => setOpenDocPath(null)}
+                  onOpenInFiles={(rel, split) => onJumpToFile?.(rel, null, split)}
                 />
               </div>
             )}

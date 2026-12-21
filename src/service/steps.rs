@@ -960,13 +960,15 @@ fn extract_markdown_toc(body: &str) -> Vec<StepsTocHeadingDto> {
     out
 }
 
-fn image_mime_for_ext(ext: &str) -> Option<&'static str> {
+pub(crate) fn image_mime_for_ext(ext: &str) -> Option<&'static str> {
     match ext {
         "png" => Some("image/png"),
         "jpg" | "jpeg" => Some("image/jpeg"),
         "gif" => Some("image/gif"),
         "webp" => Some("image/webp"),
         "svg" => Some("image/svg+xml"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
         _ => None,
     }
 }
@@ -999,7 +1001,7 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-fn encode_base64(input: &[u8]) -> String {
+pub(crate) fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {

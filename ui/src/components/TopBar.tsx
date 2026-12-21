@@ -18,12 +18,19 @@ interface TopBarProps {
   overviewOpen: boolean;
   themeId: ThemeId;
   refreshing: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  splitOpen: boolean;
   onToggleSidebar: () => void;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  onToggleSplit: () => void;
   onSelectTopic: (topic: ActiveTopic) => void;
   onToggleOverview: () => void;
   onChangeTheme: (theme: ThemeId) => void;
   onRefreshAll: () => void;
   onOpenAddModal: () => void;
+  onOpenPalette?: (mode: 'commands' | 'cross_search') => void;
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
@@ -40,12 +47,19 @@ export const TopBar: React.FC<TopBarProps> = ({
   overviewOpen,
   themeId,
   refreshing,
+  canGoBack,
+  canGoForward,
+  splitOpen,
   onToggleSidebar,
+  onGoBack,
+  onGoForward,
+  onToggleSplit,
   onSelectTopic,
   onToggleOverview,
   onChangeTheme,
   onRefreshAll,
   onOpenAddModal,
+  onOpenPalette,
 }) => {
   const dirtyCount = activeSummary
     ? activeSummary.git.staged +
@@ -65,6 +79,29 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <IconSidebar size={14} />
         </button>
+
+        <div className="pm-nav-btns">
+          <button
+            type="button"
+            className="pm-icon-btn"
+            disabled={!canGoBack}
+            onClick={onGoBack}
+            title="后退到上一个跨专题位置 (Alt+←)"
+            aria-label="后退"
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            className="pm-icon-btn"
+            disabled={!canGoForward}
+            onClick={onGoForward}
+            title="前进到下一个跨专题位置 (Alt+→)"
+            aria-label="前进"
+          >
+            →
+          </button>
+        </div>
 
         <span className="pm-brand">
           <span className="pm-brand-dot" />
@@ -145,6 +182,28 @@ export const TopBar: React.FC<TopBarProps> = ({
       </nav>
 
       <div className="pm-topbar-right">
+        {onOpenPalette && (
+          <button
+            type="button"
+            className="pm-btn pm-btn-subtle"
+            onClick={() => onOpenPalette('cross_search')}
+            title="跨专题聚合检索 (Ctrl+K) / 命令面板 (Ctrl+Shift+P)"
+          >
+            <span>检索 Ctrl+K</span>
+          </button>
+        )}
+
+        {activeProject && !overviewOpen && (
+          <button
+            type="button"
+            className={`pm-btn pm-btn-subtle ${splitOpen ? 'is-active-pill' : ''}`}
+            onClick={onToggleSplit}
+            title="开启或关闭右侧文件分屏对照"
+          >
+            <span>{splitOpen ? '关闭分屏' : '分屏对照'}</span>
+          </button>
+        )}
+
         <div className="pm-theme-switch" role="radiogroup" aria-label="切换主题">
           {THEME_OPTIONS.map((opt) => (
             <button
