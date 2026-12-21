@@ -10,6 +10,7 @@ interface DocReaderProps {
   transport: ProjectsMgrTransport;
   refreshNonce: number;
   backLabel?: string;
+  embedded?: boolean;
   onClose: () => void;
   onNavigateDoc?: (nextRelPath: string) => void;
   onOpenInFiles?: (relPath: string, openInSplit: boolean) => void;
@@ -27,6 +28,7 @@ export const DocReader: React.FC<DocReaderProps> = ({
   transport,
   refreshNonce,
   backLabel = '返回',
+  embedded = false,
   onClose,
   onNavigateDoc,
   onOpenInFiles,
@@ -190,18 +192,20 @@ export const DocReader: React.FC<DocReaderProps> = ({
   };
 
   return (
-    <div className="doc-reader">
+    <div className={`doc-reader ${embedded ? 'is-embedded' : ''}`}>
       <div className="reader-toolbar">
         <div className="reader-left">
-          <button
-            type="button"
-            className="reader-back-btn"
-            onClick={handleBack}
-            title={history.length > 0 ? '返回上一篇文档' : backLabel}
-          >
-            <IconArrowLeft size={14} />
-            <span>{history.length > 0 ? '上一篇' : backLabel}</span>
-          </button>
+          {(!embedded || history.length > 0) && (
+            <button
+              type="button"
+              className="reader-back-btn"
+              onClick={handleBack}
+              title={history.length > 0 ? '返回上一篇文档' : backLabel}
+            >
+              <IconArrowLeft size={14} />
+              <span>{history.length > 0 ? '上一篇' : backLabel}</span>
+            </button>
+          )}
           <div className="reader-title-block" title={doc?.relPath ?? activePath}>
             <span className="reader-filename">{doc?.name ?? activePath.split('/').pop()}</span>
             <span className="reader-relpath">{doc?.relPath ?? activePath}</span>
@@ -251,15 +255,17 @@ export const DocReader: React.FC<DocReaderProps> = ({
               <span>源码</span>
             </button>
           </div>
-          <button
-            type="button"
-            className="reader-icon-btn"
-            onClick={onClose}
-            title="关闭阅读器"
-            aria-label="关闭阅读器"
-          >
-            <IconClose size={14} />
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              className="reader-icon-btn"
+              onClick={onClose}
+              title="关闭阅读器"
+              aria-label="关闭阅读器"
+            >
+              <IconClose size={14} />
+            </button>
+          )}
         </div>
       </div>
 

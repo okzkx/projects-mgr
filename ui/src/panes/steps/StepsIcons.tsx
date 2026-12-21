@@ -132,3 +132,38 @@ export const IconSparkle: React.FC<IconProps> = ({ size = 14, className }) => (
     <path d="M8 2.2 9.4 6.6 13.8 8 9.4 9.4 8 13.8 6.6 9.4 2.2 8 6.6 6.6 8 2.2Z" />
   </svg>
 );
+
+export const IconPlay: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...base(size, className)}>
+    <path d="M4.5 3.2 12.2 8 4.5 12.8V3.2Z" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconExternal: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...base(size, className)}>
+    <path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9v3.5a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1H7" />
+  </svg>
+);
+
+export const IconCopy: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...base(size, className)}>
+    <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+    <path d="M3.5 10.5H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h6.5a1 1 0 0 1 1 1v.5" />
+  </svg>
+);
+
+export const IconFile: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...base(size, className)}>
+    <path d="M4 2.2h5.5L12.5 5.2v8.6H4V2.2Z" />
+    <path d="M9.5 2.2v3h3" />
+  </svg>
+);
+
+export const IconMerge: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...base(size, className)}>
+    <circle cx="4.5" cy="3.5" r="1.5" />
+    <circle cx="11.5" cy="3.5" r="1.5" />
+    <circle cx="4.5" cy="12.5" r="1.5" />
+    <path d="M4.5 5v6M11.5 5v1.5a3 3 0 0 1-3 3h-4" />
+  </svg>
+);

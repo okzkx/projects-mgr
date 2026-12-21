@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { StepsExtensionDto, StepsWorkspaceDto } from '../../types/steps';
-import { IconBook, IconChevronDown, IconChevronRight } from './StepsIcons';
+import { renderInlineMarkdownSafe } from './markdown';
+import { IconBook, IconChevronDown, IconChevronRight, IconSparkle } from './StepsIcons';
 
 interface ExtensionsViewProps {
   workspace: StepsWorkspaceDto;
@@ -34,13 +35,23 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
   const { extensions, promotedExtensions, extensionsRelPath } = workspace;
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
-  const [promotedOpen, setPromotedOpen] = useState(promotedExtensions.length > 0);
+  const [promotedOpen, setPromotedOpen] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>(() => {
+    const init: Record<number, boolean> = {};
+    if (extensions[0]) init[extensions[0].id] = true;
+    return init;
+  });
   const [flashExtId, setFlashExtId] = useState<number | null>(null);
   const flashTimerRef = useRef<number | null>(null);
+
+  const toggleExpand = (id: number) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const jumpToExtensionCard = (targetId: number) => {
     setStatusFilter('all');
     setQuery('');
+    setExpandedIds((prev) => ({ ...prev, [targetId]: true }));
     window.setTimeout(() => {
       const el = document.getElementById(`pm-ext-card-${targetId}`);
       if (el) {
@@ -74,7 +85,7 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
   const statuses = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of extensions) {
-      const s = e.status.trim() || '未分类';
+      const s = e.status.trim() || '待排期';
       map.set(s, (map.get(s) ?? 0) + 1);
     }
     return Array.from(map.entries());
@@ -83,7 +94,7 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = extensions.filter((e) => {
-      if (statusFilter !== 'all' && (e.status.trim() || '未分类') !== statusFilter) {
+      if (statusFilter !== 'all' && (e.status.trim() || '待排期') !== statusFilter) {
         return false;
       }
       if (q) {
@@ -107,14 +118,15 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
 
   return (
     <div className="ledger-view">
-      <section className="ledger-head-card">
-        <div className="ledger-head-top">
+      {/* Compact Extensions Hero with Embedded Promoted Accordion (1:1 agy-steps) */}
+      <section className="ext-hero">
+        <div className="ext-hero-row">
           <div>
             <h2 className="ledger-title">外置拓展需求池</h2>
-            <span className="muted-tiny">
-              在池 {extensions.length} 项 · 已转正 {promotedExtensions.length} 项 · 点击 #编号
-              可跳转关联条目
-            </span>
+            <p className="ext-hero-sub">
+              在池 {extensions.length} 项 · 已转正 {promotedExtensions.length} 项 · 点击卡片展开详情或点
+              #编号 跳转关联条目
+            </p>
           </div>
           {extensionsRelPath && (
             <button
@@ -123,53 +135,51 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
               onClick={() => onOpenDoc(extensionsRelPath)}
             >
               <IconBook size={12} />
-              <span>读原始清单</span>
+              <span>原始清单</span>
             </button>
           )}
         </div>
-      </section>
 
-      {promotedExtensions.length > 0 && (
-        <section className="promoted-box">
-          <button
-            type="button"
-            className="promoted-toggle"
-            onClick={() => setPromotedOpen((v) => !v)}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+        {promotedExtensions.length > 0 && (
+          <div className="promoted-box">
+            <button
+              type="button"
+              className="promoted-toggle"
+              onClick={() => setPromotedOpen((v) => !v)}
+            >
               {promotedOpen ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
               <span>已转正进入正式步骤（{promotedExtensions.length}）</span>
-            </span>
-            <span className="muted-tiny">{promotedOpen ? '收起' : '展开'}</span>
-          </button>
+            </button>
 
-          {promotedOpen && (
-            <div className="promoted-list">
-              {promotedExtensions.map((p) => {
-                const target = parsePromotedTarget(p.promotedTo);
-                return (
-                  <button
-                    key={`${p.id}-${p.promotedTo}`}
-                    type="button"
-                    className="promoted-row"
-                    onClick={() => {
-                      if (target) {
-                        onJumpToStep(target.stepId, target.segmentId);
-                      }
-                    }}
-                    title={target ? `点击跳转到正式步骤 ${p.promotedTo}` : p.promotedTo}
-                  >
-                    <span className="ext-num">{p.id}</span>
-                    <span style={{ flex: 1, fontWeight: 600 }}>{p.title}</span>
-                    <span className="status-badge badge-completed">→ {p.promotedTo}</span>
-                    {p.date && <span className="muted-tiny">{p.date}</span>}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
+            {promotedOpen && (
+              <div className="promoted-list">
+                {promotedExtensions.map((p) => {
+                  const target = parsePromotedTarget(p.promotedTo);
+                  return (
+                    <div key={`${p.id}-${p.promotedTo}`} className="promoted-row">
+                      <span className="promoted-ids mono">{p.id}</span>
+                      <span className="promoted-title">{p.title}</span>
+                      {target ? (
+                        <button
+                          type="button"
+                          className="promoted-jump"
+                          onClick={() => onJumpToStep(target.stepId, target.segmentId)}
+                          title={`跳转到正式步骤 ${p.promotedTo}`}
+                        >
+                          → {p.promotedTo}
+                        </button>
+                      ) : (
+                        <span className="promoted-target">→ {p.promotedTo}</span>
+                      )}
+                      {p.date && <span className="muted-tiny mono">{p.date}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       <div className="ledger-controls">
         <div className="filter-bar">
@@ -179,7 +189,7 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
             onClick={() => setStatusFilter('all')}
           >
             <span>全部</span>
-            <span className="pill-num">{extensions.length}</span>
+            <span className="pill-num mono">{extensions.length}</span>
           </button>
           {statuses.map(([st, cnt]) => (
             <button
@@ -189,7 +199,7 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
               onClick={() => setStatusFilter(st)}
             >
               <span>{st}</span>
-              <span className="pill-num">{cnt}</span>
+              <span className="pill-num mono">{cnt}</span>
             </button>
           ))}
         </div>
@@ -206,70 +216,104 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
       {grouped.length === 0 ? (
         <div className="steps-muted-box">当前条件下没有匹配的外置拓展需求。</div>
       ) : (
-        grouped.map(([groupName, items]) => (
-          <section key={groupName} className="ext-group">
-            <h3 className="ext-group-title">
-              {groupName}（{items.length}）
-            </h3>
-            {items.map((ext) => (
-              <article
-                key={ext.id}
-                id={`pm-ext-card-${ext.id}`}
-                className={`ext-card ${flashExtId === ext.id ? 'is-flash' : ''}`}
-              >
-                <div className="ext-card-head">
-                  <span className="ext-num">#{ext.id}</span>
-                  <h4 className="ext-title">{ext.title}</h4>
-                  {ext.status && <span className="status-badge badge-planned">{ext.status}</span>}
-                  {onRunStepDesign && (
-                    <button
-                      type="button"
-                      className="pm-ai-attach-btn"
-                      onClick={() =>
-                        onRunStepDesign(
-                          `#${ext.id}`,
-                          ext.title,
-                          ext.bullets.map((b) => `${b.label ? `${b.label}：` : ''}${b.text}`).join('；'),
-                        )
-                      }
-                      title={`调用 AI /step-design 将 #${ext.id} 转正立案为正式开发步骤`}
+        <div className="ext-groups">
+          {grouped.map(([groupName, items]) => (
+            <section key={groupName} className="ext-group">
+              <div className="ext-group-head">
+                <h3 className="ext-group-title">
+                  {groupName} <span className="pill-num mono">{items.length}</span>
+                </h3>
+              </div>
+              <div className="card-stack">
+                {items.map((ext) => {
+                  const isOpen = Boolean(expandedIds[ext.id]);
+                  return (
+                    <article
+                      key={ext.id}
+                      id={`pm-ext-card-${ext.id}`}
+                      className={`ext-card ${flashExtId === ext.id ? 'is-highlighted' : ''}`}
                     >
-                      AI 立案 /step-design
-                    </button>
-                  )}
-                </div>
-
-                {ext.bullets.length > 0 && (
-                  <ul className="ext-bullets">
-                    {ext.bullets.map((b, idx) => (
-                      <li key={`${ext.id}-b-${idx}`}>
-                        {b.label && <span className="ext-bullet-label">{b.label}：</span>}
-                        <span>{b.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {(ext.relations || ext.refIds.length > 0) && (
-                  <div className="ext-refs-row">
-                    {ext.relations && <span className="muted-tiny">关联：{ext.relations}</span>}
-                    {ext.refIds.map((refId) => (
                       <button
-                        key={refId}
                         type="button"
-                        className="ext-ref-chip"
-                        onClick={() => jumpToExtensionCard(refId)}
-                        title={`定位并高亮外置拓展 #${refId}`}
+                        className="ext-card-head"
+                        onClick={() => toggleExpand(ext.id)}
                       >
-                        跳至 #{refId}
+                        <span className="seg-expand-icon">
+                          {isOpen ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+                        </span>
+                        <span className="ext-id mono">#{ext.id}</span>
+                        <span className="ext-title" title={ext.title}>
+                          {ext.title}
+                        </span>
+                        {ext.status && (
+                          <span className="ext-badge ext-badge-backlog">{ext.status}</span>
+                        )}
                       </button>
-                    ))}
-                  </div>
-                )}
-              </article>
-            ))}
-          </section>
-        ))
+
+                      {(ext.relations || ext.refIds.length > 0) && (
+                        <div className="ext-meta-row">
+                          {ext.relations && <span className="ext-relation">{ext.relations}</span>}
+                          {ext.refIds.length > 0 && (
+                            <div className="ext-dep-chips">
+                              {ext.refIds.map((refId) => (
+                                <button
+                                  key={refId}
+                                  type="button"
+                                  className="dep-chip mono"
+                                  onClick={() => jumpToExtensionCard(refId)}
+                                  title={`定位并展开外置拓展 #${refId}`}
+                                >
+                                  #{refId}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {isOpen && (
+                        <div className="ext-body">
+                          {ext.bullets.map((b, idx) => (
+                            <div key={`${ext.id}-b-${idx}`} className="ext-section">
+                              {b.label && <span className="ext-label">{b.label}</span>}
+                              <div
+                                className="md-inline-prose inline-md"
+                                dangerouslySetInnerHTML={{
+                                  __html: renderInlineMarkdownSafe(b.text),
+                                }}
+                              />
+                            </div>
+                          ))}
+                          {onRunStepDesign && (
+                            <div className="ext-actions">
+                              <button
+                                type="button"
+                                className="chip-action chip-run"
+                                onClick={() =>
+                                  onRunStepDesign(
+                                    `#${ext.id}`,
+                                    ext.title,
+                                    ext.bullets
+                                      .map((b) => `${b.label ? `${b.label}：` : ''}${b.text}`)
+                                      .join('；'),
+                                  )
+                                }
+                                title={`调用 AI /step-design 将 #${ext.id} 转正立案为正式开发步骤`}
+                              >
+                                <IconSparkle size={11} />
+                                <span>AI 转正立案 /step-design</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

@@ -427,11 +427,15 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                 />
               ) : selectedStep ? (
                 <StepDetailView
+                  repoPath={projectPath}
+                  transport={transport}
+                  docRefreshNonce={docRefreshNonce}
                   step={selectedStep}
                   expandedSegId={expandedSegId}
                   nextSegmentId={workspace.nextSegment}
                   onToggleSegment={handleToggleSegment}
                   onOpenDoc={handleOpenDoc}
+                  onOpenInFiles={(rel, split) => onJumpToFile?.(rel, null, split)}
                   onJumpToGitBranch={onJumpToGitBranch}
                   onJumpToGitCommit={onJumpToGitCommit}
                   onRunStepWorkflow={
@@ -440,6 +444,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                       : undefined
                   }
                   onAttachAiContext={onAttachAiContext}
+                  onToast={onToast}
                 />
               ) : (
                 <div className="steps-muted-box">请在左侧选择一个开发步骤查看详情。</div>
