@@ -1,6 +1,27 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  AiOverviewDto,
+  AiParsedCommitMsgDto,
+  AiProbeResultDto,
+  AiSaveProfileReq,
+  AiSetSecretReq,
+  AiStartWorkflowReq,
+  AiStreamEventPayload,
+  AiWorkflowStartDto,
+} from '../types/ai';
+import type {
+  SkillBackupActionResultDto,
+  SkillCreateCustomReq,
+  SkillPreflightDto,
+  SkillsInstallBatchResultDto,
+  SkillsPreflightReq,
+  SkillsScanReportDto,
+  SkillsScanReq,
+  SkillTargetReq,
+  SkillUpdatePreviewDto,
+} from '../types/skills';
+import type {
   FilesContentSearchDto,
   FilesContentSearchReq,
   FilesCreateReq,
@@ -339,5 +360,100 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   paletteCrossSearch(req: PaletteQueryReq): Promise<PaletteEntryDto[]> {
     return invoke<PaletteEntryDto[]>('palette_cross_search', { req });
+  }
+
+  // .agents 技能中心转发
+  skillsScan(req: SkillsScanReq): Promise<SkillsScanReportDto> {
+    return invoke<SkillsScanReportDto>('skills_scan', { req });
+  }
+
+  skillsPreflight(req: SkillsPreflightReq): Promise<SkillPreflightDto[]> {
+    return invoke<SkillPreflightDto[]>('skills_preflight', { req });
+  }
+
+  skillsInstallOne(req: SkillTargetReq): Promise<SkillsScanReportDto> {
+    return invoke<SkillsScanReportDto>('skills_install_one', { req });
+  }
+
+  skillsInstallAllMissing(req: SkillsScanReq): Promise<SkillsInstallBatchResultDto> {
+    return invoke<SkillsInstallBatchResultDto>('skills_install_all_missing', { req });
+  }
+
+  skillsPreviewUpdate(req: SkillTargetReq): Promise<SkillUpdatePreviewDto> {
+    return invoke<SkillUpdatePreviewDto>('skills_preview_update', { req });
+  }
+
+  skillsApplyUpdate(req: SkillTargetReq): Promise<SkillBackupActionResultDto> {
+    return invoke<SkillBackupActionResultDto>('skills_apply_update', { req });
+  }
+
+  skillsRollback(req: SkillTargetReq): Promise<SkillBackupActionResultDto> {
+    return invoke<SkillBackupActionResultDto>('skills_rollback', { req });
+  }
+
+  skillsCreateCustom(req: SkillCreateCustomReq): Promise<SkillsScanReportDto> {
+    return invoke<SkillsScanReportDto>('skills_create_custom', { req });
+  }
+
+  // AI 多通道配置、凭据与流式工作流转发
+  aiGetOverview(): Promise<AiOverviewDto> {
+    return invoke<AiOverviewDto>('ai_get_overview');
+  }
+
+  aiSaveProfile(req: AiSaveProfileReq): Promise<AiOverviewDto> {
+    return invoke<AiOverviewDto>('ai_save_profile', { req });
+  }
+
+  aiDeleteProfile(profileId: string): Promise<AiOverviewDto> {
+    return invoke<AiOverviewDto>('ai_delete_profile', { profileId });
+  }
+
+  aiSetDefaultProfile(profileId: string): Promise<AiOverviewDto> {
+    return invoke<AiOverviewDto>('ai_set_default_profile', { profileId });
+  }
+
+  aiSetProfileSecret(req: AiSetSecretReq): Promise<AiOverviewDto> {
+    return invoke<AiOverviewDto>('ai_set_profile_secret', { req });
+  }
+
+  aiProbeProfile(profileId: string): Promise<AiProbeResultDto> {
+    return invoke<AiProbeResultDto>('ai_probe_profile', { profileId });
+  }
+
+  aiStartWorkflow(req: AiStartWorkflowReq): Promise<AiWorkflowStartDto> {
+    return invoke<AiWorkflowStartDto>('ai_start_workflow', { req });
+  }
+
+  aiCancelRun(runId: string): Promise<boolean> {
+    return invoke<boolean>('ai_cancel_run', { runId });
+  }
+
+  aiParseCommitMessage(raw: string): Promise<AiParsedCommitMsgDto> {
+    return invoke<AiParsedCommitMsgDto>('ai_parse_commit_message', { raw });
+  }
+
+  subscribeAiStream(handler: (event: AiStreamEventPayload) => void): () => void {
+    let disposed = false;
+    let unlistenFn: (() => void) | null = null;
+
+    void listen<AiStreamEventPayload>('pm://ai-stream', (ev) => {
+      if (!disposed && ev.payload) {
+        handler(ev.payload);
+      }
+    }).then((fn) => {
+      if (disposed) {
+        fn();
+      } else {
+        unlistenFn = fn;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      if (unlistenFn) {
+        unlistenFn();
+        unlistenFn = null;
+      }
+    };
   }
 }

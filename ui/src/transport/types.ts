@@ -1,4 +1,25 @@
 import type {
+  AiOverviewDto,
+  AiParsedCommitMsgDto,
+  AiProbeResultDto,
+  AiSaveProfileReq,
+  AiSetSecretReq,
+  AiStartWorkflowReq,
+  AiStreamEventPayload,
+  AiWorkflowStartDto,
+} from '../types/ai';
+import type {
+  SkillBackupActionResultDto,
+  SkillCreateCustomReq,
+  SkillPreflightDto,
+  SkillsInstallBatchResultDto,
+  SkillsPreflightReq,
+  SkillsScanReportDto,
+  SkillsScanReq,
+  SkillTargetReq,
+  SkillUpdatePreviewDto,
+} from '../types/skills';
+import type {
   FilesContentSearchDto,
   FilesContentSearchReq,
   FilesCreateReq,
@@ -148,4 +169,26 @@ export interface ProjectsMgrTransport {
   navState(): Promise<NavStateDto>;
   paletteCommands(req: PaletteQueryReq): Promise<PaletteEntryDto[]>;
   paletteCrossSearch(req: PaletteQueryReq): Promise<PaletteEntryDto[]>;
+
+  // .agents 技能中心
+  skillsScan(req: SkillsScanReq): Promise<SkillsScanReportDto>;
+  skillsPreflight(req: SkillsPreflightReq): Promise<SkillPreflightDto[]>;
+  skillsInstallOne(req: SkillTargetReq): Promise<SkillsScanReportDto>;
+  skillsInstallAllMissing(req: SkillsScanReq): Promise<SkillsInstallBatchResultDto>;
+  skillsPreviewUpdate(req: SkillTargetReq): Promise<SkillUpdatePreviewDto>;
+  skillsApplyUpdate(req: SkillTargetReq): Promise<SkillBackupActionResultDto>;
+  skillsRollback(req: SkillTargetReq): Promise<SkillBackupActionResultDto>;
+  skillsCreateCustom(req: SkillCreateCustomReq): Promise<SkillsScanReportDto>;
+
+  // AI 多通道配置、凭据、工作流与流式事件
+  aiGetOverview(): Promise<AiOverviewDto>;
+  aiSaveProfile(req: AiSaveProfileReq): Promise<AiOverviewDto>;
+  aiDeleteProfile(profileId: string): Promise<AiOverviewDto>;
+  aiSetDefaultProfile(profileId: string): Promise<AiOverviewDto>;
+  aiSetProfileSecret(req: AiSetSecretReq): Promise<AiOverviewDto>;
+  aiProbeProfile(profileId: string): Promise<AiProbeResultDto>;
+  aiStartWorkflow(req: AiStartWorkflowReq): Promise<AiWorkflowStartDto>;
+  aiCancelRun(runId: string): Promise<boolean>;
+  aiParseCommitMessage(raw: string): Promise<AiParsedCommitMsgDto>;
+  subscribeAiStream(handler: (event: AiStreamEventPayload) => void): () => void;
 }

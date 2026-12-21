@@ -31,6 +31,7 @@ interface TopBarProps {
   onRefreshAll: () => void;
   onOpenAddModal: () => void;
   onOpenPalette?: (mode: 'commands' | 'cross_search') => void;
+  onOpenSettings?: (tab: 'ai' | 'skills') => void;
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
@@ -60,6 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onRefreshAll,
   onOpenAddModal,
   onOpenPalette,
+  onOpenSettings,
 }) => {
   const dirtyCount = activeSummary
     ? activeSummary.git.staged +
@@ -228,6 +230,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <IconRefresh size={13} className={refreshing ? 'pm-spin' : undefined} />
         </button>
+
+        {onOpenSettings && (
+          <button
+            type="button"
+            className="pm-btn pm-btn-subtle"
+            onClick={() => onOpenSettings('skills')}
+            title="打开模型 API 设置与 .agents 技能中心"
+          >
+            <span>技能 / 设置</span>
+          </button>
+        )}
 
         <button
           type="button"

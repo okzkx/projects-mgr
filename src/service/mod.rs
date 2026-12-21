@@ -1,10 +1,20 @@
 //! 纯 Rust 业务服务层：统一纯 JSON 契约，零界面框架（无 `tauri::`）耦合，同时支持主动事件推送与轻量状态指纹探针。
 
+pub mod ai;
 pub mod files;
 pub mod git;
 pub mod navigation;
+pub mod skills;
 pub mod steps;
 pub mod workspace;
+
+pub use ai::{
+    AiOverviewDto, AiParsedCommitMsgDto, AiProbeResultDto, AiProfileDto, AiRunLogEntryDto,
+    AiSaveProfileReq, AiSetSecretReq, AiStartWorkflowReq, AiTaskRecordDto, AiWorkflowStartDto,
+    DetectedCliDto, ai_cancel_run, ai_delete_profile, ai_get_overview, ai_parse_commit_message,
+    ai_probe_profile, ai_save_profile, ai_set_default_profile, ai_set_profile_secret,
+    ai_start_workflow,
+};
 
 pub use files::{
     FilesContentMatchFileDto, FilesContentMatchLineDto, FilesContentSearchDto,
@@ -37,6 +47,14 @@ pub use git::{
 pub use navigation::{
     NavMoveResultDto, NavStateDto, PaletteActionDto, PaletteEntryDto, PaletteQueryReq,
     palette_commands, palette_cross_search,
+};
+pub use skills::{
+    CoreSkillEntryDto, CustomSkillEntryDto, SkillBackupActionResultDto, SkillCreateCustomReq,
+    SkillDiffHunkDto, SkillDiffLineDto, SkillPreflightDto, SkillTargetReq, SkillUpdateFileDiffDto,
+    SkillUpdatePreviewDto, SkillsInstallBatchResultDto, SkillsPreflightReq, SkillsScanReportDto,
+    SkillsScanReq, SkillsScanSummaryDto, skills_apply_update, skills_create_custom,
+    skills_install_all_missing, skills_install_one, skills_preflight, skills_preview_update,
+    skills_rollback, skills_scan,
 };
 pub use steps::{
     StepsBranchSummaryDto, StepsDocReadDto, StepsDocReadReq, StepsDocRefDto,
