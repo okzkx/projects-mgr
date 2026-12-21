@@ -9,6 +9,8 @@ pub struct GitSummary {
     pub branch: Option<String>,
     pub detached_head: bool,
     pub upstream: Option<String>,
+    #[serde(default)]
+    pub has_remote: bool,
     pub ahead: usize,
     pub behind: usize,
     pub staged: usize,
@@ -29,6 +31,29 @@ impl GitSummary {
 
     pub fn has_sync_delta(&self) -> bool {
         self.ahead > 0 || self.behind > 0
+    }
+
+    /// 仓库已配置远端，但当前本地分支尚未关联上游（从未推送发布）
+    pub fn is_unpublished_branch(&self) -> bool {
+        self.is_repo
+            && self.has_remote
+            && self.upstream.is_none()
+            && !self.detached_head
+            && self.branch.as_deref().is_some_and(|b| !b.is_empty())
+    }
+
+    /// 存在待推送/待拉取提交，或当前分支有远端但尚未发布
+    pub fn needs_remote_sync(&self) -> bool {
+        self.has_sync_delta() || self.is_unpublished_branch()
+    }
+
+    /// 工作区干净且当前分支已关联上游、与远端完全保持最新
+    pub fn is_synced_with_remote(&self) -> bool {
+        self.is_repo
+            && self.upstream.is_some()
+            && self.ahead == 0
+            && self.behind == 0
+            && !self.is_dirty()
     }
 
     pub fn display_branch(&self) -> String {

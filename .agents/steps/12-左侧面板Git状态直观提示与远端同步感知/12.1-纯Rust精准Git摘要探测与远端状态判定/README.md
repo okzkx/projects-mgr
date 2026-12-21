@@ -4,14 +4,14 @@ kind: segment
 id: "12.1"
 step: 12
 title: 纯Rust精准Git摘要探测与远端状态判定
-status: planned
-status_label: 待开工
+status: completed
+status_label: 收官
 summary: 升级轻量 Git 探测使用 -uall 对齐右侧变更文件计数，补齐远端存在性探测与未发布/已最新状态判定方法，并同步筛选逻辑与前端类型定义
 ---
 
 # 12.1 纯 Rust 精准 Git 摘要探测与远端状态判定
 
-> 状态：**⬜ 待开工**（2026-12-21 已立案）｜ 上级：[步骤 12：左侧面板Git状态直观提示与远端同步感知](../README.md)
+> 状态：**✅ 收官**（2026-12-21）｜ 上级：[步骤 12：左侧面板Git状态直观提示与远端同步感知](../README.md)
 
 ## 计划
 
@@ -25,14 +25,14 @@ summary: 升级轻量 Git 探测使用 -uall 对齐右侧变更文件计数，�
 
 ## 结果
 
-尚未开工（2026-12-21 已立案）。
+已收官（2026-12-21）：已将左侧轻量 Git 探测升级为 `-uall` 对齐右侧变更文件数，并在 `GitSummary` 新增 `has_remote` 远端配置探测（优先零子进程读取 `.git/config`，worktree/include 场景自动兜底）及未发布分支/已同步远端判定方法；同步更新了侧栏待同步筛选、前端 `GitSummary` 类型与 M4 自举测试，全仓 Clippy 零警告、127 项 Rust 测试与 `tsc --noEmit` 全绿通过。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 12.1.1 | `git_probe.rs` 启用 `-uall` 对齐变更计数并新增 `GitSummary.has_remote` 及未发布/已最新判定与单测 | 尚未开工 | 待提交 |
-| 12.1.2 | 同步 `sidebar_filter.rs` 待同步口径与 `ui/src/types/workspace.ts` 类型并跑通全仓 Clippy 与测试 | 尚未开工 | 待提交 |
+| 12.1.1 | `git_probe.rs` 启用 `-uall` 对齐变更计数并新增 `GitSummary.has_remote` 及未发布/已最新判定与单测 | 已完成，补齐 `-uall` 与零开销优先远端探测及真实仓库/裸远端/worktree 五态单测 | `9f05521` |
+| 12.1.2 | 同步 `sidebar_filter.rs` 待同步口径与 `ui/src/types/workspace.ts` 类型并跑通全仓 Clippy 与测试 | 已完成，待同步筛选纳入未发布分支，127 项测试、Clippy 与 `tsc --noEmit` 全绿 | `9a5d818` |
 
 ## 详细材料
 
