@@ -4,8 +4,8 @@ kind: step
 id: 13
 title: 项目最新Git提交排序与插件中文入口更名
 milestone: M13
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 为纯 Rust Git 探测补齐最新提交时间戳并新增可持久化的「最新 Git 提交」项目排序，同时将 Antigravity 侧边栏入口名 Projects Mgr 改为「项目管理」并联动把 Agent Mgr 改为「智能体管理」
 updated_at: "2026-12-21"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 13：项目最新 Git 提交排序与插件中文入口更名
 
-> 状态：**⬜ 已立案待开工（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-21）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 让多项目列表能够直接按各仓库最近一次 Git 提交时间从新到旧排序（并记住用户排序偏好），同时把 Antigravity 左侧栏的英文插件入口 `Projects Mgr` 与联动插件 `Agent Mgr` 统一更名为中文「项目管理」与「智能体管理」，与其他中文侧栏入口保持视觉风格一致；本步骤不改变纯 Rust 核心与双宿架构。
 
