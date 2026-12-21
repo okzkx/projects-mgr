@@ -468,6 +468,7 @@ mod tests {
                 status: StepStatus::InProgress,
                 status_label: "施工中".to_string(),
                 summary: "命令面板".to_string(),
+                updated_at: None,
                 plan_md: String::new(),
                 result_md: String::new(),
                 segments: vec![SegmentNode {
@@ -479,8 +480,10 @@ mod tests {
                     status: StepStatus::InProgress,
                     status_label: "施工中".to_string(),
                     summary: "全局总览".to_string(),
+                    result_summary: String::new(),
                     plan_md: String::new(),
                     result_md: String::new(),
+                    explicit_plan_doc: None,
                     tasks: Vec::new(),
                     docs: Vec::new(),
                 }],

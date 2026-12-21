@@ -32,6 +32,7 @@ export interface StepsTaskCommitDto {
   oid: string;
   shortOid: string;
   subject: string;
+  body: string;
   dateShort: string;
 }
 
@@ -65,6 +66,7 @@ export interface StepsSegmentDto {
   status: StepStatusKey;
   statusLabel: string;
   summary: string;
+  resultSummary: string;
   planMd: string;
   resultMd: string;
   planDocPath: string | null;
@@ -82,6 +84,7 @@ export interface StepsStepDto {
   status: StepStatusKey;
   statusLabel: string;
   summary: string;
+  updatedAt: string | null;
   planMd: string;
   resultMd: string;
   planDocPath: string | null;

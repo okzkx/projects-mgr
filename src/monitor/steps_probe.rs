@@ -5,6 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::model::StepsSummary;
+use crate::steps::StepStatus;
+use crate::steps::frontmatter::split_and_parse_frontmatter;
 
 /// 严格按单一路径约定探测 `<project_dir>/.agents/steps` 的轻量进度与开放待修复数
 pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
@@ -34,7 +36,8 @@ pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
             .filter(|s| !s.is_empty());
     }
 
-    // 2. 轻量统计一层大步骤 `N-*` 与二层分段 `N.M-*` 的完成进度
+    // 2. 轻量统计一层大步骤 `N-*` 与二层分段 `N.M-*`（无子目录时兼容步骤 Frontmatter 内联 `segments[]`）
+    let mut step_dirs: Vec<(u32, String, PathBuf)> = Vec::new();
     if let Ok(entries) = fs::read_dir(&steps_root) {
         for entry in entries.flatten() {
             let step_path = entry.path();
@@ -44,34 +47,164 @@ pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
             let Some(step_name) = step_path.file_name().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if !is_step_dir_name(step_name) {
-                continue;
+            if let Some(step_id) = parse_step_dir_id(step_name) {
+                step_dirs.push((step_id, step_name.to_string(), step_path));
             }
+        }
+    }
+    step_dirs.sort_by_key(|(id, _, _)| *id);
 
-            summary.total_steps += 1;
-            if is_readme_completed(&step_path.join("README.md")) {
-                summary.completed_steps += 1;
-            }
+    let mut fallback_step: Option<(u32, String)> = None;
+    let mut last_step_info: Option<(u32, String)> = None;
+    let mut fallback_next_seg: Option<(String, String)> = None;
 
-            if let Ok(seg_entries) = fs::read_dir(&step_path) {
-                for seg_entry in seg_entries.flatten() {
-                    let seg_path = seg_entry.path();
-                    if !seg_path.is_dir() {
-                        continue;
-                    }
-                    let Some(seg_name) = seg_path.file_name().and_then(|s| s.to_str()) else {
-                        continue;
-                    };
-                    if !is_segment_dir_name(seg_name) {
-                        continue;
-                    }
-                    summary.total_segments += 1;
-                    if is_readme_completed(&seg_path.join("README.md")) {
-                        summary.completed_segments += 1;
-                    }
+    for (step_id, step_name, step_path) in step_dirs {
+        summary.total_steps += 1;
+
+        let step_readme_content = fs::read_to_string(step_path.join("README.md")).ok();
+        let (step_fm, _) = step_readme_content
+            .as_deref()
+            .map(split_and_parse_frontmatter)
+            .unwrap_or_default();
+
+        let step_status = StepStatus::from_raw(
+            step_fm.get("status").unwrap_or(""),
+            step_fm.get("status_label").unwrap_or(""),
+        );
+        match step_status {
+            StepStatus::Completed => summary.completed_steps += 1,
+            StepStatus::InProgress => summary.in_progress_steps += 1,
+            StepStatus::Planned | StepStatus::Skipped => {}
+        }
+
+        let step_title = step_fm
+            .get("title")
+            .filter(|s| !s.trim().is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| {
+                step_name
+                    .split_once('-')
+                    .map(|(_, rest)| rest.to_string())
+                    .unwrap_or_else(|| step_name.clone())
+            });
+
+        if summary.current_step == Some(step_id) {
+            summary.current_step_title = Some(step_title.clone());
+        }
+        if fallback_step.is_none()
+            && matches!(step_status, StepStatus::InProgress | StepStatus::Planned)
+        {
+            fallback_step = Some((step_id, step_title.clone()));
+        }
+        last_step_info = Some((step_id, step_title));
+
+        // 收集该步骤下的 `N.M-*` 分段子目录
+        let mut seg_dirs: Vec<((u32, u32), String, String, PathBuf)> = Vec::new();
+        if let Ok(seg_entries) = fs::read_dir(&step_path) {
+            for seg_entry in seg_entries.flatten() {
+                let seg_path = seg_entry.path();
+                if !seg_path.is_dir() {
+                    continue;
+                }
+                let Some(seg_name) = seg_path.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if let Some((maj, min, seg_id)) = parse_segment_dir_id(seg_name)
+                    && maj == step_id
+                {
+                    seg_dirs.push(((maj, min), seg_id, seg_name.to_string(), seg_path));
                 }
             }
         }
+        seg_dirs.sort_by_key(|(key, _, _, _)| *key);
+
+        if !seg_dirs.is_empty() {
+            for (_, seg_id, seg_name, seg_path) in seg_dirs {
+                summary.total_segments += 1;
+                let seg_content = fs::read_to_string(seg_path.join("README.md")).ok();
+                let (seg_fm, _) = seg_content
+                    .as_deref()
+                    .map(split_and_parse_frontmatter)
+                    .unwrap_or_default();
+
+                let seg_status = StepStatus::from_raw(
+                    seg_fm.get("status").unwrap_or(""),
+                    seg_fm.get("status_label").unwrap_or(""),
+                );
+                match seg_status {
+                    StepStatus::Completed => summary.completed_segments += 1,
+                    StepStatus::InProgress => summary.in_progress_segments += 1,
+                    StepStatus::Planned | StepStatus::Skipped => {}
+                }
+
+                let seg_title = seg_fm
+                    .get("title")
+                    .filter(|s| !s.trim().is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| {
+                        seg_name
+                            .split_once('-')
+                            .map(|(_, rest)| rest.to_string())
+                            .unwrap_or_else(|| seg_name.clone())
+                    });
+
+                if summary.next_segment.as_deref() == Some(seg_id.as_str()) {
+                    summary.next_segment_title = Some(seg_title.clone());
+                }
+                if fallback_next_seg.is_none()
+                    && matches!(seg_status, StepStatus::InProgress | StepStatus::Planned)
+                {
+                    fallback_next_seg = Some((seg_id, seg_title));
+                }
+            }
+        } else {
+            // 无子目录时统计步骤 Frontmatter 内联 `segments[]`（与 parser.rs 口径完全一致）
+            for item in step_fm.get_list("segments") {
+                let Some(seg_id) = item.get("id").map(|s| s.trim()).filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                summary.total_segments += 1;
+                let seg_status = StepStatus::from_raw(
+                    item.get("status").map(String::as_str).unwrap_or(""),
+                    item.get("status_label").map(String::as_str).unwrap_or(""),
+                );
+                match seg_status {
+                    StepStatus::Completed => summary.completed_segments += 1,
+                    StepStatus::InProgress => summary.in_progress_segments += 1,
+                    StepStatus::Planned | StepStatus::Skipped => {}
+                }
+                let seg_title = item
+                    .get("title")
+                    .filter(|s| !s.trim().is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| seg_id.to_string());
+
+                if summary.next_segment.as_deref() == Some(seg_id) {
+                    summary.next_segment_title = Some(seg_title.clone());
+                }
+                if fallback_next_seg.is_none()
+                    && matches!(seg_status, StepStatus::InProgress | StepStatus::Planned)
+                {
+                    fallback_next_seg = Some((seg_id.to_string(), seg_title));
+                }
+            }
+        }
+    }
+
+    if summary.current_step_title.is_none()
+        && let Some((id, title)) = fallback_step.or(last_step_info)
+    {
+        if summary.current_step.is_none() {
+            summary.current_step = Some(id);
+        }
+        summary.current_step_title = Some(title);
+    }
+    if summary.next_segment.is_none()
+        && let Some((seg_id, seg_title)) = fallback_next_seg
+    {
+        summary.next_segment = Some(seg_id);
+        summary.next_segment_title = Some(seg_title);
     }
 
     // 3. 轻量统计待修复清单中的未关闭条目数
@@ -143,35 +276,27 @@ pub fn parse_light_frontmatter(content: &str) -> HashMap<String, String> {
     map
 }
 
-fn is_step_dir_name(name: &str) -> bool {
-    let Some((prefix, _)) = name.split_once('-') else {
-        return false;
-    };
-    !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_digit())
+fn parse_step_dir_id(name: &str) -> Option<u32> {
+    let (prefix, _) = name.split_once('-')?;
+    if prefix.is_empty() || !prefix.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    prefix.parse::<u32>().ok()
 }
 
-fn is_segment_dir_name(name: &str) -> bool {
-    let Some((prefix, _)) = name.split_once('-') else {
-        return false;
-    };
-    let Some((major, minor)) = prefix.split_once('.') else {
-        return false;
-    };
-    !major.is_empty()
-        && !minor.is_empty()
-        && major.chars().all(|c| c.is_ascii_digit())
-        && minor.chars().all(|c| c.is_ascii_digit())
-}
-
-fn is_readme_completed(readme_path: &Path) -> bool {
-    let Ok(content) = fs::read_to_string(readme_path) else {
-        return false;
-    };
-    let fm = parse_light_frontmatter(&content);
-    matches!(
-        fm.get("status").map(String::as_str),
-        Some("completed" | "done")
-    )
+fn parse_segment_dir_id(name: &str) -> Option<(u32, u32, String)> {
+    let (prefix, _) = name.split_once('-')?;
+    let (major_s, minor_s) = prefix.split_once('.')?;
+    if major_s.is_empty()
+        || minor_s.is_empty()
+        || !major_s.chars().all(|c| c.is_ascii_digit())
+        || !minor_s.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let maj = major_s.parse::<u32>().ok()?;
+    let min = minor_s.parse::<u32>().ok()?;
+    Some((maj, min, prefix.to_string()))
 }
 
 /// 轻量统计 `待修复清单.md` 中处于未关闭状态的表格数据行（跳过说明图例节与已关闭节）
@@ -257,9 +382,50 @@ mod tests {
         assert!(summary.has_steps_dir);
         assert_eq!(summary.roadmap_title.as_deref(), Some("学习目标实现步骤"));
         assert!(summary.current_step.is_some_and(|s| s >= 1 && (s as usize) <= summary.total_steps));
-        assert!(summary.total_steps >= 10);
-        assert!(summary.total_segments >= 31);
+        assert!(summary.total_steps >= 11);
+        assert!(summary.total_segments >= 34);
         assert_eq!(summary.open_fixes, 0);
+    }
+
+    #[test]
+    fn counts_inline_segments_and_extracts_step_and_segment_titles() {
+        let tmp = TempDir::new().unwrap();
+        let steps_root = tmp.path().join(".agents").join("steps");
+        fs::create_dir_all(steps_root.join("1-底座/1.1-初始化")).unwrap();
+        fs::create_dir_all(steps_root.join("2-次世代表面")).unwrap();
+
+        fs::write(
+            steps_root.join("学习目标实现步骤.md"),
+            "---\nschema: agy-steps/v1\nkind: roadmap\ntitle: 测试路线图\ncurrent_step: 2\nnext_segment: \"2.2\"\n---\n",
+        )
+        .unwrap();
+        fs::write(
+            steps_root.join("1-底座/README.md"),
+            "---\nschema: agy-steps/v1\nkind: step\nid: 1\ntitle: 底座\nstatus: completed\n---\n",
+        )
+        .unwrap();
+        fs::write(
+            steps_root.join("1-底座/1.1-初始化/README.md"),
+            "---\nschema: agy-steps/v1\nkind: segment\nid: \"1.1\"\nstep: 1\ntitle: 初始化\nstatus: completed\n---\n",
+        )
+        .unwrap();
+        fs::write(
+            steps_root.join("2-次世代表面/README.md"),
+            "---\nschema: agy-steps/v1\nkind: step\nid: 2\ntitle: 次世代表面\nstatus: in_progress\nsegments:\n  - id: \"2.1\"\n    title: 树叶透射\n    status: completed\n  - id: \"2.2\"\n    title: 皮肤次表面散射\n    status: planned\n  - id: \"2.3\"\n    title: 绒毛光泽\n    status: planned\n---\n",
+        )
+        .unwrap();
+
+        let summary = probe_steps_summary(tmp.path());
+        assert!(summary.has_steps_dir);
+        assert_eq!(summary.total_steps, 2);
+        assert_eq!(summary.completed_steps, 1);
+        assert_eq!(summary.in_progress_steps, 1);
+        assert_eq!(summary.total_segments, 4);
+        assert_eq!(summary.completed_segments, 2);
+        assert_eq!(summary.current_step, Some(2));
+        assert_eq!(summary.current_step_title.as_deref(), Some("次世代表面"));
+        assert_eq!(summary.next_segment.as_deref(), Some("2.2"));
+        assert_eq!(summary.next_segment_title.as_deref(), Some("皮肤次表面散射"));
     }
 
     #[test]

@@ -540,6 +540,7 @@ mod tests {
             status: StepStatus::InProgress,
             status_label: "施工中".to_string(),
             summary: String::new(),
+            updated_at: None,
             plan_md: String::new(),
             result_md: String::new(),
             segments: vec![SegmentNode {
@@ -551,8 +552,10 @@ mod tests {
                 status: StepStatus::InProgress,
                 status_label: "施工中".to_string(),
                 summary: String::new(),
+                result_summary: String::new(),
                 plan_md: String::new(),
                 result_md: String::new(),
+                explicit_plan_doc: None,
                 tasks: vec![SubTaskRow {
                     id: "6.4.3".to_string(),
                     plan: "反向跳转".to_string(),

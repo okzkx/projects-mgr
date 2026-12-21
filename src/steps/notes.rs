@@ -201,6 +201,7 @@ mod tests {
             status: StepStatus::Completed,
             status_label: "全段收官".to_string(),
             summary: String::new(),
+            updated_at: None,
             plan_md: String::new(),
             result_md: String::new(),
             segments: Vec::new(),

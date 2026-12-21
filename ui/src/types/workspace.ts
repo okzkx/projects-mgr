@@ -39,11 +39,15 @@ export interface StepsSummary {
   has_steps_dir: boolean;
   roadmap_title: string | null;
   current_step: number | null;
+  current_step_title?: string | null;
   next_segment: string | null;
+  next_segment_title?: string | null;
   total_steps: number;
   completed_steps: number;
+  in_progress_steps?: number;
   total_segments: number;
   completed_segments: number;
+  in_progress_segments?: number;
   open_fixes: number;
   error: string | null;
 }
