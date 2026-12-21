@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import type { ChatContextChipInput } from '../../types/ai';
 import type { StepsWorkspaceDto } from '../../types/steps';
-import { IconBook } from './StepsIcons';
+import { renderInlineMarkdownSafe } from './markdown';
+import { IconBook, IconChevronDown, IconChevronRight, IconSparkle } from './StepsIcons';
 
 interface FixesViewProps {
   workspace: StepsWorkspaceDto;
@@ -12,6 +13,14 @@ interface FixesViewProps {
 
 type FixFilter = 'pending' | 'open' | 'partial' | 'closed' | 'all';
 type PrioFilter = 'all' | 'P0' | 'P1' | 'P2' | 'P3';
+
+function prioClass(priority: string): string {
+  const up = priority.toUpperCase();
+  if (up === 'P0' || up === 'P1') return 'pri-p1';
+  if (up === 'P2') return 'pri-p2';
+  if (up === 'P3') return 'pri-p3';
+  return 'pri-other';
+}
 
 export const FixesView: React.FC<FixesViewProps> = ({
   workspace,
@@ -27,6 +36,14 @@ export const FixesView: React.FC<FixesViewProps> = ({
   );
   const [prioFilter, setPrioFilter] = useState<PrioFilter>('all');
   const [query, setQuery] = useState('');
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>(() => {
+    const firstOpen = fixes.find((f) => f.status !== 'closed');
+    return firstOpen ? { [firstOpen.id]: true } : {};
+  });
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -40,7 +57,8 @@ export const FixesView: React.FC<FixesViewProps> = ({
       }
       if (prioFilter !== 'all' && f.priority.toUpperCase() !== prioFilter) return false;
       if (q) {
-        const hay = `${f.id} ${f.priority} ${f.category} ${f.titleAndSymptom} ${f.locations.join(' ')} ${f.conclusion}`.toLowerCase();
+        const hay =
+          `${f.id} ${f.priority} ${f.category} ${f.titleAndSymptom} ${f.locations.join(' ')} ${f.conclusion}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -54,7 +72,7 @@ export const FixesView: React.FC<FixesViewProps> = ({
           <div>
             <h2 className="ledger-title">待修复清单</h2>
             <span className="muted-tiny">
-              未修复与部分闭环条目默认置顶，只读展示问题定位与结论
+              点击下方统计瓷砖快速筛选，展开条目查看完整定位与复核结论
             </span>
           </div>
           {fixesRelPath && (
@@ -69,23 +87,40 @@ export const FixesView: React.FC<FixesViewProps> = ({
           )}
         </div>
 
-        <div className="kpi-row">
-          <div className="kpi-tile">
-            <span className="kpi-val is-danger">{stats.openFixes}</span>
+        {/* Clickable 4-column KPI Grid (1:1 agy-steps) */}
+        <div className="kpi-grid">
+          <button
+            type="button"
+            className={`kpi-tile kpi-open ${statusFilter === 'open' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter(statusFilter === 'open' ? 'pending' : 'open')}
+          >
+            <span className="kpi-num mono">{stats.openFixes}</span>
             <span className="kpi-label">未修复</span>
-          </div>
-          <div className="kpi-tile">
-            <span className="kpi-val is-partial">{stats.partialFixes}</span>
+          </button>
+          <button
+            type="button"
+            className={`kpi-tile kpi-partial ${statusFilter === 'partial' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter(statusFilter === 'partial' ? 'pending' : 'partial')}
+          >
+            <span className="kpi-num mono">{stats.partialFixes}</span>
             <span className="kpi-label">部分闭环</span>
-          </div>
-          <div className="kpi-tile">
-            <span className="kpi-val is-done">{stats.closedFixes}</span>
+          </button>
+          <button
+            type="button"
+            className={`kpi-tile kpi-closed ${statusFilter === 'closed' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter(statusFilter === 'closed' ? 'all' : 'closed')}
+          >
+            <span className="kpi-num mono">{stats.closedFixes}</span>
             <span className="kpi-label">已关闭</span>
-          </div>
-          <div className="kpi-tile">
-            <span className="kpi-val">{fixes.length}</span>
+          </button>
+          <button
+            type="button"
+            className={`kpi-tile ${statusFilter === 'all' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('all')}
+          >
+            <span className="kpi-num mono">{fixes.length}</span>
             <span className="kpi-label">总记录数</span>
-          </div>
+          </button>
         </div>
       </section>
 
@@ -107,7 +142,7 @@ export const FixesView: React.FC<FixesViewProps> = ({
               onClick={() => setStatusFilter(key)}
             >
               <span>{label}</span>
-              <span className="pill-num">{count}</span>
+              <span className="pill-num mono">{count}</span>
             </button>
           ))}
         </div>
@@ -121,12 +156,12 @@ export const FixesView: React.FC<FixesViewProps> = ({
         />
       </div>
 
-      <div className="filter-bar">
+      <div className="subfilter-row">
         {(['all', 'P0', 'P1', 'P2', 'P3'] as const).map((p) => (
           <button
             key={p}
             type="button"
-            className={`filter-pill ${prioFilter === p ? 'is-active' : ''}`}
+            className={`mini-filter ${prioFilter === p ? 'is-active' : ''}`}
             onClick={() => setPrioFilter(p)}
           >
             {p === 'all' ? '全部优先级' : p}
@@ -135,72 +170,121 @@ export const FixesView: React.FC<FixesViewProps> = ({
       </div>
 
       {fixes.length === 0 ? (
-        <div className="steps-muted-box">
-          当前项目暂无待修复清单条目，表现很干净！
-        </div>
+        <div className="steps-muted-box">当前项目暂无待修复清单条目，表现很干净！</div>
       ) : filtered.length === 0 ? (
         <div className="steps-muted-box">当前筛选条件下没有匹配的待修复条目。</div>
       ) : (
         <div className="card-stack">
-          {filtered.map((fix) => (
-            <article key={fix.id} className={`fix-card status-${fix.status}`}>
-              <div className="fix-card-head">
-                <span className={`prio-badge prio-${fix.priority.toUpperCase()}`}>
-                  {fix.priority || 'P?'}
-                </span>
-                <span className="fix-id">{fix.id}</span>
-                {fix.category && <span className="fix-cat">{fix.category}</span>}
-                <span className={`status-badge fix-status-${fix.status}`}>
-                  {fix.statusLabel}
-                </span>
-                {onAttachAiContext && (
-                  <button
-                    type="button"
-                    className="pm-ai-attach-btn"
-                    onClick={() =>
-                      onAttachAiContext({
-                        id: `fix:${fix.id}`,
-                        kind: 'fix_item',
-                        label: `${fix.id} ${fix.priority}`,
-                        detail: fix.category || fix.statusLabel,
-                        content: [
-                          `待修复项 ${fix.id} (${fix.priority} · ${fix.statusLabel})`,
-                          `现象：${fix.titleAndSymptom}`,
-                          fix.locations.length ? `定位：${fix.locations.join(', ')}` : '',
-                          fix.conclusion ? `结论：${fix.conclusion}` : '',
-                        ]
-                          .filter(Boolean)
-                          .join('\n'),
-                      })
-                    }
-                    title="将此待修复问题与代码定位一键带入 AI 上下文对话"
-                  >
-                    + AI
-                  </button>
+          {filtered.map((fix) => {
+            const isOpen = Boolean(expandedIds[fix.id]);
+            const symptomHtml = renderInlineMarkdownSafe(fix.titleAndSymptom);
+            const conclusionHtml = fix.conclusion ? renderInlineMarkdownSafe(fix.conclusion) : '';
+
+            return (
+              <article key={fix.id} className={`fix-card fix-status-${fix.status}`}>
+                <button
+                  type="button"
+                  className="fix-card-head"
+                  onClick={() => toggleExpand(fix.id)}
+                >
+                  <span className="seg-expand-icon">
+                    {isOpen ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+                  </span>
+                  <span className={`pri-badge mono ${prioClass(fix.priority)}`}>
+                    {fix.priority || 'P?'}
+                  </span>
+                  <span className="fix-id mono">{fix.id}</span>
+                  <span className="fix-title" title={fix.titleAndSymptom}>
+                    {fix.titleAndSymptom.replace(/`/g, '')}
+                  </span>
+                  <span className={`fix-status-pill pill-${fix.status}`}>{fix.statusLabel}</span>
+                </button>
+
+                {!isOpen && (
+                  <div
+                    className="fix-preview inline-md"
+                    dangerouslySetInnerHTML={{ __html: symptomHtml }}
+                  />
                 )}
-              </div>
 
-              <p className="fix-symptom">{fix.titleAndSymptom}</p>
+                {isOpen && (
+                  <div className="fix-body">
+                    {fix.category && (
+                      <div className="fix-meta-tags">
+                        <span className="micro-tag">{fix.category}</span>
+                      </div>
+                    )}
 
-              {fix.locations.length > 0 && (
-                <div className="fix-locations">
-                  {fix.locations.map((loc) => (
-                    <button
-                      key={loc}
-                      type="button"
-                      className="fix-loc-chip is-link"
-                      onClick={(e) => onJumpToCodeLocation?.(loc, e.shiftKey)}
-                      title="点击跳至文件专题对应行号（Shift+点击在右侧分屏打开）"
-                    >
-                      {loc}
-                    </button>
-                  ))}
-                </div>
-              )}
+                    <div className="fix-field">
+                      <span className="fix-field-label">问题现象</span>
+                      <p
+                        className="fix-field-text inline-md"
+                        dangerouslySetInnerHTML={{ __html: symptomHtml }}
+                      />
+                    </div>
 
-              {fix.conclusion && <p className="fix-conclusion">{fix.conclusion}</p>}
-            </article>
-          ))}
+                    {fix.locations.length > 0 && (
+                      <div className="fix-field">
+                        <span className="fix-field-label">代码定位</span>
+                        <div className="loc-chips">
+                          {fix.locations.map((loc) => (
+                            <button
+                              key={loc}
+                              type="button"
+                              className="loc-chip is-clickable mono"
+                              onClick={(e) => onJumpToCodeLocation?.(loc, e.shiftKey)}
+                              title="点击跳至文件专题对应行号（Shift+点击在右侧分屏打开）"
+                            >
+                              {loc}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {fix.conclusion && (
+                      <div className="fix-field">
+                        <span className="fix-field-label">复核结论</span>
+                        <p
+                          className="fix-field-text inline-md"
+                          dangerouslySetInnerHTML={{ __html: conclusionHtml }}
+                        />
+                      </div>
+                    )}
+
+                    {onAttachAiContext && (
+                      <div className="fix-actions">
+                        <button
+                          type="button"
+                          className="chip-action"
+                          onClick={() =>
+                            onAttachAiContext({
+                              id: `fix:${fix.id}`,
+                              kind: 'fix_item',
+                              label: `${fix.id} ${fix.priority}`,
+                              detail: fix.category || fix.statusLabel,
+                              content: [
+                                `待修复项 ${fix.id} (${fix.priority} · ${fix.statusLabel})`,
+                                `现象：${fix.titleAndSymptom}`,
+                                fix.locations.length ? `定位：${fix.locations.join(', ')}` : '',
+                                fix.conclusion ? `结论：${fix.conclusion}` : '',
+                              ]
+                                .filter(Boolean)
+                                .join('\n'),
+                            })
+                          }
+                          title="将此待修复问题与代码定位一键带入 AI 上下文对话"
+                        >
+                          <IconSparkle size={11} />
+                          <span>+ AI 协助排查</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>
