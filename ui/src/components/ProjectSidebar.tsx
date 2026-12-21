@@ -26,9 +26,11 @@ interface ProjectSidebarProps {
   summaries: Record<string, ProjectSummary>;
   parentHints: Record<string, string>;
   selectedProjectPath: string | null;
+  sort?: SidebarSort;
   refreshing: boolean;
   fetchingAll?: boolean;
   lastUpdatedAt?: number | null;
+  onChangeSort?: (sort: SidebarSort) => void;
   onResizeWidth: (width: number) => void;
   onResizeCommit: (width: number) => void;
   onSelectProject: (path: string) => void;
@@ -53,6 +55,7 @@ type CardHealth =
 
 const SORT_DEFS: { id: SidebarSort; label: string }[] = [
   { id: 'default', label: '默认顺序' },
+  { id: 'latest_git_commit', label: '最新 Git 提交' },
   { id: 'status_priority', label: '状态优先' },
   { id: 'recent_opened', label: '最近打开' },
   { id: 'name_asc', label: '名称 A-Z' },
@@ -89,12 +92,27 @@ function displayBranchName(s: ProjectSummary): string {
   return s.git.detached_head ? '游离 HEAD' : '未知分支';
 }
 
+function formatCommitTimestamp(sec: number | null | undefined): string {
+  if (!sec || !Number.isFinite(sec) || sec <= 0) return '';
+  const d = new Date(sec * 1000);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+}
+
 function buildGitDetailLines(s: ProjectSummary): string[] {
   if (!s.git.is_repo) return [];
   const branchText = displayBranchName(s);
   const lines: string[] = [
     `Git 分支：${branchText}${s.git.upstream ? ` → ${s.git.upstream}` : ''}`,
   ];
+  const commitTime = formatCommitTimestamp(s.git.last_commit_at);
+  if (commitTime) {
+    lines.push(`最近提交：${commitTime}`);
+  }
   if (s.git.error) {
     lines.push(`Git 状态异常：${s.git.error}`);
     return lines;
@@ -193,9 +211,11 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   summaries,
   parentHints,
   selectedProjectPath,
+  sort: controlledSort,
   refreshing,
   fetchingAll = false,
   lastUpdatedAt,
+  onChangeSort,
   onResizeWidth,
   onResizeCommit,
   onSelectProject,
@@ -210,10 +230,16 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SidebarFilter>('all');
-  const [sort, setSort] = useState<SidebarSort>('default');
+  const [localSort, setLocalSort] = useState<SidebarSort>(controlledSort ?? 'default');
   const [sortOpen, setSortOpen] = useState(false);
   const [resizing, setResizing] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
+
+  const sort: SidebarSort = controlledSort ?? localSort;
+  const applySort = (next: SidebarSort) => {
+    setLocalSort(next);
+    onChangeSort?.(next);
+  };
 
   useEffect(() => {
     if (!sortOpen) return;
@@ -294,6 +320,16 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
       const ka = pathCompareKey(a.path);
       const kb = pathCompareKey(b.path);
       if (sort === 'name_asc') {
+        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      }
+      if (sort === 'latest_git_commit') {
+        const ta = summaries[ka]?.git.last_commit_at ?? null;
+        const tb = summaries[kb]?.git.last_commit_at ?? null;
+        if (ta !== tb) {
+          if (ta == null) return 1;
+          if (tb == null) return -1;
+          return tb - ta;
+        }
         return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
       }
       if (sort === 'recent_opened') {
@@ -385,7 +421,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               type="button"
               className={`pm-icon-btn pm-ps-icon-btn ${sort !== 'default' || sortOpen ? 'is-active' : ''}`}
               onClick={() => setSortOpen((v) => !v)}
-              title="切换项目排序方式（置顶始终优先）"
+              title={`切换项目排序方式（当前：${SORT_DEFS.find((d) => d.id === sort)?.label ?? '默认顺序'}，置顶始终优先）`}
             >
               <IconSort size={13} />
             </button>
@@ -400,7 +436,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                     aria-checked={sort === item.id}
                     className={`pm-sort-item ${sort === item.id ? 'is-active' : ''}`}
                     onClick={() => {
-                      setSort(item.id);
+                      applySort(item.id);
                       setSortOpen(false);
                     }}
                   >

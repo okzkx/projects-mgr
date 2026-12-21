@@ -67,6 +67,7 @@ const DEFAULT_UI_STATE: UiLayoutState = {
   chat_drawer_width: 360,
   theme_id: 'light',
   ui_zoom: DEFAULT_UI_ZOOM,
+  sidebar_sort: 'default',
 };
 
 export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
@@ -1333,9 +1334,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             summaries={workspace?.summaries ?? {}}
             parentHints={workspace?.parent_hints ?? {}}
             selectedProjectPath={activeProject?.path ?? null}
+            sort={uiState.sidebar_sort ?? 'default'}
             refreshing={refreshing}
             fetchingAll={fetchingAll}
             lastUpdatedAt={lastUpdatedAt}
+            onChangeSort={(nextSort) => persistUiPatch({ sidebar_sort: nextSort }, true)}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, sidebar_width: w }))}
             onResizeCommit={(w) => persistUiPatch({ sidebar_width: w }, true)}
             onSelectProject={handleSelectProject}
