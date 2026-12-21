@@ -54,6 +54,7 @@ interface FileViewerProps {
   onNavigateGitFileHistory?: (relPath: string) => void;
   onNavigateGitChangeFile?: (relPath: string) => void;
   onOpenInSplit?: (relPath: string, line?: number | null) => void;
+  onOpenHostFile?: (relPath: string) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
 }
 
@@ -136,6 +137,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
   onNavigateGitFileHistory,
   onNavigateGitChangeFile,
   onOpenInSplit,
+  onOpenHostFile,
   onAttachAiContext,
 }) => {
   const [wordWrap, setWordWrap] = useState(false);
@@ -541,6 +543,17 @@ export const FileViewer: React.FC<FileViewerProps> = ({
           >
             <IconRefresh size={13} />
           </button>
+
+          {onOpenHostFile && (
+            <button
+              type="button"
+              className="fv-btn"
+              onClick={() => onOpenHostFile(activeTab.relPath)}
+              title="在宿主 IDE 侧栏中打开此文件"
+            >
+              <span>侧栏打开</span>
+            </button>
+          )}
 
           <button
             type="button"

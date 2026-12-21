@@ -74,10 +74,10 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             快捷键 Ctrl+/
           </button>
         )}
-        <span>监控 {totalProjects} 项</span>
-        <span>主题: {THEME_LABELS[themeId]}</span>
+        <span className="pm-status-secondary">监控 {totalProjects} 项</span>
+        <span className="pm-status-secondary">主题: {THEME_LABELS[themeId]}</span>
         <span>宿主: {hostKind}</span>
-        <span>更新: {formatClock(lastUpdatedAt)}</span>
+        <span className="pm-status-secondary">更新: {formatClock(lastUpdatedAt)}</span>
       </div>
     </footer>
   );
