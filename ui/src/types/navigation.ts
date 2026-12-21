@@ -25,6 +25,8 @@ export type PaletteActionDto =
   | { kind: 'toggle_split_files' }
   | { kind: 'refresh_all' }
   | { kind: 'fetch_all' }
+  | { kind: 'pull_all' }
+  | { kind: 'push_all' }
   | { kind: 'open_add_project' }
   | { kind: 'open_settings' }
   | { kind: 'open_shortcuts' }

@@ -55,6 +55,7 @@ import type {
   GitAutoCommitJobDto,
   GitAutoCommitStartReq,
   GitAutoCommitStatusDto,
+  GitBatchSyncAllResultDto,
   GitBranchCheckoutReq,
   GitBranchCreateReq,
   GitBranchDeleteReq,
@@ -150,7 +151,9 @@ export interface ProjectsMgrTransport {
   gitFetchRepo(repoPath: string): Promise<GitFetchItemDto>;
   gitFetchAllRepos(): Promise<GitFetchAllResultDto>;
   gitPullBranch(repoPath: string): Promise<string>;
+  gitPullAllRepos(): Promise<GitBatchSyncAllResultDto>;
   gitPushBranch(repoPath: string): Promise<string>;
+  gitPushAllRepos(): Promise<GitBatchSyncAllResultDto>;
   gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto>;
   gitExecuteMergeChain(req: GitMergeChainExecuteReq): Promise<GitMergeChainOutcomeDto>;
   gitAutoCommitStatus(repoPath: string): Promise<GitAutoCommitStatusDto>;

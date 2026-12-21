@@ -61,7 +61,9 @@ const APP_ONLY_TOOL_SPECS: &[(&str, &str)] = &[
     ("pm_git_fetch_repo", "安全同步当前仓库远端分支"),
     ("pm_git_fetch_all_repos", "并发同步全部监控仓库远端分支"),
     ("pm_git_pull_branch", "拉取当前分支的远端更新到本地"),
+    ("pm_git_pull_all_repos", "并发拉取全部监控仓库当前分支的远端更新"),
     ("pm_git_push_branch", "用户显式确认后推送当前分支到远端"),
+    ("pm_git_push_all_repos", "并发推送全部监控仓库中有待推提交的本地分支"),
     ("pm_git_preview_merge_chain", "预览灯笼合并分支计划与冲突"),
     ("pm_git_execute_merge_chain", "执行灯笼合并分支计划"),
     ("pm_git_auto_commit_status", "查询本地 AI 自动分步提交 CLI 状态与当前任务"),
@@ -338,9 +340,17 @@ pub fn dispatch_tool_call(
             let repo_path = req_str(args, "repoPath")?;
             wrap_ok(git_svc::git_pull_branch(&repo_path).map_err(err_s)?)
         }
+        "pm_git_pull_all_repos" => {
+            let paths = svc.all_project_paths();
+            wrap_ok(git_svc::git_pull_all_repos(&paths))
+        }
         "pm_git_push_branch" => {
             let repo_path = req_str(args, "repoPath")?;
             wrap_ok(git_svc::git_push_branch(&repo_path).map_err(err_s)?)
+        }
+        "pm_git_push_all_repos" => {
+            let paths = svc.all_project_paths();
+            wrap_ok(git_svc::git_push_all_repos(&paths))
         }
         "pm_git_preview_merge_chain" => {
             let req: GitMergeChainPreviewReq = parse_req(args)?;

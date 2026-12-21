@@ -34,6 +34,7 @@ import type {
   NavigationTarget,
 } from '../types/files';
 import type {
+  GitBatchSyncAllResultDto,
   GitBranchCheckoutReq,
   GitBranchCreateReq,
   GitBranchDeleteReq,
@@ -355,8 +356,16 @@ export class McpAppTransport implements ProjectsMgrTransport {
     return this.callTool<string>('pm_git_pull_branch', { repoPath });
   }
 
+  gitPullAllRepos(): Promise<GitBatchSyncAllResultDto> {
+    return this.callTool<GitBatchSyncAllResultDto>('pm_git_pull_all_repos');
+  }
+
   gitPushBranch(repoPath: string): Promise<string> {
     return this.callTool<string>('pm_git_push_branch', { repoPath });
+  }
+
+  gitPushAllRepos(): Promise<GitBatchSyncAllResultDto> {
+    return this.callTool<GitBatchSyncAllResultDto>('pm_git_push_all_repos');
   }
 
   gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto> {

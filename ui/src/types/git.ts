@@ -342,6 +342,20 @@ export interface GitFetchAllResultDto {
   items: GitFetchItemDto[];
 }
 
+export interface GitBatchSyncItemDto {
+  repoPath: string;
+  repoName: string;
+  status: 'synced' | 'skipped' | 'failed';
+  message: string;
+}
+
+export interface GitBatchSyncAllResultDto {
+  synced: number;
+  skipped: number;
+  failed: number;
+  items: GitBatchSyncItemDto[];
+}
+
 export interface GitMergeChainPreviewDto {
   repoPath: string;
   sourceBranch: string;

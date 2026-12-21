@@ -53,6 +53,7 @@ import type {
   ShortcutEntryDto,
 } from '../types/navigation';
 import type {
+  GitBatchSyncAllResultDto,
   GitBranchCheckoutReq,
   GitBranchCreateReq,
   GitBranchDeleteReq,
@@ -280,8 +281,16 @@ export class TauriTransport implements ProjectsMgrTransport {
     return invoke<string>('git_pull_branch', { repoPath });
   }
 
+  gitPullAllRepos(): Promise<GitBatchSyncAllResultDto> {
+    return invoke<GitBatchSyncAllResultDto>('git_pull_all_repos');
+  }
+
   gitPushBranch(repoPath: string): Promise<string> {
     return invoke<string>('git_push_branch', { repoPath });
+  }
+
+  gitPushAllRepos(): Promise<GitBatchSyncAllResultDto> {
+    return invoke<GitBatchSyncAllResultDto>('git_push_all_repos');
   }
 
   gitPreviewMergeChain(req: GitMergeChainPreviewReq): Promise<GitMergeChainPreviewDto> {

@@ -4,12 +4,13 @@ use tauri::State;
 
 use projects_mgr::service::{
     GitAutoCommitCancelDto, GitAutoCommitJobDto, GitAutoCommitStartReq, GitAutoCommitStatusDto,
-    GitBranchCheckoutReq, GitBranchCreateReq, GitBranchDeleteReq, GitCommitDetailDto,
-    GitCommitDetailReq, GitCommitFileDiffReq, GitCommitHistoryPageDto, GitCommitReq,
-    GitDiscardReq, GitFetchAllResultDto, GitFetchItemDto, GitHistoryReq, GitLoadBundleDto,
-    GitLoadBundleReq, GitMergeChainExecuteReq, GitMergeChainOutcomeDto, GitMergeChainPreviewDto,
-    GitMergeChainPreviewReq, GitParsedDiffDto, GitRepoStateDto, GitRepoStateReq, GitStageReq,
-    GitStashEntryDto, GitStashReq, GitWorkingDiffReq, GitWorkingStatusDto, git as git_svc,
+    GitBatchSyncAllResultDto, GitBranchCheckoutReq, GitBranchCreateReq, GitBranchDeleteReq,
+    GitCommitDetailDto, GitCommitDetailReq, GitCommitFileDiffReq, GitCommitHistoryPageDto,
+    GitCommitReq, GitDiscardReq, GitFetchAllResultDto, GitFetchItemDto, GitHistoryReq,
+    GitLoadBundleDto, GitLoadBundleReq, GitMergeChainExecuteReq, GitMergeChainOutcomeDto,
+    GitMergeChainPreviewDto, GitMergeChainPreviewReq, GitParsedDiffDto, GitRepoStateDto,
+    GitRepoStateReq, GitStageReq, GitStashEntryDto, GitStashReq, GitWorkingDiffReq,
+    GitWorkingStatusDto, git as git_svc,
 };
 
 use crate::AppState;
@@ -167,10 +168,30 @@ pub async fn git_pull_branch(repo_path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+pub async fn git_pull_all_repos(
+    state: State<'_, AppState>,
+) -> Result<GitBatchSyncAllResultDto, String> {
+    let paths = state.workspace.all_project_paths();
+    tauri::async_runtime::spawn_blocking(move || git_svc::git_pull_all_repos(&paths))
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
 pub async fn git_push_branch(repo_path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || git_svc::git_push_branch(&repo_path))
         .await
         .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn git_push_all_repos(
+    state: State<'_, AppState>,
+) -> Result<GitBatchSyncAllResultDto, String> {
+    let paths = state.workspace.all_project_paths();
+    tauri::async_runtime::spawn_blocking(move || git_svc::git_push_all_repos(&paths))
+        .await
         .map_err(map_err)
 }
 
