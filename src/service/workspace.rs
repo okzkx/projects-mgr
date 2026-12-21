@@ -650,6 +650,7 @@ impl WorkspaceService {
             crate::model::metrics::MIN_SIDEBAR_WIDTH,
             crate::model::metrics::MAX_SIDEBAR_WIDTH,
         );
+        state.ui_zoom = crate::storage::clamp_ui_zoom(state.ui_zoom);
         self.inner.ui_store.save(&state)?;
         self.bump_revision();
         Ok(state)

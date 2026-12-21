@@ -66,6 +66,9 @@ pub enum PaletteActionDto {
     SwitchTheme { theme_id: ThemeId },
     OpenQuickOpen,
     OpenContentSearch,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
 }
 
 impl From<PaletteAction> for PaletteActionDto {
@@ -83,6 +86,9 @@ impl From<PaletteAction> for PaletteActionDto {
             PaletteAction::SwitchTheme(theme_id) => Self::SwitchTheme { theme_id },
             PaletteAction::OpenQuickOpen => Self::OpenQuickOpen,
             PaletteAction::OpenContentSearch => Self::OpenContentSearch,
+            PaletteAction::ZoomIn => Self::ZoomIn,
+            PaletteAction::ZoomOut => Self::ZoomOut,
+            PaletteAction::ZoomReset => Self::ZoomReset,
         }
     }
 }
