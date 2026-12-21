@@ -33,7 +33,7 @@ summary: 1:1 移植 agy-steps 右侧 StepDetailView（根治内联段空白、�
 |---|---|---|---|
 | 11.3.1 | 新增 `renderInlineMarkdownSafe` 与嵌入式 `DocReader`，1:1 移植 `StepDetailView` 并根治内联段空白、正文压扁、反引号与重复 SHA 缺陷 | 尚未开工 | 待施工 |
 | 11.3.2 | 1:1 对齐 `agy-steps` 精修 `RoadmapView`、`FixesView`、`ExtensionsView`、`DocsHubView` 与 `StepsPane` 子导航条样式 | 尚未开工 | 待施工 |
-| 11.3.3 | 跑通全仓回归与双宿 Release 构建，完成 `projects-mgr` 与 `bevy`（含 `19.3` 展开）双宿 5 视角真机截屏审图与 `WM_CLOSE` 终验 | 尚未开工 | 待施工 |
+| 11.3.3 | 跑通 `npm run typecheck && npm run build:all` 与多宿主解耦及 `.pm-root .pane-steps` 样式作用域体检（整步 6 视角 Release 真机审图统一在 `11.4.3` 执行） | 尚未开工 | 待施工 |
 
 ## 详细材料
 

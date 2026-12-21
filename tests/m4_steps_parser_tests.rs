@@ -18,8 +18,8 @@ fn self_host_parses_projects_mgr_own_steps_accurately() {
 
     assert!(ws.has_steps_dir, "projects-mgr 必须命中 .agents/steps");
     assert_eq!(ws.steps.len(), 11, "应识别出全部 11 个大步骤");
-    assert_eq!(ws.total_segments(), 34, "应识别出全部 34 个分段");
-    assert_eq!(ws.total_subtasks(), 100, "应识别出全部 100 个小步任务");
+    assert_eq!(ws.total_segments(), 35, "应识别出全部 35 个分段");
+    assert_eq!(ws.total_subtasks(), 103, "应识别出全部 103 个小步任务");
     assert!(ws.signature != 0, "目录指纹签名应非零");
 
     // 校验每大步与每分段均能识别出对应的施工计划文档
@@ -105,7 +105,7 @@ fn state_preserves_expansion_on_same_project_and_probe_matches_strict_single_pat
     let summary = probe_steps_summary(repo_root);
     assert!(summary.has_steps_dir);
     assert_eq!(summary.total_steps, 11);
-    assert_eq!(summary.total_segments, 34);
+    assert_eq!(summary.total_segments, 35);
 
     let mut state = StepsWorkspaceState::default();
     assert!(state.sync_project(Some(&repo_root.to_string_lossy())));
