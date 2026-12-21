@@ -8,6 +8,7 @@ interface StatusBarProps {
   themeId: ThemeId;
   hostKind: string;
   lastUpdatedAt: number | null;
+  onOpenShortcuts?: () => void;
 }
 
 const THEME_LABELS: Record<ThemeId, string> = {
@@ -32,6 +33,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   themeId,
   hostKind,
   lastUpdatedAt,
+  onOpenShortcuts,
 }) => {
   const dirty = activeSummary
     ? activeSummary.git.staged +
@@ -61,6 +63,17 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       </div>
 
       <div className="pm-sb-right pm-mono">
+        {onOpenShortcuts && (
+          <button
+            type="button"
+            className="pm-ai-attach-btn"
+            style={{ padding: '0 6px', fontSize: 11, height: 18 }}
+            onClick={onOpenShortcuts}
+            title="打开全局快捷键速查表 (Ctrl+/)"
+          >
+            快捷键 Ctrl+/
+          </button>
+        )}
         <span>监控 {totalProjects} 项</span>
         <span>主题: {THEME_LABELS[themeId]}</span>
         <span>宿主: {hostKind}</span>

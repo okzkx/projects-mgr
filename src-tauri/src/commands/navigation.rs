@@ -4,7 +4,8 @@ use tauri::State;
 
 use projects_mgr::navigation::NavigationTarget;
 use projects_mgr::service::{
-    NavMoveResultDto, NavStateDto, PaletteEntryDto, PaletteQueryReq, navigation as nav_svc,
+    NavMoveResultDto, NavStateDto, PaletteEntryDto, PaletteQueryReq, ShortcutEntryDto,
+    navigation as nav_svc,
 };
 
 use crate::AppState;
@@ -53,4 +54,9 @@ pub async fn palette_cross_search(
     tauri::async_runtime::spawn_blocking(move || nav_svc::palette_cross_search(&svc, &req))
         .await
         .map_err(map_err)
+}
+
+#[tauri::command]
+pub fn shortcuts_list() -> Vec<ShortcutEntryDto> {
+    nav_svc::list_shortcuts()
 }

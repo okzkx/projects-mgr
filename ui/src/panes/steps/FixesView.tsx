@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import type { ChatContextChipInput } from '../../types/ai';
 import type { StepsWorkspaceDto } from '../../types/steps';
 import { IconBook } from './StepsIcons';
 
@@ -6,6 +7,7 @@ interface FixesViewProps {
   workspace: StepsWorkspaceDto;
   onOpenDoc: (relPath: string) => void;
   onJumpToCodeLocation?: (rawRef: string, openInSplit: boolean) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
 }
 
 type FixFilter = 'pending' | 'open' | 'partial' | 'closed' | 'all';
@@ -15,6 +17,7 @@ export const FixesView: React.FC<FixesViewProps> = ({
   workspace,
   onOpenDoc,
   onJumpToCodeLocation,
+  onAttachAiContext,
 }) => {
   const { fixes, stats, fixesRelPath } = workspace;
   const pendingCount = stats.openFixes + stats.partialFixes;
@@ -150,6 +153,31 @@ export const FixesView: React.FC<FixesViewProps> = ({
                 <span className={`status-badge fix-status-${fix.status}`}>
                   {fix.statusLabel}
                 </span>
+                {onAttachAiContext && (
+                  <button
+                    type="button"
+                    className="pm-ai-attach-btn"
+                    onClick={() =>
+                      onAttachAiContext({
+                        id: `fix:${fix.id}`,
+                        kind: 'fix_item',
+                        label: `${fix.id} ${fix.priority}`,
+                        detail: fix.category || fix.statusLabel,
+                        content: [
+                          `待修复项 ${fix.id} (${fix.priority} · ${fix.statusLabel})`,
+                          `现象：${fix.titleAndSymptom}`,
+                          fix.locations.length ? `定位：${fix.locations.join(', ')}` : '',
+                          fix.conclusion ? `结论：${fix.conclusion}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join('\n'),
+                      })
+                    }
+                    title="将此待修复问题与代码定位一键带入 AI 上下文对话"
+                  >
+                    + AI
+                  </button>
+                )}
               </div>
 
               <p className="fix-symptom">{fix.titleAndSymptom}</p>

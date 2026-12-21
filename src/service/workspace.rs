@@ -85,8 +85,14 @@ pub struct ImportLegacyResultDto {
 pub enum ServiceEvent {
     ProjectUpdated {
         path: String,
-        summary: ProjectSummary,
+        summary: Box<ProjectSummary>,
         state_signature: StateSignatureDto,
+    },
+    AiStream {
+        run_id: String,
+        stream_kind: String,
+        text: Option<String>,
+        elapsed_ms: Option<u64>,
     },
 }
 
@@ -105,6 +111,7 @@ struct ServiceInner {
     dirty_queue: Mutex<HashSet<String>>,
     listener: Mutex<Option<ServiceEventListener>>,
     nav_history: Mutex<NavigationHistory>,
+    ai_cancels: Mutex<HashMap<String, crate::ai::AiCancelToken>>,
 }
 
 /// 纯 Rust 工作台服务（线程安全、可跨任意宿主共享，零 Tauri 耦合）
@@ -168,6 +175,7 @@ impl WorkspaceService {
             dirty_queue: Mutex::new(HashSet::new()),
             listener: Mutex::new(None),
             nav_history: Mutex::new(NavigationHistory::default()),
+            ai_cancels: Mutex::new(HashMap::new()),
         });
 
         let service = Self {
@@ -186,10 +194,43 @@ impl WorkspaceService {
         Self::new(opts)
     }
 
-    /// 注册主动事件推送监听（例如 Tauri 壳转发为 `pm://project-updated`）
+    /// 注册主动事件推送监听（例如 Tauri 壳转发为 `pm://project-updated` 与 `pm://ai-stream`）
     pub fn set_event_listener(&self, listener: ServiceEventListener) {
         if let Ok(mut guard) = self.inner.listener.lock() {
             *guard = Some(listener);
+        }
+    }
+
+    /// 向已注册的宿主事件监听推送服务事件
+    pub fn emit_service_event(&self, event: ServiceEvent) {
+        let listener = self.inner.listener.lock().ok().and_then(|g| g.clone());
+        if let Some(cb) = listener {
+            cb(event);
+        }
+    }
+
+    /// 登记运行中的 AI 任务取消令牌
+    pub fn register_ai_cancel(&self, run_id: String, token: crate::ai::AiCancelToken) {
+        if let Ok(mut guard) = self.inner.ai_cancels.lock() {
+            guard.insert(run_id, token);
+        }
+    }
+
+    /// 中止指定运行中的 AI 任务（置位取消标志，由执行器在 100ms 内清理子进程树或断流）
+    pub fn cancel_ai_run(&self, run_id: &str) -> bool {
+        if let Ok(guard) = self.inner.ai_cancels.lock()
+            && let Some(token) = guard.get(run_id)
+        {
+            token.store(true, Ordering::Relaxed);
+            return true;
+        }
+        false
+    }
+
+    /// 移除已结束的 AI 任务取消令牌
+    pub fn unregister_ai_cancel(&self, run_id: &str) {
+        if let Ok(mut guard) = self.inner.ai_cancels.lock() {
+            guard.remove(run_id);
         }
     }
 
@@ -678,7 +719,7 @@ impl WorkspaceService {
                     if let Some(cb) = listener {
                         cb(ServiceEvent::ProjectUpdated {
                             path: summary.path.clone(),
-                            summary,
+                            summary: Box::new(summary),
                             state_signature: sig,
                         });
                     }

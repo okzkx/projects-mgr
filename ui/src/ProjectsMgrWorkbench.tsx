@@ -1,10 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './styles/theme.css';
 import './styles/shell.css';
+import './styles/ai.css';
 import { AddProjectModal } from './components/AddProjectModal';
+import { AiChatDrawer } from './components/AiChatDrawer';
+import {
+  AiWorkflowDrawer,
+  type ActiveWorkflowRunState,
+} from './components/AiWorkflowDrawer';
 import { OverviewPane } from './components/OverviewPane';
 import { PaletteModal, type PaletteMode } from './components/PaletteModal';
 import { ProjectSidebar } from './components/ProjectSidebar';
+import {
+  SettingsSkillsModal,
+  type SettingsModalTab,
+} from './components/SettingsSkillsModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { StatusBar } from './components/StatusBar';
 import { ToastBar, type ToastItem } from './components/ToastBar';
 import { TopBar } from './components/TopBar';
@@ -14,8 +25,10 @@ import { GitPane, type GitFocusRequest } from './panes/git/GitPane';
 import { StepsPane, type StepsFocusRequest } from './panes/steps/StepsPane';
 import type { HostBridge } from './host/types';
 import type { ProjectsMgrTransport } from './transport/types';
+import type { AiStartWorkflowReq, AiWorkflowKind, ChatContextChipInput } from './types/ai';
 import type { NavigationTarget } from './types/files';
 import type { NavStateDto, PaletteActionDto } from './types/navigation';
+import type { SkillPreflightDto } from './types/skills';
 import {
   pathCompareKey,
   type ActiveTopic,
@@ -95,12 +108,27 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [paletteMode, setPaletteMode] = useState<PaletteMode>('commands');
   const [fetchingAll, setFetchingAll] = useState(false);
 
+  // AI 设置、技能中心与流式工作流状态
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('ai');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [activeWorkflowRun, setActiveWorkflowRun] = useState<ActiveWorkflowRunState | null>(null);
+  const [lastWorkflowReq, setLastWorkflowReq] = useState<AiStartWorkflowReq | null>(null);
+  const [preflightMissing, setPreflightMissing] = useState<{
+    req: AiStartWorkflowReq;
+    missing: SkillPreflightDto[];
+  } | null>(null);
+  const [aiCommitDraft, setAiCommitDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const [pendingChatChips, setPendingChatChips] = useState<ChatContextChipInput[]>([]);
+
   const toastIdRef = useRef(1);
   const focusSeqRef = useRef(1);
   const saveTimerRef = useRef<number | null>(null);
   const splitWrapRef = useRef<HTMLDivElement | null>(null);
   const uiStateRef = useRef<UiLayoutState>(uiState);
   uiStateRef.current = uiState;
+  const activeWorkflowRunRef = useRef<ActiveWorkflowRunState | null>(activeWorkflowRun);
+  activeWorkflowRunRef.current = activeWorkflowRun;
 
   const pushToast = useCallback(
     (
@@ -180,6 +208,15 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           const openTarget = boot.startup.open_file.replace(/\\/g, '/');
           setFilesFocus({ relPath: openTarget, line: null, nonce: focusSeqRef.current++ });
         }
+        if (boot.startup.open_settings) {
+          const requestedTab: SettingsModalTab =
+            boot.startup.open_settings.toLowerCase() === 'skills' ||
+            hostBridge.aiMode !== 'builtin'
+              ? 'skills'
+              : 'ai';
+          setSettingsTab(requestedTab);
+          setSettingsOpen(true);
+        }
         setLastUpdatedAt(Date.now());
         setLoading(false);
 
@@ -215,14 +252,65 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       setLastUpdatedAt(Date.now());
     });
 
+    const unsubAi = transport.subscribeAiStream((ev) => {
+      if (!active) return;
+      const cur = activeWorkflowRunRef.current;
+      if (!cur || cur.runId !== ev.run_id) return;
+
+      if (ev.stream_kind === 'started') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id ? { ...prev, status: 'running' } : prev,
+        );
+      } else if (ev.stream_kind === 'stage') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id ? { ...prev, stage: ev.text } : prev,
+        );
+      } else if (ev.stream_kind === 'chunk') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id
+            ? { ...prev, output: prev.output + (ev.text ?? '') }
+            : prev,
+        );
+      } else if (ev.stream_kind === 'finished') {
+        const finalText = ev.text ?? cur.output;
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id
+            ? { ...prev, status: 'succeeded', output: finalText, elapsedMs: ev.elapsed_ms }
+            : prev,
+        );
+        if (cur.kind === 'git_commit_msg' && finalText.trim()) {
+          void transport
+            .aiParseCommitMessage(finalText)
+            .then((parsed) => {
+              if (parsed.fullMessage.trim()) {
+                setAiCommitDraft({ text: parsed.fullMessage, nonce: focusSeqRef.current++ });
+                pushToast('已将 AI 生成的规范提交语回填到提交输入框（未自动提交）');
+              }
+            })
+            .catch(() => {});
+        }
+      } else if (ev.stream_kind === 'failed') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id
+            ? { ...prev, status: 'failed', error: ev.text ?? '执行失败' }
+            : prev,
+        );
+      } else if (ev.stream_kind === 'cancelled') {
+        setActiveWorkflowRun((prev) =>
+          prev && prev.runId === ev.run_id ? { ...prev, status: 'cancelled' } : prev,
+        );
+      }
+    });
+
     return () => {
       active = false;
       unsub();
+      unsubAi();
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
     };
-  }, [initialProject, initialTopic, transport]);
+  }, [hostBridge.aiMode, initialProject, initialTopic, pushToast, transport]);
 
   const selectedProjectPath =
     uiState.last_selected_project ??
@@ -258,6 +346,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       }
       setSplitOpen(false);
       setSplitFileFocus(null);
+      setPendingChatChips([]);
       persistUiPatch({ last_selected_project: projectPath }, true);
       void transport
         .selectProject(projectPath)
@@ -375,6 +464,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   // 键盘快捷键（尊重 HostBridge.shortcutProfile：embedded_safe 避让宿主冲突键位，desktop_full 启用全量键位）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
@@ -389,11 +479,16 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k = e.key.toLowerCase();
-        // Ctrl+K 跨专题聚合检索（双档安全可用）
+        // 双档通用：Ctrl+K 跨专题聚合检索、Ctrl+/ 快捷键速查表
         if (!e.shiftKey && k === 'k') {
           e.preventDefault();
           setPaletteMode('cross_search');
           setPaletteOpen(true);
+          return;
+        }
+        if (!e.shiftKey && (e.key === '/' || e.code === 'Slash')) {
+          e.preventDefault();
+          setShortcutsOpen((v) => !v);
           return;
         }
         if (hostBridge.shortcutProfile !== 'desktop_full') return;
@@ -405,6 +500,23 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         } else if (!e.shiftKey && k === 'b') {
           e.preventDefault();
           persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
+        } else if (!e.shiftKey && k === 'j' && hostBridge.aiMode === 'builtin') {
+          e.preventDefault();
+          persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true);
+        } else if (!e.shiftKey && k === 'r') {
+          // 阻止 WebView 默认整页刷新，改为并发刷新全部监控项目
+          e.preventDefault();
+          if (!refreshing) {
+            setRefreshing(true);
+            void transport
+              .probeAllProjects(true)
+              .then((snap) => {
+                setWorkspace(snap);
+                setLastUpdatedAt(Date.now());
+              })
+              .catch(() => {})
+              .finally(() => setRefreshing(false));
+          }
         } else if (!e.shiftKey && k === '0') {
           e.preventDefault();
           applyNavigationTarget({ kind: 'overview' });
@@ -449,8 +561,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     applyNavigationTarget,
     handleGoBack,
     handleGoForward,
+    hostBridge.aiMode,
     hostBridge.shortcutProfile,
     persistUiPatch,
+    refreshing,
+    transport,
   ]);
 
   // 左右分屏拖拽调整比例
@@ -628,6 +743,136 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       .finally(() => setFetchingAll(false));
   }, [fetchingAll, handleRefreshAll, pushToast, transport]);
 
+  const launchBuiltinWorkflow = useCallback(
+    async (fullReq: AiStartWorkflowReq) => {
+      setLastWorkflowReq(fullReq);
+      try {
+        const started = await transport.aiStartWorkflow(fullReq);
+        setActiveWorkflowRun({
+          runId: started.runId,
+          kind: started.kind,
+          title: started.title,
+          profileName: started.profileName,
+          status: 'running',
+          stage: '准备启动...',
+          output: '',
+          error: null,
+          elapsedMs: null,
+        });
+      } catch (err) {
+        pushToast(
+          `启动 AI 工作流失败：${err instanceof Error ? err.message : String(err)}`,
+          { tone: 'error' },
+        );
+      }
+    },
+    [pushToast, transport],
+  );
+
+  const runOrDispatchWorkflow = useCallback(
+    (partialReq: Omit<AiStartWorkflowReq, 'repoPath'>) => {
+      if (!activeProject) {
+        pushToast('请先选择一个项目目录', { tone: 'error' });
+        return;
+      }
+      const fullReq: AiStartWorkflowReq = { ...partialReq, repoPath: activeProject.path };
+
+      if (hostBridge.aiMode === 'host_session' && hostBridge.dispatchHostPrompt) {
+        const kindLabelMap: Record<AiWorkflowKind, string> = {
+          step_init: `/step-init`,
+          step_design: `/step-design ${fullReq.targetId ?? ''} ${fullReq.title ?? ''}`.trim(),
+          step_work: `/step-work ${fullReq.targetId ?? ''}`.trim(),
+          step_finish: `/step-finish ${fullReq.targetId ?? ''}`.trim(),
+          git_auto_commit: `/auto-commit ${fullReq.pushAfter ? '' : 'no-push'}`.trim(),
+          git_commit_msg: '请根据当前项目已暂存 Diff 生成规范中文 Git 提交语（不自动提交）',
+          git_diff_explain: `请解读文件 ${fullReq.filePath ?? ''} 的变更意图与风险：\n\n${(fullReq.diffText ?? '').slice(0, 6000)}`,
+        };
+        void hostBridge
+          .dispatchHostPrompt({
+            title: `项目「${activeProject.name}」工作流`,
+            prompt: kindLabelMap[fullReq.kind],
+            projectPath: activeProject.path,
+          })
+          .then(() => pushToast('已派发工作流指令到当前宿主会话'))
+          .catch((err) =>
+            pushToast(`派发宿主会话失败：${err instanceof Error ? err.message : String(err)}`, {
+              tone: 'error',
+            }),
+          );
+        return;
+      }
+
+      if (hostBridge.aiMode !== 'builtin') {
+        pushToast('当前宿主环境已禁用内置 AI 调度', { tone: 'error' });
+        return;
+      }
+
+      const requiredSkillMap: Partial<Record<AiWorkflowKind, string>> = {
+        step_init: 'step-init',
+        step_design: 'step-design',
+        step_work: 'step-work',
+        step_finish: 'step-finish',
+        git_auto_commit: 'auto-commit',
+      };
+      const reqSkill = requiredSkillMap[fullReq.kind];
+      if (!reqSkill) {
+        void launchBuiltinWorkflow(fullReq);
+        return;
+      }
+
+      void transport
+        .skillsPreflight({ repoPath: activeProject.path, skillNames: [reqSkill] })
+        .then((checks) => {
+          const missing = checks.filter((c) => !c.available);
+          if (missing.length > 0) {
+            setPreflightMissing({ req: fullReq, missing });
+          } else {
+            void launchBuiltinWorkflow(fullReq);
+          }
+        })
+        .catch(() => {
+          void launchBuiltinWorkflow(fullReq);
+        });
+    },
+    [activeProject, hostBridge, launchBuiltinWorkflow, pushToast, transport],
+  );
+
+  const handleAttachAiContext = useCallback(
+    (chip: ChatContextChipInput) => {
+      if (hostBridge.aiMode === 'host_session' && hostBridge.dispatchHostPrompt) {
+        void hostBridge
+          .dispatchHostPrompt({
+            title: `附带上下文：${chip.label}`,
+            prompt: `以下是来自「${activeProject?.name ?? '当前项目'}」的上下文（${chip.label} ${chip.detail}）：\n\n${chip.content.slice(0, 12_000)}`,
+            projectPath: activeProject?.path,
+          })
+          .then(() => pushToast(`已将「${chip.label}」派发到当前宿主对话`))
+          .catch((err) =>
+            pushToast(`派发宿主上下文失败：${err instanceof Error ? err.message : String(err)}`, {
+              tone: 'error',
+            }),
+          );
+        return;
+      }
+      if (hostBridge.aiMode !== 'builtin') {
+        pushToast('当前宿主模式不支持内置 AI 对话', { tone: 'error' });
+        return;
+      }
+      setPendingChatChips((prev) => {
+        const exists = prev.some((c) => c.id === chip.id);
+        if (exists) {
+          return prev.map((c) => (c.id === chip.id ? chip : c));
+        }
+        return [...prev, chip];
+      });
+      if (!uiStateRef.current.chat_drawer_open) {
+        persistUiPatch({ chat_drawer_open: true }, true);
+      }
+      pushToast(`已带入 AI 上下文：${chip.label}`);
+    },
+    [activeProject, hostBridge, persistUiPatch, pushToast],
+  );
+
   const handleExecutePaletteAction = useCallback(
     (action: PaletteActionDto) => {
       switch (action.kind) {
@@ -667,10 +912,19 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             setContentSearchNonce((n) => n + 1);
           }
           break;
-        case 'toggle_chat_drawer':
         case 'open_settings':
+          setSettingsTab(hostBridge.aiMode === 'builtin' ? 'ai' : 'skills');
+          setSettingsOpen(true);
+          break;
+        case 'toggle_chat_drawer':
+          if (hostBridge.aiMode === 'builtin') {
+            persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true);
+          } else {
+            pushToast('当前宿主环境使用外部宿主对话流，未挂载右侧抽屉。');
+          }
+          break;
         case 'open_shortcuts':
-          pushToast('大模型设置、快捷键速查与 AI 对话抽屉将在分段 8.5 接入。');
+          setShortcutsOpen(true);
           break;
       }
     },
@@ -680,6 +934,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       handleChangeTheme,
       handleFetchAllRepos,
       handleRefreshAll,
+      hostBridge.aiMode,
       persistUiPatch,
       pushToast,
     ],
@@ -721,6 +976,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               open_in_split: Boolean(openInSplit),
             })
           }
+          onRunAiWorkflow={runOrDispatchWorkflow}
+          onAttachAiContext={handleAttachAiContext}
           onToast={pushToast}
         />
       );
@@ -752,6 +1009,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               open_in_split: Boolean(openInSplit),
             })
           }
+          aiCommitDraft={aiCommitDraft}
+          onRunAiWorkflow={runOrDispatchWorkflow}
+          onAttachAiContext={handleAttachAiContext}
           onToast={pushToast}
         />
       );
@@ -791,6 +1051,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           })
         }
         onFileSaved={() => handleRefreshOne(activeProject.path)}
+        onAttachAiContext={handleAttachAiContext}
         onToast={pushToast}
       />
     );
@@ -845,6 +1106,15 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           setPaletteMode(mode);
           setPaletteOpen(true);
         }}
+        onOpenSettings={(tab) => {
+          setSettingsTab(hostBridge.aiMode === 'builtin' ? tab : 'skills');
+          setSettingsOpen(true);
+        }}
+        showAiChatToggle={hostBridge.aiMode === 'builtin'}
+        chatDrawerOpen={uiState.chat_drawer_open}
+        onToggleChatDrawer={() =>
+          persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true)
+        }
       />
 
       <div className="pm-body">
@@ -917,6 +1187,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
                       })
                     }
                     onFileSaved={() => handleRefreshOne(activeProject.path)}
+                    onAttachAiContext={handleAttachAiContext}
                     onToast={pushToast}
                   />
                 </div>
@@ -953,6 +1224,25 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             />
           )}
         </main>
+
+        {hostBridge.aiMode === 'builtin' && uiState.chat_drawer_open && activeProject && (
+          <AiChatDrawer
+            projectPath={activeProject.path}
+            projectName={activeProject.name}
+            width={uiState.chat_drawer_width}
+            transport={transport}
+            pendingChips={pendingChatChips}
+            onRemoveChip={(id) =>
+              setPendingChatChips((prev) => prev.filter((c) => c.id !== id))
+            }
+            onClearChips={() => setPendingChatChips([])}
+            onResizeWidth={(w) => setUiState((prev) => ({ ...prev, chat_drawer_width: w }))}
+            onResizeCommit={(w) => persistUiPatch({ chat_drawer_width: w }, true)}
+            onClose={() => persistUiPatch({ chat_drawer_open: false }, true)}
+            onNavigateTarget={(target) => applyNavigationTarget(target)}
+            onToast={pushToast}
+          />
+        )}
       </div>
 
       <StatusBar
@@ -962,6 +1252,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         themeId={uiState.theme_id}
         hostKind={hostBridge.hostKind}
         lastUpdatedAt={lastUpdatedAt}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       <AddProjectModal
@@ -983,6 +1274,114 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onChangeMode={setPaletteMode}
         onClose={() => setPaletteOpen(false)}
         onExecuteAction={handleExecutePaletteAction}
+      />
+
+      <SettingsSkillsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        activeProjectPath={activeProject?.path ?? null}
+        transport={transport}
+        hostBridge={hostBridge}
+        onClose={() => setSettingsOpen(false)}
+        onToast={pushToast}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        shortcutProfile={hostBridge.shortcutProfile}
+        transport={transport}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      {preflightMissing && (
+        <div className="pm-preflight-banner" role="alert">
+          <div style={{ fontWeight: 600, fontSize: 13 }}>
+            启动工作流前检测到缺失核心技能：
+            {preflightMissing.missing.map((m) => m.skillName).join('、')}
+          </div>
+          <div className="pm-ai-muted">
+            {preflightMissing.missing[0]?.summaryCn}。建议先一键安装到用户全局{' '}
+            <code>~/.agents/skills</code> 后再继续执行。
+          </div>
+          <div className="pm-ai-actions-row">
+            <button
+              type="button"
+              className="pm-btn"
+              onClick={() => {
+                const { req, missing } = preflightMissing;
+                setPreflightMissing(null);
+                void Promise.all(
+                  missing.map((m) =>
+                    transport.skillsInstallOne({
+                      repoPath: req.repoPath,
+                      scope: m.recommendedScope,
+                      skillName: m.skillName,
+                    }),
+                  ),
+                )
+                  .then(() => {
+                    pushToast(
+                      `已自动补齐技能 ${missing.map((m) => m.skillName).join('、')}，开始执行工作流`,
+                    );
+                    void launchBuiltinWorkflow(req);
+                  })
+                  .catch((err) => {
+                    pushToast(`补齐技能失败：${err instanceof Error ? err.message : String(err)}`, {
+                      tone: 'error',
+                    });
+                  });
+              }}
+            >
+              一键补齐并继续
+            </button>
+            <button
+              type="button"
+              className="pm-btn pm-btn-subtle"
+              onClick={() => {
+                setPreflightMissing(null);
+                setSettingsTab('skills');
+                setSettingsOpen(true);
+              }}
+            >
+              打开技能中心查看
+            </button>
+            <button
+              type="button"
+              className="pm-btn pm-btn-subtle"
+              onClick={() => {
+                const { req } = preflightMissing;
+                setPreflightMissing(null);
+                void launchBuiltinWorkflow(req);
+              }}
+            >
+              跳过检查直接运行
+            </button>
+            <button
+              type="button"
+              className="pm-btn pm-btn-subtle"
+              onClick={() => setPreflightMissing(null)}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      )}
+
+      <AiWorkflowDrawer
+        run={activeWorkflowRun}
+        onCancel={(runId) => {
+          void transport.aiCancelRun(runId);
+        }}
+        onClose={() => setActiveWorkflowRun(null)}
+        onRetry={lastWorkflowReq ? () => void launchBuiltinWorkflow(lastWorkflowReq) : undefined}
+        onApplyCommitMessage={(raw) => {
+          void transport.aiParseCommitMessage(raw).then((parsed) => {
+            if (parsed.fullMessage.trim()) {
+              setAiCommitDraft({ text: parsed.fullMessage, nonce: focusSeqRef.current++ });
+              pushToast('已回填提交语到 Git 提交框（未自动提交）');
+            }
+          });
+        }}
       />
 
       <ToastBar toasts={toasts} onDismiss={dismissToast} />

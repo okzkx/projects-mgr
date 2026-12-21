@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
   GitParsedDiffDto,
   GitStepContextDto,
@@ -47,6 +48,22 @@ interface ChangesViewProps {
   stepContext?: GitStepContextDto | null;
   onJumpToStep?: (stepId: number, segmentId?: string | null) => void;
   onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
+  aiCommitDraft?: { text: string; nonce: number } | null;
+  onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
+}
+
+function serializeParsedDiff(diff: GitParsedDiffDto | null): string {
+  if (!diff || diff.isBinary || !diff.hunks.length) return '';
+  const lines: string[] = [];
+  for (const h of diff.hunks) {
+    lines.push(h.header);
+    for (const l of h.lines) {
+      const prefix = l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' ';
+      lines.push(`${prefix}${l.content}`);
+    }
+  }
+  return lines.join('\n');
 }
 
 function splitPath(p: string) {
@@ -85,9 +102,18 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   stepContext,
   onJumpToStep,
   onJumpToFile,
+  aiCommitDraft,
+  onRunAiWorkflow,
+  onAttachAiContext,
 }) => {
   const [commitMsg, setCommitMsg] = useState('');
   const [amend, setAmend] = useState(false);
+
+  useEffect(() => {
+    if (aiCommitDraft && aiCommitDraft.text.trim()) {
+      setCommitMsg(aiCommitDraft.text);
+    }
+  }, [aiCommitDraft]);
   const [committing, setCommitting] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [confirmDiscardKey, setConfirmDiscardKey] = useState<string | null>(null);
@@ -284,6 +310,40 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
 
   const extraDiffActions = selected ? (
     <>
+      {onAttachAiContext && diff && !diff.isBinary && diff.hunks.length > 0 && (
+        <button
+          type="button"
+          className="pm-ai-attach-btn"
+          onClick={() =>
+            onAttachAiContext({
+              id: `diff:${selected.section}:${selected.path}`,
+              kind: 'git_diff',
+              label: selected.path,
+              detail: `${selected.section} (+${diff.additions}/-${diff.deletions})`,
+              content: serializeParsedDiff(diff),
+            })
+          }
+          title="将当前文件 Diff 一键带入 AI 上下文对话"
+        >
+          + AI
+        </button>
+      )}
+      {onRunAiWorkflow && diff && !diff.isBinary && diff.hunks.length > 0 && (
+        <button
+          type="button"
+          className="tool-btn"
+          onClick={() =>
+            onRunAiWorkflow({
+              kind: 'git_diff_explain',
+              filePath: selected.path,
+              diffText: serializeParsedDiff(diff),
+            })
+          }
+          title="调用 AI 解读当前文件变更意图与潜在风险"
+        >
+          <span className="btn-label">AI 解读变更</span>
+        </button>
+      )}
       {onJumpToFile && (
         <button
           type="button"
@@ -367,6 +427,38 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                 />
                 <span>Amend</span>
               </label>
+              {onRunAiWorkflow && (
+                <>
+                  <button
+                    type="button"
+                    className="group-action"
+                    disabled={busy || staged.length === 0}
+                    onClick={() =>
+                      onRunAiWorkflow({
+                        kind: 'git_commit_msg',
+                        stepContext: stepContext?.segmentId ?? (stepContext?.stepId ? `步骤 ${stepContext.stepId}` : null),
+                      })
+                    }
+                    title="仅读取已暂存 Diff 生成规范中文提交语，自动回填输入框不自动提交"
+                  >
+                    AI 生成提交语
+                  </button>
+                  <button
+                    type="button"
+                    className="group-action"
+                    disabled={busy || totalDirty === 0}
+                    onClick={() =>
+                      onRunAiWorkflow({
+                        kind: 'git_auto_commit',
+                        pushAfter: false,
+                      })
+                    }
+                    title="通过 AI /auto-commit 按功能拆分暂存并分步提交（仅本地不推送）"
+                  >
+                    AI 分步提交
+                  </button>
+                </>
+              )}
             </div>
             <button
               type="submit"

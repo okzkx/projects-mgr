@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import type { ChatContextChipInput } from '../../types/ai';
 import type { StepsSegmentDto, StepsStepDto } from '../../types/steps';
 import { renderMarkdownSafe } from './markdown';
 import {
@@ -18,6 +19,8 @@ interface StepDetailViewProps {
   onOpenDoc: (relPath: string) => void;
   onJumpToGitBranch?: (branchName: string) => void;
   onJumpToGitCommit?: (oid: string) => void;
+  onRunStepWorkflow?: (kind: 'step_work' | 'step_finish', targetId: string, title: string) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
 }
 
 const CompactMarkdown: React.FC<{ markdown: string; clampable?: boolean }> = ({
@@ -59,7 +62,19 @@ const SegmentCard: React.FC<{
   onOpenDoc: (relPath: string) => void;
   onJumpToGitBranch?: (branchName: string) => void;
   onJumpToGitCommit?: (oid: string) => void;
-}> = ({ seg, expanded, isNext, onToggle, onOpenDoc, onJumpToGitBranch, onJumpToGitCommit }) => {
+  onRunStepWorkflow?: (kind: 'step_work' | 'step_finish', targetId: string, title: string) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
+}> = ({
+  seg,
+  expanded,
+  isNext,
+  onToggle,
+  onOpenDoc,
+  onJumpToGitBranch,
+  onJumpToGitCommit,
+  onRunStepWorkflow,
+  onAttachAiContext,
+}) => {
   const defaultTab = seg.status === 'completed' && seg.resultMd.trim() ? 'result' : 'plan';
   const [proseTab, setProseTab] = useState<'plan' | 'result'>(defaultTab);
 
@@ -155,6 +170,51 @@ const SegmentCard: React.FC<{
                   {d.kindLabel}：{d.title}
                 </button>
               ))}
+            {onAttachAiContext && (
+              <button
+                type="button"
+                className="pm-ai-attach-btn"
+                onClick={() =>
+                  onAttachAiContext({
+                    id: `step:${seg.id}`,
+                    kind: 'step_segment',
+                    label: `${seg.id} ${seg.title}`,
+                    detail: seg.statusLabel,
+                    content: [
+                      `分段 ${seg.id}：${seg.title}（${seg.statusLabel}）`,
+                      seg.summary ? `概要：${seg.summary}` : '',
+                      seg.planMd ? `\n计划：\n${seg.planMd}` : '',
+                      seg.resultMd ? `\n结果：\n${seg.resultMd}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n'),
+                  })
+                }
+                title="将本分段计划与结果一键带入 AI 上下文对话"
+              >
+                + AI
+              </button>
+            )}
+            {onRunStepWorkflow && seg.status !== 'completed' && (
+              <>
+                <button
+                  type="button"
+                  className="pm-ai-attach-btn"
+                  onClick={() => onRunStepWorkflow('step_work', seg.id, seg.title)}
+                  title={`通过 AI 启动 /step-work ${seg.id}`}
+                >
+                  AI 施工 {seg.id}
+                </button>
+                <button
+                  type="button"
+                  className="pm-ai-attach-btn"
+                  onClick={() => onRunStepWorkflow('step_finish', seg.id, seg.title)}
+                  title={`通过 AI 收官合并 /step-finish ${seg.id}`}
+                >
+                  AI 收官
+                </button>
+              </>
+            )}
           </div>
 
           {(seg.planMd.trim() || seg.resultMd.trim()) && (
@@ -247,6 +307,8 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
   onOpenDoc,
   onJumpToGitBranch,
   onJumpToGitCommit,
+  onRunStepWorkflow,
+  onAttachAiContext,
 }) => {
   const [subTab, setSubTab] = useState<'overview' | 'docs'>('overview');
   const [proseTab, setProseTab] = useState<'plan' | 'result'>(
@@ -332,6 +394,50 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                 <span>README</span>
               </button>
             )}
+            {onAttachAiContext && (
+              <button
+                type="button"
+                className="pm-ai-attach-btn"
+                onClick={() =>
+                  onAttachAiContext({
+                    id: `step-main:${step.id}`,
+                    kind: 'step_segment',
+                    label: `步骤 ${step.id} ${step.title}`,
+                    detail: `${step.completedSegments}/${step.totalSegments} 段`,
+                    content: [
+                      `步骤 ${step.id}：${step.title}（${step.statusLabel}）`,
+                      step.planMd ? `\n目标：\n${step.planMd}` : '',
+                      step.resultMd ? `\n结果：\n${step.resultMd}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n'),
+                  })
+                }
+                title="将当前步骤摘要一键带入 AI 上下文对话"
+              >
+                + AI
+              </button>
+            )}
+            {onRunStepWorkflow && step.status !== 'completed' && (
+              <>
+                <button
+                  type="button"
+                  className="pm-ai-attach-btn"
+                  onClick={() => onRunStepWorkflow('step_work', String(step.id), step.title)}
+                  title={`调用 AI 推进 /step-work ${step.id}`}
+                >
+                  /step-work {step.id}
+                </button>
+                <button
+                  type="button"
+                  className="pm-ai-attach-btn"
+                  onClick={() => onRunStepWorkflow('step_finish', String(step.id), step.title)}
+                  title={`调用 AI 执行 /step-finish ${step.id}`}
+                >
+                  /step-finish {step.id}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -396,6 +502,8 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                     onOpenDoc={onOpenDoc}
                     onJumpToGitBranch={onJumpToGitBranch}
                     onJumpToGitCommit={onJumpToGitCommit}
+                    onRunStepWorkflow={onRunStepWorkflow}
+                    onAttachAiContext={onAttachAiContext}
                   />
                 ))}
                 {step.segments.length === 0 && (

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import type { ChatContextChipInput } from '../../types/ai';
 import type {
   GitCommitDetailDto,
   GitCommitFileDto,
@@ -54,6 +55,7 @@ interface HistoryViewProps {
   onOpenMergeChain?: (cutoff?: MergeChainCutoff | null) => void;
   onJumpToStep?: (stepId: number, segmentId?: string | null, taskId?: string | null) => void;
   onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
 }
 
 function statusTone(status: string): string {
@@ -96,6 +98,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onOpenMergeChain,
   onJumpToStep,
   onJumpToFile,
+  onAttachAiContext,
 }) => {
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [copiedHash, setCopiedHash] = useState(false);
@@ -351,6 +354,36 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 </div>
 
                 <div className="commit-header-actions">
+                  {onAttachAiContext && (
+                    <button
+                      type="button"
+                      className="pm-ai-attach-btn"
+                      onClick={() => {
+                        const fileSummary = commitDetail.files
+                          .map((f) => `${f.status} ${f.path} (+${f.additions}/-${f.deletions})`)
+                          .join('\n');
+                        const content = [
+                          `Commit: ${commitDetail.commit.hash}`,
+                          `Author: ${commitDetail.commit.authorName} (${commitDetail.commit.authorDate})`,
+                          `Subject: ${commitDetail.commit.subject}`,
+                          commitDetail.commit.body ? `\n${commitDetail.commit.body}` : '',
+                          fileSummary ? `\nChanged files:\n${fileSummary}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join('\n');
+                        onAttachAiContext({
+                          id: `commit:${commitDetail.commit.hash}`,
+                          kind: 'git_commit',
+                          label: `${commitDetail.commit.shortHash} ${commitDetail.commit.subject.slice(0, 24)}`,
+                          detail: `${commitDetail.stats.filesChanged} 个文件`,
+                          content,
+                        });
+                      }}
+                      title="将本次提交摘要与改动清单一键带入 AI 上下文对话"
+                    >
+                      + AI
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="tool-btn mono"

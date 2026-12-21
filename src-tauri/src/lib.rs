@@ -25,8 +25,17 @@ pub fn run(opts: CliOptions) {
         .setup(move |app| {
             let handle = app.handle().clone();
             workspace_for_setup.set_event_listener(Arc::new(move |ev: ServiceEvent| {
-                if let Err(err) = handle.emit("pm://project-updated", &ev) {
-                    logging::warn("tauri", format!("推送项目更新事件失败: {err}"));
+                match &ev {
+                    ServiceEvent::ProjectUpdated { .. } => {
+                        if let Err(err) = handle.emit("pm://project-updated", &ev) {
+                            logging::warn("tauri", format!("推送项目更新事件失败: {err}"));
+                        }
+                    }
+                    ServiceEvent::AiStream { .. } => {
+                        if let Err(err) = handle.emit("pm://ai-stream", &ev) {
+                            logging::warn("tauri", format!("推送 AI 流式事件失败: {err}"));
+                        }
+                    }
                 }
             }));
 
@@ -110,6 +119,30 @@ pub fn run(opts: CliOptions) {
             commands::navigation::nav_state,
             commands::navigation::palette_commands,
             commands::navigation::palette_cross_search,
+            commands::navigation::shortcuts_list,
+            commands::skills::skills_scan,
+            commands::skills::skills_preflight,
+            commands::skills::skills_install_one,
+            commands::skills::skills_install_all_missing,
+            commands::skills::skills_preview_update,
+            commands::skills::skills_apply_update,
+            commands::skills::skills_rollback,
+            commands::skills::skills_create_custom,
+            commands::ai::ai_get_overview,
+            commands::ai::ai_save_profile,
+            commands::ai::ai_delete_profile,
+            commands::ai::ai_set_default_profile,
+            commands::ai::ai_set_profile_secret,
+            commands::ai::ai_probe_profile,
+            commands::ai::ai_start_workflow,
+            commands::ai::ai_cancel_run,
+            commands::ai::ai_parse_commit_message,
+            commands::ai::ai_chat_load,
+            commands::ai::ai_chat_new_session,
+            commands::ai::ai_chat_select_session,
+            commands::ai::ai_chat_clear_session,
+            commands::ai::ai_chat_send,
+            commands::ai::ai_extract_reply_links,
         ])
         .run(tauri::generate_context!())
         .expect("运行 projects-mgr Tauri 应用失败");

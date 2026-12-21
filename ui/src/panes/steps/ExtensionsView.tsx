@@ -8,6 +8,7 @@ interface ExtensionsViewProps {
   onConsumeFocusExt: () => void;
   onJumpToStep: (stepId: number, segmentId?: string | null) => void;
   onOpenDoc: (relPath: string) => void;
+  onRunStepDesign?: (extId: string, title: string, summary: string) => void;
 }
 
 function parsePromotedTarget(text: string): { stepId: number; segmentId: string | null } | null {
@@ -28,6 +29,7 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
   onConsumeFocusExt,
   onJumpToStep,
   onOpenDoc,
+  onRunStepDesign,
 }) => {
   const { extensions, promotedExtensions, extensionsRelPath } = workspace;
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -219,6 +221,22 @@ export const ExtensionsView: React.FC<ExtensionsViewProps> = ({
                   <span className="ext-num">#{ext.id}</span>
                   <h4 className="ext-title">{ext.title}</h4>
                   {ext.status && <span className="status-badge badge-planned">{ext.status}</span>}
+                  {onRunStepDesign && (
+                    <button
+                      type="button"
+                      className="pm-ai-attach-btn"
+                      onClick={() =>
+                        onRunStepDesign(
+                          `#${ext.id}`,
+                          ext.title,
+                          ext.bullets.map((b) => `${b.label ? `${b.label}：` : ''}${b.text}`).join('；'),
+                        )
+                      }
+                      title={`调用 AI /step-design 将 #${ext.id} 转正立案为正式开发步骤`}
+                    >
+                      AI 立案 /step-design
+                    </button>
+                  )}
                 </div>
 
                 {ext.bullets.length > 0 && (

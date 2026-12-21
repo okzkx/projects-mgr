@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './steps-workbench.css';
 import type { ProjectsMgrTransport } from '../../transport/types';
+import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type { StepsWorkspaceDto } from '../../types/steps';
 import { pathCompareKey } from '../../types/workspace';
 import { DocReader } from './DocReader';
@@ -37,6 +38,8 @@ export interface StepsPaneProps {
   onJumpToGitCommit?: (oid: string) => void;
   onJumpToGitBranch?: (branchName: string) => void;
   onJumpToFile?: (relPath: string, line?: number | null, openInSplit?: boolean) => void;
+  onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
+  onAttachAiContext?: (chip: ChatContextChipInput) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
 
@@ -61,6 +64,8 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   onJumpToGitCommit,
   onJumpToGitBranch,
   onJumpToFile,
+  onRunAiWorkflow,
+  onAttachAiContext,
   onToast,
 }) => {
   const [workspace, setWorkspace] = useState<StepsWorkspaceDto | null>(null);
@@ -282,7 +287,14 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   if (!workspace || !workspace.found) {
     return (
       <div className="pane-steps">
-        <SinglePathEmptyState rootPath={projectPath} />
+        <SinglePathEmptyState
+          rootPath={projectPath}
+          onRunStepInit={
+            onRunAiWorkflow
+              ? () => onRunAiWorkflow({ kind: 'step_init', normalizeExisting: false })
+              : undefined
+          }
+        />
       </div>
     );
   }
@@ -422,6 +434,12 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                   onOpenDoc={handleOpenDoc}
                   onJumpToGitBranch={onJumpToGitBranch}
                   onJumpToGitCommit={onJumpToGitCommit}
+                  onRunStepWorkflow={
+                    onRunAiWorkflow
+                      ? (kind, targetId, title) => onRunAiWorkflow({ kind, targetId, title })
+                      : undefined
+                  }
+                  onAttachAiContext={onAttachAiContext}
                 />
               ) : (
                 <div className="steps-muted-box">请在左侧选择一个开发步骤查看详情。</div>
@@ -436,6 +454,7 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                   workspace={workspace}
                   onOpenDoc={handleOpenDoc}
                   onJumpToCodeLocation={handleJumpToCodeLocation}
+                  onAttachAiContext={onAttachAiContext}
                 />
               ) : activeSubTab === 'extensions' ? (
                 <ExtensionsView
@@ -444,6 +463,12 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
                   onConsumeFocusExt={() => setFocusExtId(null)}
                   onJumpToStep={handleSelectStep}
                   onOpenDoc={handleOpenDoc}
+                  onRunStepDesign={
+                    onRunAiWorkflow
+                      ? (extId, title, summary) =>
+                          onRunAiWorkflow({ kind: 'step_design', targetId: extId, title, summary })
+                      : undefined
+                  }
                 />
               ) : (
                 <DocsHubView workspace={workspace} onOpenDoc={handleOpenDoc} />
