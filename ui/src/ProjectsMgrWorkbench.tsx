@@ -1201,6 +1201,19 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           aiCommitDraft={aiCommitDraft}
           onRunAiWorkflow={workflowHandler}
           onAttachAiContext={attachContextHandler}
+          canSendHostMessage={Boolean(hostBridge.canSendMessage)}
+          onSendHostPrompt={
+            hostBridge.canSendMessage && hostBridge.dispatchHostPrompt
+              ? async (title, prompt) => {
+                  await hostBridge.dispatchHostPrompt!({
+                    title,
+                    prompt,
+                    projectPath: activeProject.path,
+                    mode: 'message',
+                  });
+                }
+              : undefined
+          }
           onToast={pushToast}
         />
       );

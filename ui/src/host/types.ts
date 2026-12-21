@@ -25,6 +25,7 @@ export interface HostBridge {
   readonly canControlWindow: boolean;
   readonly canToggleTheme: boolean;
   readonly canZoomUi: boolean;
+  readonly canSendMessage?: boolean;
   pickDirectory(title?: string, defaultPath?: string): Promise<string | null>;
   setWindowTitle(title: string): Promise<void>;
   setUiZoom?(zoom: number): Promise<number>;
