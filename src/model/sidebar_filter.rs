@@ -62,14 +62,16 @@ impl SidebarFilter {
 pub enum SidebarSort {
     #[default]
     Default,
+    LatestGitCommit,
     StatusPriority,
     RecentOpened,
     NameAsc,
 }
 
 impl SidebarSort {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Default,
+        Self::LatestGitCommit,
         Self::StatusPriority,
         Self::RecentOpened,
         Self::NameAsc,
@@ -78,6 +80,7 @@ impl SidebarSort {
     pub fn label(self) -> &'static str {
         match self {
             Self::Default => "默认",
+            Self::LatestGitCommit => "最新 Git 提交",
             Self::StatusPriority => "状态优先",
             Self::RecentOpened => "最近打开",
             Self::NameAsc => "名称 A-Z",
@@ -137,6 +140,17 @@ pub fn filter_and_sort_projects(
         // 置顶项目始终排在最前
         b.pinned.cmp(&a.pinned).then_with(|| match sort {
             SidebarSort::Default => a_idx.cmp(&b_idx),
+            SidebarSort::LatestGitCommit => {
+                let ts_a = summaries
+                    .get(&path_compare_key(&a.path))
+                    .and_then(|s| s.git.last_commit_at);
+                let ts_b = summaries
+                    .get(&path_compare_key(&b.path))
+                    .and_then(|s| s.git.last_commit_at);
+                ts_b.cmp(&ts_a)
+                    .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+                    .then_with(|| a_idx.cmp(&b_idx))
+            }
             SidebarSort::RecentOpened => b
                 .last_opened
                 .cmp(&a.last_opened)
@@ -442,5 +456,78 @@ mod tests {
             SidebarSort::StatusPriority,
         );
         assert_eq!(by_status[0], 0, "未发布分支应优先排在干净仓库前");
+    }
+
+    #[test]
+    fn sorts_by_latest_git_commit_with_pinned_first_and_missing_last() {
+        let projects = vec![
+            make_entry("older-repo", r"D:\Work\older-repo", false, 500),
+            make_entry("newest-repo", r"D:\Work\newest-repo", false, 100),
+            make_entry("plain-dir", r"D:\Work\plain-dir", false, 900),
+            make_entry("pinned-old", r"D:\Work\pinned-old", true, 50),
+        ];
+
+        let mut summaries = HashMap::new();
+        summaries.insert(
+            path_compare_key(r"D:\Work\older-repo"),
+            ProjectSummary {
+                path: r"D:\Work\older-repo".to_string(),
+                exists: true,
+                git: GitSummary {
+                    is_repo: true,
+                    last_commit_at: Some(1_700_000_100),
+                    ..Default::default()
+                },
+                steps: StepsSummary::default(),
+                collected_at_ms: 0,
+            },
+        );
+        summaries.insert(
+            path_compare_key(r"D:\Work\newest-repo"),
+            ProjectSummary {
+                path: r"D:\Work\newest-repo".to_string(),
+                exists: true,
+                git: GitSummary {
+                    is_repo: true,
+                    last_commit_at: Some(1_700_009_999),
+                    ..Default::default()
+                },
+                steps: StepsSummary::default(),
+                collected_at_ms: 0,
+            },
+        );
+        summaries.insert(
+            path_compare_key(r"D:\Work\plain-dir"),
+            ProjectSummary {
+                path: r"D:\Work\plain-dir".to_string(),
+                exists: true,
+                git: GitSummary::default(),
+                steps: StepsSummary::default(),
+                collected_at_ms: 0,
+            },
+        );
+        summaries.insert(
+            path_compare_key(r"D:\Work\pinned-old"),
+            ProjectSummary {
+                path: r"D:\Work\pinned-old".to_string(),
+                exists: true,
+                git: GitSummary {
+                    is_repo: true,
+                    last_commit_at: Some(1_600_000_000),
+                    ..Default::default()
+                },
+                steps: StepsSummary::default(),
+                collected_at_ms: 0,
+            },
+        );
+
+        let ordered = filter_and_sort_projects(
+            &projects,
+            &summaries,
+            "",
+            SidebarFilter::All,
+            SidebarSort::LatestGitCommit,
+        );
+        assert_eq!(ordered, vec![3, 1, 0, 2]);
     }
 }

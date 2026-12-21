@@ -10,7 +10,12 @@ export type SidebarFilter =
   | 'has_fixes'
   | 'has_steps';
 
-export type SidebarSort = 'default' | 'status_priority' | 'recent_opened' | 'name_asc';
+export type SidebarSort =
+  | 'default'
+  | 'latest_git_commit'
+  | 'status_priority'
+  | 'recent_opened'
+  | 'name_asc';
 
 export interface ProjectEntry {
   path: string;
@@ -33,6 +38,7 @@ export interface GitSummary {
   unstaged: number;
   untracked: number;
   conflicts: number;
+  last_commit_at?: number | null;
   error: string | null;
 }
 
@@ -109,6 +115,7 @@ export interface UiLayoutState {
   chat_drawer_width: number;
   theme_id: ThemeId;
   ui_zoom: number;
+  sidebar_sort?: SidebarSort;
 }
 
 export interface StartupOptions {

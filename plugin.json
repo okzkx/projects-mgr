@@ -1,12 +1,12 @@
 {
   "name": "projects-mgr",
-  "displayName": "Projects Mgr",
+  "displayName": "项目管理",
   "version": "0.1.0",
   "description": "本地多项目管理可视化工作台（Tauri 桌面应用 + Antigravity MCP App 双宿复用同一套纯 Rust 核心与 React 界面）：整合多项目监控、严格单路径 .agents/steps 开发步骤看板、Git 多车道分支图与词级 Diff、文件富预览编辑以及 .agents 技能中心。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "打开 Projects Mgr 工作台查看当前项目的 .agents/steps 开发步骤进度",
-    "在 Projects Mgr 中查看当前项目的 Git 分支图、本地变更 Diff 与提交历史",
-    "打开 Projects Mgr 全部项目总览，查看本机所有受监控仓库状态"
+    "打开项目管理工作台查看当前项目的 .agents/steps 开发步骤进度",
+    "在项目管理中查看当前项目的 Git 分支图、本地变更 Diff 与提交历史",
+    "打开项目管理全部项目总览，查看本机所有受监控仓库状态"
   ]
 }
