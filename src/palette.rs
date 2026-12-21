@@ -33,6 +33,9 @@ pub enum PaletteAction {
     SwitchTheme(ThemeId),
     OpenQuickOpen,
     OpenContentSearch,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
 }
 
 /// 命令面板 / 跨专题搜索单条候选项
@@ -185,6 +188,27 @@ pub fn build_command_palette_entries(
         subtitle: "配置本地 CLI、HTTP API Key 及管理 .agents/skills".to_string(),
         shortcut: None,
         action: PaletteAction::OpenSettings,
+    });
+    raw.push(PaletteEntry {
+        category: "视图与缩放".to_string(),
+        title: "放大桌面界面缩放（+10%）".to_string(),
+        subtitle: "通过原生 WebView 缩放放大工作台界面（最高 150%）".to_string(),
+        shortcut: shortcut_hint("zoom_in"),
+        action: PaletteAction::ZoomIn,
+    });
+    raw.push(PaletteEntry {
+        category: "视图与缩放".to_string(),
+        title: "缩小桌面界面缩放（-10%）".to_string(),
+        subtitle: "通过原生 WebView 缩放缩小工作台界面（最低 80%）".to_string(),
+        shortcut: shortcut_hint("zoom_out"),
+        action: PaletteAction::ZoomOut,
+    });
+    raw.push(PaletteEntry {
+        category: "视图与缩放".to_string(),
+        title: "重置桌面界面缩放到 100%".to_string(),
+        subtitle: "恢复默认 100% 原生缩放比例".to_string(),
+        shortcut: shortcut_hint("zoom_reset"),
+        action: PaletteAction::ZoomReset,
     });
     raw.push(PaletteEntry {
         category: "帮助与系统".to_string(),

@@ -78,6 +78,18 @@ export interface LegacyImportReport {
   sources_found: string[];
 }
 
+export const DEFAULT_UI_ZOOM = 1.0;
+export const MIN_UI_ZOOM = 0.8;
+export const MAX_UI_ZOOM = 1.5;
+export const UI_ZOOM_STEP = 0.1;
+export const UI_ZOOM_PRESETS = [0.8, 0.9, 1.0, 1.1, 1.2, 1.25, 1.3, 1.4, 1.5] as const;
+
+export function clampUiZoom(raw: number | undefined | null): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_UI_ZOOM;
+  const clamped = Math.min(MAX_UI_ZOOM, Math.max(MIN_UI_ZOOM, raw));
+  return Math.round(clamped * 100) / 100;
+}
+
 export interface UiLayoutState {
   window_x: number | null;
   window_y: number | null;
@@ -91,6 +103,7 @@ export interface UiLayoutState {
   chat_drawer_open: boolean;
   chat_drawer_width: number;
   theme_id: ThemeId;
+  ui_zoom: number;
 }
 
 export interface StartupOptions {

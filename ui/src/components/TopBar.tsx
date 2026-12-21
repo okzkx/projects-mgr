@@ -1,5 +1,16 @@
-import React from 'react';
-import type { ActiveTopic, ProjectEntry, ProjectSummary, ThemeId } from '../types/workspace';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  DEFAULT_UI_ZOOM,
+  MAX_UI_ZOOM,
+  MIN_UI_ZOOM,
+  UI_ZOOM_PRESETS,
+  UI_ZOOM_STEP,
+  clampUiZoom,
+  type ActiveTopic,
+  type ProjectEntry,
+  type ProjectSummary,
+  type ThemeId,
+} from '../types/workspace';
 import {
   IconBranch,
   IconFiles,
@@ -29,6 +40,9 @@ interface TopBarProps {
   onToggleOverview: () => void;
   showThemeSwitch?: boolean;
   onChangeTheme: (theme: ThemeId) => void;
+  showZoomControl?: boolean;
+  uiZoom?: number;
+  onChangeZoom?: (zoom: number) => void;
   onRefreshAll: () => void;
   onOpenAddModal: () => void;
   onOpenPalette?: (mode: 'commands' | 'cross_search') => void;
@@ -63,6 +77,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleOverview,
   showThemeSwitch = true,
   onChangeTheme,
+  showZoomControl = false,
+  uiZoom = DEFAULT_UI_ZOOM,
+  onChangeZoom,
   onRefreshAll,
   onOpenAddModal,
   onOpenPalette,
@@ -71,6 +88,30 @@ export const TopBar: React.FC<TopBarProps> = ({
   chatDrawerOpen = false,
   onToggleChatDrawer,
 }) => {
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
+  const zoomWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!zoomMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (zoomWrapRef.current && !zoomWrapRef.current.contains(e.target as Node)) {
+        setZoomMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [zoomMenuOpen]);
+
+  const safeZoom = clampUiZoom(uiZoom);
+  const zoomPercent = Math.round(safeZoom * 100);
+
   const dirtyCount = activeSummary
     ? activeSummary.git.staged +
       activeSummary.git.unstaged +
@@ -212,6 +253,73 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <span>{splitOpen ? '关闭分屏' : '分屏对照'}</span>
           </button>
+        )}
+
+        {showZoomControl && onChangeZoom && (
+          <div className="pm-zoom-wrap" ref={zoomWrapRef}>
+            <div className="pm-zoom-capsule" role="group" aria-label="界面缩放比例">
+              <button
+                type="button"
+                className="pm-zoom-btn"
+                disabled={safeZoom <= MIN_UI_ZOOM}
+                onClick={() => onChangeZoom(clampUiZoom(safeZoom - UI_ZOOM_STEP))}
+                title="缩小界面 (Ctrl+-)"
+                aria-label="缩小界面"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className={`pm-zoom-val pm-mono ${zoomPercent !== 100 ? 'is-custom' : ''}`}
+                onClick={() => setZoomMenuOpen((v) => !v)}
+                onDoubleClick={() => {
+                  onChangeZoom(DEFAULT_UI_ZOOM);
+                  setZoomMenuOpen(false);
+                }}
+                title="点击选择缩放预设，双击或按 Ctrl+0 重置为 100%"
+                aria-expanded={zoomMenuOpen}
+                aria-haspopup="menu"
+              >
+                {zoomPercent}%
+              </button>
+              <button
+                type="button"
+                className="pm-zoom-btn"
+                disabled={safeZoom >= MAX_UI_ZOOM}
+                onClick={() => onChangeZoom(clampUiZoom(safeZoom + UI_ZOOM_STEP))}
+                title="放大界面 (Ctrl+=)"
+                aria-label="放大界面"
+              >
+                +
+              </button>
+            </div>
+
+            {zoomMenuOpen && (
+              <div className="pm-zoom-menu" role="menu" aria-label="界面缩放预设">
+                <div className="pm-zoom-menu-head">原生缩放比例</div>
+                {UI_ZOOM_PRESETS.map((preset) => {
+                  const pct = Math.round(preset * 100);
+                  const active = pct === zoomPercent;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      className={`pm-zoom-opt pm-mono ${active ? 'is-active' : ''}`}
+                      onClick={() => {
+                        onChangeZoom(preset);
+                        setZoomMenuOpen(false);
+                      }}
+                    >
+                      <span>{pct}%{pct === 100 ? ' (默认)' : ''}</span>
+                      {active && <span>✓</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         {showThemeSwitch && (

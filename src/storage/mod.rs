@@ -14,8 +14,8 @@ pub use importer::{
 pub use registry::ProjectStore;
 pub use scanner::{has_strict_steps_directory, is_git_directory, scan_parent_directory};
 pub use ui_state::{
-    DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, DisplayRect, UiLayoutState, UiStateStore,
-    WindowRect, sanitize_window_bounds,
+    DEFAULT_UI_ZOOM, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, DisplayRect, MAX_UI_ZOOM,
+    MIN_UI_ZOOM, UiLayoutState, UiStateStore, WindowRect, clamp_ui_zoom, sanitize_window_bounds,
 };
 
 use std::path::{Path, PathBuf};

@@ -30,7 +30,10 @@ export type PaletteActionDto =
   | { kind: 'open_shortcuts' }
   | { kind: 'switch_theme'; theme_id: ThemeId }
   | { kind: 'open_quick_open' }
-  | { kind: 'open_content_search' };
+  | { kind: 'open_content_search' }
+  | { kind: 'zoom_in' }
+  | { kind: 'zoom_out' }
+  | { kind: 'zoom_reset' };
 
 export interface PaletteEntryDto {
   category: string;
