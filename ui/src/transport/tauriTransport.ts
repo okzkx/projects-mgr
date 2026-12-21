@@ -18,7 +18,14 @@ import type {
   FilesResolveLocationReq,
   FilesSaveOutcomeDto,
   FilesSaveReq,
+  NavigationTarget,
 } from '../types/files';
+import type {
+  NavMoveResultDto,
+  NavStateDto,
+  PaletteEntryDto,
+  PaletteQueryReq,
+} from '../types/navigation';
 import type {
   GitBranchCheckoutReq,
   GitBranchCreateReq,
@@ -307,5 +314,30 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   filesResolveCodeLocation(req: FilesResolveLocationReq): Promise<FilesResolvedLocationDto | null> {
     return invoke<FilesResolvedLocationDto | null>('files_resolve_code_location', { req });
+  }
+
+  // 统一导航栈与命令面板转发
+  navPush(target: NavigationTarget): Promise<NavStateDto> {
+    return invoke<NavStateDto>('nav_push', { target });
+  }
+
+  navBack(): Promise<NavMoveResultDto> {
+    return invoke<NavMoveResultDto>('nav_back');
+  }
+
+  navForward(): Promise<NavMoveResultDto> {
+    return invoke<NavMoveResultDto>('nav_forward');
+  }
+
+  navState(): Promise<NavStateDto> {
+    return invoke<NavStateDto>('nav_state');
+  }
+
+  paletteCommands(req: PaletteQueryReq): Promise<PaletteEntryDto[]> {
+    return invoke<PaletteEntryDto[]>('palette_commands', { req });
+  }
+
+  paletteCrossSearch(req: PaletteQueryReq): Promise<PaletteEntryDto[]> {
+    return invoke<PaletteEntryDto[]>('palette_cross_search', { req });
   }
 }

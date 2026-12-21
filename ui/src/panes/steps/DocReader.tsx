@@ -12,6 +12,7 @@ interface DocReaderProps {
   backLabel?: string;
   onClose: () => void;
   onNavigateDoc?: (nextRelPath: string) => void;
+  onOpenInFiles?: (relPath: string, openInSplit: boolean) => void;
 }
 
 function formatBytes(size: number): string {
@@ -28,6 +29,7 @@ export const DocReader: React.FC<DocReaderProps> = ({
   backLabel = '返回',
   onClose,
   onNavigateDoc,
+  onOpenInFiles,
 }) => {
   const [history, setHistory] = useState<string[]>([]);
   const [activePath, setActivePath] = useState<string>(relPath);
@@ -156,7 +158,7 @@ export const DocReader: React.FC<DocReaderProps> = ({
         return;
       }
 
-      // 3. 相对 Markdown 链接导航
+      // 3. 相对链接导航（.md 留在阅读器内，源码文件一键跳至文件专题）
       const localLink = target.closest<HTMLAnchorElement>('a.md-local-link');
       if (localLink && doc) {
         e.preventDefault();
@@ -168,10 +170,12 @@ export const DocReader: React.FC<DocReaderProps> = ({
           setActivePath(nextRel);
           onNavigateDoc?.(nextRel);
           if (scrollRef.current) scrollRef.current.scrollTop = 0;
+        } else if (nextRel && onOpenInFiles) {
+          onOpenInFiles(nextRel, e.shiftKey);
         }
       }
     },
-    [activePath, doc, onNavigateDoc, rendered, scrollToHeading],
+    [activePath, doc, onNavigateDoc, onOpenInFiles, rendered, scrollToHeading],
   );
 
   const handleBack = () => {
@@ -205,6 +209,16 @@ export const DocReader: React.FC<DocReaderProps> = ({
         </div>
 
         <div className="reader-actions">
+          {doc && onOpenInFiles && (
+            <button
+              type="button"
+              className="reader-tool-btn"
+              onClick={(e) => onOpenInFiles(doc.relPath, e.shiftKey)}
+              title="在文件专题中打开或编辑此文档（Shift+点击在右侧分屏打开）"
+            >
+              <span>文件编辑</span>
+            </button>
+          )}
           {doc && <span className="reader-size-pill">{formatBytes(doc.size)}</span>}
           {doc && doc.toc.length > 0 && mode === 'preview' && (
             <button

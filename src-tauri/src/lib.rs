@@ -104,6 +104,12 @@ pub fn run(opts: CliOptions) {
             commands::files::files_fuzzy_search,
             commands::files::files_content_search,
             commands::files::files_resolve_code_location,
+            commands::navigation::nav_push,
+            commands::navigation::nav_back,
+            commands::navigation::nav_forward,
+            commands::navigation::nav_state,
+            commands::navigation::palette_commands,
+            commands::navigation::palette_cross_search,
         ])
         .run(tauri::generate_context!())
         .expect("运行 projects-mgr Tauri 应用失败");

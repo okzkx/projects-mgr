@@ -10,19 +10,20 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::git::{
-    BranchInfo, CommitDetail, CommitFileStat, CommitSummary, DiffHunk, DiffLine, DiffLineKind,
-    FetchRepoResult, GitChangeEntry, GitChangeGroup, GitRefBadge, GitRunOptions, GitWorkingStatus,
-    HistoryFilter, MergeChainExecuteRequest, MergeChainOutcome, MergeChainPreview, MergeMode,
-    ParsedFileDiff, RefKind, StashEntry, WorktreeInfo, checkout_branch, create_branch,
-    create_commit, delete_branch_safe, discard_tracked_files, discard_untracked_files,
-    execute_merge_chain, fetch_all_repos_concurrent, fetch_repo, get_commit_detail,
-    get_commit_file_diff, get_commit_history, get_working_file_diff, get_working_status,
-    is_git_repo, list_branches, list_remotes, list_stashes, list_worktrees,
-    parse_commit_log_records, parse_ref_decorations, preview_merge_chain, push_branch_safe,
-    run_git_raw, run_git_text, stage_all, stage_files, stash_apply, stash_drop, stash_pop,
-    stash_save, unstage_all, unstage_files,
+    BranchInfo, CommitDetail, CommitFileStat, CommitStepBadge, CommitSummary, DiffHunk, DiffLine,
+    DiffLineKind, FetchRepoResult, GitChangeEntry, GitChangeGroup, GitRefBadge, GitRunOptions,
+    GitWorkingStatus, HistoryFilter, MergeChainExecuteRequest, MergeChainOutcome,
+    MergeChainPreview, MergeMode, ParsedFileDiff, RefKind, StashEntry, StepGitTrackerData,
+    WorktreeInfo, build_step_git_tracker, checkout_branch, create_branch, create_commit,
+    delete_branch_safe, discard_tracked_files, discard_untracked_files, execute_merge_chain,
+    fetch_all_repos_concurrent, fetch_repo, get_commit_detail, get_commit_file_diff,
+    get_commit_history, get_working_file_diff, get_working_status, is_git_repo, list_branches,
+    list_remotes, list_stashes, list_worktrees, parse_commit_log_records, parse_ref_decorations,
+    preview_merge_chain, push_branch_safe, run_git_raw, run_git_text, stage_all, stage_files,
+    stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::model::{normalize_project_path, path_compare_key};
+use crate::steps::parse_steps_workspace;
 
 // ============================================================================
 // 请求结构体（统一 camelCase，供 Tauri 薄命令与未来 MCP/HTTP 传输复用）
@@ -258,6 +259,25 @@ pub struct GitRepoOverviewDto {
     pub tags: Vec<GitTagInfoDto>,
     pub stashes: Vec<GitStashEntryDto>,
     pub worktrees: Vec<GitWorktreeEntryDto>,
+    pub step_context: Option<GitStepContextDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitStepContextDto {
+    pub step_id: Option<u32>,
+    pub segment_id: Option<String>,
+    pub branch_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitStepBadgeDto {
+    pub kind: String,
+    pub label: String,
+    pub step_id: u32,
+    pub segment_id: Option<String>,
+    pub task_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -316,6 +336,8 @@ pub struct GitCommitSummaryDto {
     pub rel_date: String,
     pub refs: Vec<GitRefBadgeDto>,
     pub subject: String,
+    #[serde(default)]
+    pub step_badges: Vec<GitCommitStepBadgeDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -340,6 +362,8 @@ pub struct GitCommitFullMetaDto {
     pub refs: Vec<GitRefBadgeDto>,
     pub subject: String,
     pub body: String,
+    #[serde(default)]
+    pub step_badges: Vec<GitCommitStepBadgeDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -725,9 +749,13 @@ pub fn git_get_history(req: &GitHistoryReq) -> Result<GitCommitHistoryPageDto> {
         has_more = false;
     }
 
+    let tracker = load_optional_step_tracker(root_path);
     Ok(GitCommitHistoryPageDto {
         repo_path: repo_root,
-        commits: commits.into_iter().map(map_commit_summary).collect(),
+        commits: commits
+            .into_iter()
+            .map(|c| map_commit_summary(c, tracker.as_ref()))
+            .collect(),
         has_more,
         skip,
     })
@@ -740,7 +768,8 @@ pub fn git_get_commit_detail(req: &GitCommitDetailReq) -> Result<GitCommitDetail
     let root_path = Path::new(&repo_root);
     let detail = get_commit_detail(root_path, req.hash.trim())?;
     let (rel_date, refs) = lookup_commit_rel_and_refs(root_path, &detail.hash);
-    Ok(map_commit_detail(&repo_root, detail, rel_date, refs))
+    let tracker = load_optional_step_tracker(root_path);
+    Ok(map_commit_detail(&repo_root, detail, rel_date, refs, tracker.as_ref()))
 }
 
 /// 获取指定提交内单个文件的结构化词级 Diff。
@@ -1142,6 +1171,19 @@ fn build_repo_overview(
     let is_worktree = repo_dir.join(".git").is_file();
     let active_operation = detect_active_operation(repo_dir);
 
+    let tracker = load_optional_step_tracker(repo_dir);
+    let step_context = tracker.and_then(|t| {
+        if t.current_step_id.is_some() || t.current_segment_id.is_some() {
+            Some(GitStepContextDto {
+                step_id: t.current_step_id,
+                segment_id: t.current_segment_id,
+                branch_name: t.current_branch,
+            })
+        } else {
+            None
+        }
+    });
+
     Ok(GitRepoOverviewDto {
         repo_path: repo_root.to_string(),
         name,
@@ -1162,6 +1204,7 @@ fn build_repo_overview(
         tags,
         stashes,
         worktrees,
+        step_context,
     })
 }
 
@@ -1347,7 +1390,47 @@ fn map_ref_badge(r: GitRefBadge) -> GitRefBadgeDto {
     }
 }
 
-fn map_commit_summary(c: CommitSummary) -> GitCommitSummaryDto {
+fn load_optional_step_tracker(root: &Path) -> Option<StepGitTrackerData> {
+    if !root.join(".agents").join("steps").is_dir() {
+        return None;
+    }
+    let ws = parse_steps_workspace(root);
+    if !ws.has_steps_dir {
+        return None;
+    }
+    Some(build_step_git_tracker(root, &ws))
+}
+
+fn map_step_badges(oid: &str, tracker: Option<&StepGitTrackerData>) -> Vec<GitCommitStepBadgeDto> {
+    let Some(t) = tracker else {
+        return Vec::new();
+    };
+    let Some(list) = t.commit_badges.get(oid) else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|b| {
+            let kind = match b {
+                CommitStepBadge::StepMerge { .. } => "step_merge",
+                CommitStepBadge::SegmentMerge { .. } => "segment_merge",
+                CommitStepBadge::Task { .. } => "task",
+            };
+            GitCommitStepBadgeDto {
+                kind: kind.to_string(),
+                label: b.label(),
+                step_id: b.step_id(),
+                segment_id: b.segment_id(),
+                task_id: b.task_id(),
+            }
+        })
+        .collect()
+}
+
+fn map_commit_summary(
+    c: CommitSummary,
+    tracker: Option<&StepGitTrackerData>,
+) -> GitCommitSummaryDto {
+    let step_badges = map_step_badges(&c.hash, tracker);
     GitCommitSummaryDto {
         hash: c.hash,
         short_hash: c.short_hash,
@@ -1358,6 +1441,7 @@ fn map_commit_summary(c: CommitSummary) -> GitCommitSummaryDto {
         rel_date: c.rel_date,
         refs: c.refs.into_iter().map(map_ref_badge).collect(),
         subject: c.subject,
+        step_badges,
     }
 }
 
@@ -1379,6 +1463,7 @@ fn map_commit_detail(
     d: CommitDetail,
     rel_date: String,
     refs: Vec<GitRefBadge>,
+    tracker: Option<&StepGitTrackerData>,
 ) -> GitCommitDetailDto {
     let mut insertions = 0usize;
     let mut deletions = 0usize;
@@ -1396,6 +1481,7 @@ fn map_commit_detail(
         insertions,
         deletions,
     };
+    let step_badges = map_step_badges(&d.hash, tracker);
     GitCommitDetailDto {
         repo_path: repo_root.to_string(),
         commit: GitCommitFullMetaDto {
@@ -1409,6 +1495,7 @@ fn map_commit_detail(
             refs: refs.into_iter().map(map_ref_badge).collect(),
             subject: d.subject,
             body: d.body,
+            step_badges,
         },
         files,
         stats,
@@ -1523,8 +1610,16 @@ fn map_merge_chain_preview(
         cutoff_commit: p.cutoff_commit,
         cutoff_short,
         cutoff_subject,
-        commits_to_merge: p.commits_to_merge.into_iter().map(map_commit_summary).collect(),
-        remaining_commits: p.remaining_commits.into_iter().map(map_commit_summary).collect(),
+        commits_to_merge: p
+            .commits_to_merge
+            .into_iter()
+            .map(|c| map_commit_summary(c, None))
+            .collect(),
+        remaining_commits: p
+            .remaining_commits
+            .into_iter()
+            .map(|c| map_commit_summary(c, None))
+            .collect(),
         needs_rebase: p.needs_rebase,
         has_dirty_worktree: p.has_dirty_worktree,
         potential_conflict_files: p.potential_conflict_files,

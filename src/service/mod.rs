@@ -2,6 +2,7 @@
 
 pub mod files;
 pub mod git;
+pub mod navigation;
 pub mod steps;
 pub mod workspace;
 
@@ -19,18 +20,23 @@ pub use git::{
     GitBranchCheckoutReq, GitBranchCreateReq, GitBranchDeleteReq, GitBranchInfoDto,
     GitCommitDetailDto, GitCommitDetailReq, GitCommitFileDiffReq, GitCommitFileDto,
     GitCommitFullMetaDto, GitCommitHistoryPageDto, GitCommitReq, GitCommitStatsDto,
-    GitCommitSummaryDto, GitDiffHunkDto, GitDiffLineDto, GitDiscardReq, GitFetchAllResultDto,
-    GitFetchItemDto, GitHistoryReq, GitInlineSpanDto, GitLoadBundleDto, GitLoadBundleReq,
-    GitMergeChainExecuteReq, GitMergeChainOutcomeDto, GitMergeChainPreviewDto,
+    GitCommitStepBadgeDto, GitCommitSummaryDto, GitDiffHunkDto, GitDiffLineDto, GitDiscardReq,
+    GitFetchAllResultDto, GitFetchItemDto, GitHistoryReq, GitInlineSpanDto, GitLoadBundleDto,
+    GitLoadBundleReq, GitMergeChainExecuteReq, GitMergeChainOutcomeDto, GitMergeChainPreviewDto,
     GitMergeChainPreviewReq, GitParsedDiffDto, GitPushTargetDto, GitRefBadgeDto,
     GitRepoOverviewDto, GitRepoStateDto, GitRepoStateReq, GitStageReq, GitStashEntryDto,
-    GitStashReq, GitTagInfoDto, GitWorkingCountsDto, GitWorkingDiffReq, GitWorkingFileDto,
+    GitStashReq, GitStepContextDto, GitTagInfoDto, GitWorkingCountsDto, GitWorkingDiffReq,
+    GitWorkingFileDto,
     GitWorkingStatusDto, GitWorktreeEntryDto, build_inline_spans, git_checkout_branch, git_commit,
     git_create_branch, git_delete_branch, git_discard, git_execute_merge_chain,
     git_fetch_all_repos, git_fetch_repo, git_get_commit_detail, git_get_commit_file_diff,
     git_get_history, git_get_repo_state, git_get_working_diff, git_get_working_status,
     git_load_bundle, git_preview_merge_chain, git_push_branch, git_stage, git_stash_action,
     git_unstage,
+};
+pub use navigation::{
+    NavMoveResultDto, NavStateDto, PaletteActionDto, PaletteEntryDto, PaletteQueryReq,
+    palette_commands, palette_cross_search,
 };
 pub use steps::{
     StepsBranchSummaryDto, StepsDocReadDto, StepsDocReadReq, StepsDocRefDto,

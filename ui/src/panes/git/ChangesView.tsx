@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type {
   GitParsedDiffDto,
+  GitStepContextDto,
   GitWorkingFileDto,
   GitWorkingSection,
   GitWorkingStatusDto,
@@ -43,6 +44,9 @@ interface ChangesViewProps {
   onToggleIgnoreWhitespace: () => void;
   onViewFileHistory: (filePath: string) => void;
   onSwitchToHistory: () => void;
+  stepContext?: GitStepContextDto | null;
+  onJumpToStep?: (stepId: number, segmentId?: string | null) => void;
+  onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
 }
 
 function splitPath(p: string) {
@@ -78,6 +82,9 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   onToggleIgnoreWhitespace,
   onViewFileHistory,
   onSwitchToHistory,
+  stepContext,
+  onJumpToStep,
+  onJumpToFile,
 }) => {
   const [commitMsg, setCommitMsg] = useState('');
   const [amend, setAmend] = useState(false);
@@ -275,36 +282,63 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
     );
   };
 
-  const extraDiffActions =
-    selected && selected.section !== 'conflicted' ? (
-      selected.section === 'staged' ? (
+  const extraDiffActions = selected ? (
+    <>
+      {onJumpToFile && (
         <button
           type="button"
           className="tool-btn"
-          disabled={busy}
-          onClick={() => void onUnstage([selected.path])}
-          title="取消暂存此文件"
+          onClick={(e) => onJumpToFile(selected.path, e.shiftKey)}
+          title="在文件专题中预览或编辑此文件（Shift+点击在右侧分屏打开）"
         >
-          <IconMinus size={12} />
-          <span className="btn-label">取消暂存</span>
+          <span className="btn-label">打开文件</span>
         </button>
-      ) : (
-        <button
-          type="button"
-          className="tool-btn"
-          disabled={busy}
-          onClick={() => void onStage([selected.path])}
-          title="暂存此文件"
-        >
-          <IconPlus size={12} />
-          <span className="btn-label">暂存</span>
-        </button>
-      )
-    ) : null;
+      )}
+      {selected.section !== 'conflicted' &&
+        (selected.section === 'staged' ? (
+          <button
+            type="button"
+            className="tool-btn"
+            disabled={busy}
+            onClick={() => void onUnstage([selected.path])}
+            title="取消暂存此文件"
+          >
+            <IconMinus size={12} />
+            <span className="btn-label">取消暂存</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="tool-btn"
+            disabled={busy}
+            onClick={() => void onStage([selected.path])}
+            title="暂存此文件"
+          >
+            <IconPlus size={12} />
+            <span className="btn-label">暂存</span>
+          </button>
+        ))}
+    </>
+  ) : null;
 
   return (
     <div className="workbench-split changes-layout">
       <aside className="side-list-pane">
+        {stepContext && stepContext.stepId !== null && onJumpToStep && (
+          <div className="step-context-banner">
+            <span className="step-context-label">
+              当前施工：{stepContext.segmentId ? `分段 ${stepContext.segmentId}` : `步骤 ${stepContext.stepId}`}
+            </span>
+            <button
+              type="button"
+              className="step-link-pill"
+              onClick={() => onJumpToStep(stepContext.stepId!, stepContext.segmentId)}
+              title="回到开发步骤看板查看本段计划与任务"
+            >
+              回到步骤
+            </button>
+          </div>
+        )}
         <form className="commit-box" onSubmit={(e) => void handleCommitSubmit(e)}>
           <textarea
             className="commit-textarea"

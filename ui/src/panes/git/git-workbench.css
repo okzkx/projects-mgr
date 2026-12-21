@@ -1,5 +1,43 @@
 /* Git 管理专题工作台样式（严格锁定在 .pm-root .pane-git 作用域内，零全局样式污染） */
 
+.pm-root .pane-git .step-link-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--st-active) 50%, var(--border));
+  background: var(--st-active-bg);
+  color: var(--st-active);
+  font-family: var(--font-code);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pm-root .pane-git .step-link-pill:hover {
+  filter: brightness(0.94);
+}
+
+.pm-root .pane-git .step-context-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--st-active-bg) 42%, var(--bg-surface));
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-git .step-context-label {
+  font-weight: 600;
+  color: var(--fg-primary);
+}
+
 .pm-root .pane-git {
   display: flex;
   flex-direction: column;

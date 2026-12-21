@@ -24,12 +24,24 @@ import {
 import { HistoryView } from './HistoryView';
 import { MergeChainDialog, type MergeChainCutoff } from './MergeChainDialog';
 
+export interface GitFocusRequest {
+  tab: 'changes' | 'history';
+  oid?: string | null;
+  branchFilter?: string | null;
+  fileFilter?: string | null;
+  workingFile?: string | null;
+  nonce: number;
+}
+
 export interface GitPaneProps {
   projectPath: string;
   transport: ProjectsMgrTransport;
   projectChangeNonce: number;
+  focusRequest?: GitFocusRequest | null;
   onGitMutated: () => void;
   onRefreshAllProjects: () => void;
+  onJumpToStep?: (stepId: number, segmentId?: string | null, taskId?: string | null) => void;
+  onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
 
@@ -52,8 +64,11 @@ export const GitPane: React.FC<GitPaneProps> = ({
   projectPath,
   transport,
   projectChangeNonce,
+  focusRequest,
   onGitMutated,
   onRefreshAllProjects,
+  onJumpToStep,
+  onJumpToFile,
   onToast,
 }) => {
   const [subTab, setSubTab] = useState<'changes' | 'history'>('history');
@@ -726,6 +741,37 @@ export const GitPane: React.FC<GitPaneProps> = ({
     });
   }, [loadCommitFileDiff, loadWorkingDiff, projectPath]);
 
+  const lastHandledFocusRef = useRef<number>(0);
+
+  // 响应外部跨专题跳转请求（Steps -> Git / Files -> Git / Palette -> Git）
+  useEffect(() => {
+    if (!focusRequest || focusRequest.nonce === lastHandledFocusRef.current) return;
+    lastHandledFocusRef.current = focusRequest.nonce;
+
+    if (focusRequest.tab === 'changes') {
+      setSubTab('changes');
+      if (focusRequest.workingFile && status) {
+        const picked = pickFirstWorkingFile(status, focusRequest.workingFile);
+        if (picked) {
+          handleSelectWorkingFile(picked);
+        }
+      }
+      return;
+    }
+
+    setSubTab('history');
+    if (focusRequest.branchFilter !== undefined || focusRequest.fileFilter !== undefined) {
+      void handleApplyHistoryFilters({
+        ref: focusRequest.branchFilter ?? '',
+        search: '',
+        filePath: focusRequest.fileFilter ?? '',
+      });
+    }
+    if (focusRequest.oid) {
+      void loadCommitDetail(projectPath, focusRequest.oid);
+    }
+  });
+
   const totalDirty = status?.counts.total || 0;
   const canPush = Boolean(
     overview && overview.hasCommits && !overview.isDetached && overview.remotes.length > 0,
@@ -899,6 +945,9 @@ export const GitPane: React.FC<GitPaneProps> = ({
               void handleApplyHistoryFilters({ filePath: fp });
             }}
             onSwitchToHistory={() => setSubTab('history')}
+            stepContext={overview?.stepContext ?? null}
+            onJumpToStep={onJumpToStep}
+            onJumpToFile={onJumpToFile}
           />
         ) : (
           <HistoryView
@@ -932,6 +981,8 @@ export const GitPane: React.FC<GitPaneProps> = ({
             onOpenMergeChain={(cutoff) =>
               setMergeChainDialog({ open: true, cutoff: cutoff ?? null })
             }
+            onJumpToStep={onJumpToStep}
+            onJumpToFile={onJumpToFile}
           />
         )}
       </div>

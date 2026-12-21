@@ -16,7 +16,14 @@ import type {
   FilesResolveLocationReq,
   FilesSaveOutcomeDto,
   FilesSaveReq,
+  NavigationTarget,
 } from '../types/files';
+import type {
+  NavMoveResultDto,
+  NavStateDto,
+  PaletteEntryDto,
+  PaletteQueryReq,
+} from '../types/navigation';
 import type {
   GitBranchCheckoutReq,
   GitBranchCreateReq,
@@ -133,4 +140,12 @@ export interface ProjectsMgrTransport {
   filesFuzzySearch(req: FilesFuzzySearchReq): Promise<FilesFuzzySearchDto>;
   filesContentSearch(req: FilesContentSearchReq): Promise<FilesContentSearchDto>;
   filesResolveCodeLocation(req: FilesResolveLocationReq): Promise<FilesResolvedLocationDto | null>;
+
+  // 统一导航栈与命令面板 / 跨专题搜索
+  navPush(target: NavigationTarget): Promise<NavStateDto>;
+  navBack(): Promise<NavMoveResultDto>;
+  navForward(): Promise<NavMoveResultDto>;
+  navState(): Promise<NavStateDto>;
+  paletteCommands(req: PaletteQueryReq): Promise<PaletteEntryDto[]>;
+  paletteCrossSearch(req: PaletteQueryReq): Promise<PaletteEntryDto[]>;
 }

@@ -54,6 +54,62 @@
   background: color-mix(in srgb, var(--fg-muted) 55%, transparent);
 }
 
+.pm-root .pm-nav-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pm-root .pm-btn-subtle {
+  background: var(--bg-canvas);
+  color: var(--fg-secondary);
+}
+
+.pm-root .pm-btn-subtle.is-active-pill {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 可拖拽左右主副分屏对照 */
+.pm-root .pm-split-wrap {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pm-root .pm-split-primary {
+  height: 100%;
+  min-width: 280px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pm-root .pm-split-handle {
+  width: 5px;
+  flex: none;
+  cursor: col-resize;
+  background: var(--border);
+  transition: background 0.12s;
+}
+
+.pm-root .pm-split-handle:hover,
+.pm-root .pm-split-handle.is-dragging {
+  background: var(--accent);
+}
+
+.pm-root .pm-split-secondary {
+  flex: 1;
+  min-width: 260px;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 /* 顶部导航栏 */
 .pm-root .pm-topbar {
   height: 40px;

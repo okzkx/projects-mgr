@@ -15,6 +15,7 @@ use crate::model::{
     ProjectEntry, ProjectSummary, RemovedProjectSnapshot, ScannedProjectCandidate,
     compute_parent_hints, normalize_project_path, path_compare_key,
 };
+use crate::navigation::{NavigationHistory, NavigationTarget};
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
 use crate::storage::{
     LegacyImportPreview, LegacyImportReport, ProjectStore, UiLayoutState, UiStateStore,
@@ -103,6 +104,7 @@ struct ServiceInner {
     revision: AtomicU64,
     dirty_queue: Mutex<HashSet<String>>,
     listener: Mutex<Option<ServiceEventListener>>,
+    nav_history: Mutex<NavigationHistory>,
 }
 
 /// 纯 Rust 工作台服务（线程安全、可跨任意宿主共享，零 Tauri 耦合）
@@ -165,6 +167,7 @@ impl WorkspaceService {
             revision: AtomicU64::new(1),
             dirty_queue: Mutex::new(HashSet::new()),
             listener: Mutex::new(None),
+            nav_history: Mutex::new(NavigationHistory::default()),
         });
 
         let service = Self {
@@ -554,6 +557,51 @@ impl WorkspaceService {
 
     pub fn get_ui_state(&self) -> UiLayoutState {
         self.inner.ui_store.load()
+    }
+
+    pub fn all_projects_cloned(&self) -> Vec<ProjectEntry> {
+        self.inner
+            .store
+            .lock()
+            .map(|s| s.projects().to_vec())
+            .unwrap_or_default()
+    }
+
+    pub fn nav_push(&self, target: NavigationTarget) -> crate::service::NavStateDto {
+        if let Ok(mut hist) = self.inner.nav_history.lock() {
+            hist.push(target);
+            return crate::service::NavStateDto::from_history(&hist);
+        }
+        crate::service::NavStateDto::default()
+    }
+
+    pub fn nav_back(&self) -> crate::service::NavMoveResultDto {
+        if let Ok(mut hist) = self.inner.nav_history.lock() {
+            let target = hist.back();
+            return crate::service::NavMoveResultDto {
+                target,
+                state: crate::service::NavStateDto::from_history(&hist),
+            };
+        }
+        crate::service::NavMoveResultDto::default()
+    }
+
+    pub fn nav_forward(&self) -> crate::service::NavMoveResultDto {
+        if let Ok(mut hist) = self.inner.nav_history.lock() {
+            let target = hist.forward();
+            return crate::service::NavMoveResultDto {
+                target,
+                state: crate::service::NavStateDto::from_history(&hist),
+            };
+        }
+        crate::service::NavMoveResultDto::default()
+    }
+
+    pub fn nav_state(&self) -> crate::service::NavStateDto {
+        if let Ok(hist) = self.inner.nav_history.lock() {
+            return crate::service::NavStateDto::from_history(&hist);
+        }
+        crate::service::NavStateDto::default()
     }
 
     pub fn save_ui_state(&self, mut state: UiLayoutState) -> Result<UiLayoutState> {

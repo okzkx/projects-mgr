@@ -164,6 +164,21 @@ export interface GitRepoOverviewDto {
   tags: GitTagInfoDto[];
   stashes: GitStashEntryDto[];
   worktrees: GitWorktreeEntryDto[];
+  stepContext?: GitStepContextDto | null;
+}
+
+export interface GitStepContextDto {
+  stepId: number | null;
+  segmentId: string | null;
+  branchName: string | null;
+}
+
+export interface GitCommitStepBadgeDto {
+  kind: 'step_merge' | 'segment_merge' | 'task';
+  label: string;
+  stepId: number;
+  segmentId: string | null;
+  taskId: string | null;
 }
 
 export type GitWorkingSection = 'staged' | 'unstaged' | 'untracked' | 'conflicted';
@@ -213,6 +228,7 @@ export interface GitCommitSummaryDto {
   relDate: string;
   refs: GitRefBadgeDto[];
   subject: string;
+  stepBadges?: GitCommitStepBadgeDto[];
 }
 
 export interface GitCommitHistoryPageDto {
@@ -233,6 +249,7 @@ export interface GitCommitFullMetaDto {
   refs: GitRefBadgeDto[];
   subject: string;
   body: string;
+  stepBadges?: GitCommitStepBadgeDto[];
 }
 
 export interface GitCommitFileDto {

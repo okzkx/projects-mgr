@@ -5,12 +5,17 @@ import { IconBook } from './StepsIcons';
 interface FixesViewProps {
   workspace: StepsWorkspaceDto;
   onOpenDoc: (relPath: string) => void;
+  onJumpToCodeLocation?: (rawRef: string, openInSplit: boolean) => void;
 }
 
 type FixFilter = 'pending' | 'open' | 'partial' | 'closed' | 'all';
 type PrioFilter = 'all' | 'P0' | 'P1' | 'P2' | 'P3';
 
-export const FixesView: React.FC<FixesViewProps> = ({ workspace, onOpenDoc }) => {
+export const FixesView: React.FC<FixesViewProps> = ({
+  workspace,
+  onOpenDoc,
+  onJumpToCodeLocation,
+}) => {
   const { fixes, stats, fixesRelPath } = workspace;
   const pendingCount = stats.openFixes + stats.partialFixes;
 
@@ -152,13 +157,15 @@ export const FixesView: React.FC<FixesViewProps> = ({ workspace, onOpenDoc }) =>
               {fix.locations.length > 0 && (
                 <div className="fix-locations">
                   {fix.locations.map((loc) => (
-                    <span
+                    <button
                       key={loc}
-                      className="fix-loc-chip"
-                      title="只读代码定位（8.4 接入点击直跳文件专题对应行）"
+                      type="button"
+                      className="fix-loc-chip is-link"
+                      onClick={(e) => onJumpToCodeLocation?.(loc, e.shiftKey)}
+                      title="点击跳至文件专题对应行号（Shift+点击在右侧分屏打开）"
                     >
                       {loc}
-                    </span>
+                    </button>
                   ))}
                 </div>
               )}

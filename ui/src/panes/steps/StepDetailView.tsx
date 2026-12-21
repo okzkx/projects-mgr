@@ -16,6 +16,8 @@ interface StepDetailViewProps {
   nextSegmentId: string | null;
   onToggleSegment: (segId: string) => void;
   onOpenDoc: (relPath: string) => void;
+  onJumpToGitBranch?: (branchName: string) => void;
+  onJumpToGitCommit?: (oid: string) => void;
 }
 
 const CompactMarkdown: React.FC<{ markdown: string; clampable?: boolean }> = ({
@@ -55,7 +57,9 @@ const SegmentCard: React.FC<{
   isNext: boolean;
   onToggle: () => void;
   onOpenDoc: (relPath: string) => void;
-}> = ({ seg, expanded, isNext, onToggle, onOpenDoc }) => {
+  onJumpToGitBranch?: (branchName: string) => void;
+  onJumpToGitCommit?: (oid: string) => void;
+}> = ({ seg, expanded, isNext, onToggle, onOpenDoc, onJumpToGitBranch, onJumpToGitCommit }) => {
   const defaultTab = seg.status === 'completed' && seg.resultMd.trim() ? 'result' : 'plan';
   const [proseTab, setProseTab] = useState<'plan' | 'result'>(defaultTab);
 
@@ -71,8 +75,20 @@ const SegmentCard: React.FC<{
         </span>
         {seg.git?.branchName && (
           <span
-            className={`git-readonly-pill ${seg.git.isCurrent ? 'is-current' : ''}`}
-            title={`分支：${seg.git.branchName}`}
+            role="button"
+            tabIndex={0}
+            className={`git-readonly-pill is-link ${seg.git.isCurrent ? 'is-current' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onJumpToGitBranch?.(seg.git!.branchName!);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.stopPropagation();
+                onJumpToGitBranch?.(seg.git!.branchName!);
+              }
+            }}
+            title={`点击跳至 Git 历史筛选分支：${seg.git.branchName}`}
           >
             <IconBranch size={10} />
             <span>{seg.git.branchName}</span>
@@ -80,8 +96,20 @@ const SegmentCard: React.FC<{
         )}
         {seg.git?.mergedShortOid && (
           <span
-            className="git-readonly-pill is-merged"
-            title={seg.git.mergedSubject || `合入提交 ${seg.git.mergedShortOid}`}
+            role="button"
+            tabIndex={0}
+            className="git-readonly-pill is-merged is-link"
+            onClick={(e) => {
+              e.stopPropagation();
+              onJumpToGitCommit?.(seg.git!.mergedShortOid!);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.stopPropagation();
+                onJumpToGitCommit?.(seg.git!.mergedShortOid!);
+              }
+            }}
+            title={`点击跳至 Git 提交详情：${seg.git.mergedSubject || seg.git.mergedShortOid}`}
           >
             <IconCommit size={10} />
             <span>{seg.git.mergedShortOid}</span>
@@ -176,14 +204,16 @@ const SegmentCard: React.FC<{
                           {task.commits.length > 0 ? (
                             <div className="task-commit-pills">
                               {task.commits.map((c) => (
-                                <span
+                                <button
                                   key={c.oid}
-                                  className="commit-readonly-pill"
-                                  title={`${c.shortOid} (${c.dateShort}) ${c.subject}（8.4 接入一键跳转至 Git 详情）`}
+                                  type="button"
+                                  className="commit-readonly-pill is-link"
+                                  onClick={() => onJumpToGitCommit?.(c.oid)}
+                                  title={`点击跳至 Git 提交详情：${c.shortOid} (${c.dateShort}) ${c.subject}`}
                                 >
                                   <IconCommit size={10} />
                                   <span>{c.shortOid}</span>
-                                </span>
+                                </button>
                               ))}
                             </div>
                           ) : null}
@@ -215,6 +245,8 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
   nextSegmentId,
   onToggleSegment,
   onOpenDoc,
+  onJumpToGitBranch,
+  onJumpToGitCommit,
 }) => {
   const [subTab, setSubTab] = useState<'overview' | 'docs'>('overview');
   const [proseTab, setProseTab] = useState<'plan' | 'result'>(
@@ -250,9 +282,11 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                 分段进度 {step.completedSegments}/{step.totalSegments}
               </span>
               {step.git?.branchName && (
-                <span
-                  className={`git-readonly-pill ${step.git.isCurrent ? 'is-current' : ''}`}
-                  title={`只读两级分支：${step.git.branchName}`}
+                <button
+                  type="button"
+                  className={`git-readonly-pill is-link ${step.git.isCurrent ? 'is-current' : ''}`}
+                  onClick={() => onJumpToGitBranch?.(step.git!.branchName!)}
+                  title={`点击跳至 Git 历史筛选分支：${step.git.branchName}`}
                 >
                   <IconBranch size={11} />
                   <span>{step.git.branchName}</span>
@@ -261,16 +295,18 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                       ↑{step.git.ahead} ↓{step.git.behind}
                     </span>
                   )}
-                </span>
+                </button>
               )}
               {step.git?.mergedShortOid && (
-                <span
-                  className="git-readonly-pill is-merged"
-                  title={step.git.mergedSubject || `合入提交 ${step.git.mergedShortOid}`}
+                <button
+                  type="button"
+                  className="git-readonly-pill is-merged is-link"
+                  onClick={() => onJumpToGitCommit?.(step.git!.mergedShortOid!)}
+                  title={`点击跳至 Git 提交详情：${step.git.mergedSubject || step.git.mergedShortOid}`}
                 >
                   <IconCommit size={11} />
                   <span>合入 {step.git.mergedShortOid}</span>
-                </span>
+                </button>
               )}
             </div>
           </div>
@@ -358,6 +394,8 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                     isNext={nextSegmentId === seg.id}
                     onToggle={() => onToggleSegment(seg.id)}
                     onOpenDoc={onOpenDoc}
+                    onJumpToGitBranch={onJumpToGitBranch}
+                    onJumpToGitCommit={onJumpToGitCommit}
                   />
                 ))}
                 {step.segments.length === 0 && (

@@ -16,6 +16,8 @@ interface RoadmapViewProps {
   onToggleCompletedFold: () => void;
   onSelectStep: (stepId: number, segmentId?: string | null) => void;
   onOpenDoc: (relPath: string) => void;
+  onJumpToGitBranch?: (branchName: string) => void;
+  onJumpToGitCommit?: (oid: string) => void;
 }
 
 type StatusFilter = 'all' | 'in_progress' | 'planned' | 'completed';
@@ -40,6 +42,8 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   onToggleCompletedFold,
   onSelectStep,
   onOpenDoc,
+  onJumpToGitBranch,
+  onJumpToGitCommit,
 }) => {
   const [filter, setFilter] = useState<StatusFilter>('all');
   const { stats, steps } = workspace;
@@ -157,9 +161,14 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
           <div className="step-card-foot">
             <div className="step-doc-chips">
               {step.git?.branchName && (
-                <span
-                  className={`git-readonly-pill ${step.git.isCurrent ? 'is-current' : ''}`}
-                  title={`只读分支摘要：${step.git.branchName}${
+                <button
+                  type="button"
+                  className={`git-readonly-pill is-link ${step.git.isCurrent ? 'is-current' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onJumpToGitBranch?.(step.git!.branchName!);
+                  }}
+                  title={`点击跳至 Git 历史筛选分支：${step.git.branchName}${
                     step.git.ahead || step.git.behind
                       ? `（领先 ${step.git.ahead} / 落后 ${step.git.behind}）`
                       : ''
@@ -167,16 +176,21 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 >
                   <IconBranch size={11} />
                   <span>{step.git.branchName}</span>
-                </span>
+                </button>
               )}
               {step.git?.mergedShortOid && (
-                <span
-                  className="git-readonly-pill is-merged"
-                  title={step.git.mergedSubject || `合入提交 ${step.git.mergedShortOid}`}
+                <button
+                  type="button"
+                  className="git-readonly-pill is-merged is-link"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onJumpToGitCommit?.(step.git!.mergedShortOid!);
+                  }}
+                  title={`点击跳至 Git 提交详情：${step.git.mergedSubject || step.git.mergedShortOid}`}
                 >
                   <IconCommit size={11} />
                   <span>合入 {step.git.mergedShortOid}</span>
-                </span>
+                </button>
               )}
               {docChip && (
                 <button
