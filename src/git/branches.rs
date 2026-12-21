@@ -49,6 +49,17 @@ pub enum FetchRepoResult {
     Failed(String),
 }
 
+/// 单个仓库批量 Pull / Push 结果
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BatchSyncRepoResult {
+    /// 已实际同步（拉取了新提交或推送了新提交）
+    Synced(String),
+    /// 无需操作而跳过（非 Git 仓库、无远端、游离 HEAD、已是最新等）
+    Skipped(String),
+    /// 执行失败（冲突、鉴权失败、网络超时等）
+    Failed(String),
+}
+
 /// 列出当前仓库全部本地与远端分支
 pub fn list_branches(repo_dir: &Path) -> Result<Vec<BranchInfo>> {
     if !is_git_repo(repo_dir) {
@@ -459,6 +470,95 @@ pub fn pull_branch_safe(repo_dir: &Path) -> Result<String> {
     Ok(format!("已从 {source_label} 拉取更新到分支 {branch}"))
 }
 
+/// 面向批量全仓 Pull 的单仓库安全执行器（非 Git 仓、无远端、游离 HEAD 或已是最新均归类为跳过）
+pub fn pull_repo_for_batch(repo_dir: &Path) -> BatchSyncRepoResult {
+    if !is_git_repo(repo_dir) {
+        return BatchSyncRepoResult::Skipped("非 Git 仓库，已跳过".to_string());
+    }
+    let remotes = match list_remotes(repo_dir) {
+        Ok(r) => r,
+        Err(err) => return BatchSyncRepoResult::Failed(err.to_string()),
+    };
+    if remotes.is_empty() {
+        return BatchSyncRepoResult::Skipped("未配置远端，已跳过".to_string());
+    }
+    if run_git_text(repo_dir, &["symbolic-ref", "--short", "HEAD"], true).is_err() {
+        return BatchSyncRepoResult::Skipped("处于游离 HEAD 状态，已跳过".to_string());
+    }
+
+    match pull_branch_safe(repo_dir) {
+        Ok(msg) if msg.contains("保持最新") => BatchSyncRepoResult::Skipped(msg),
+        Ok(msg) => BatchSyncRepoResult::Synced(msg),
+        Err(err) => BatchSyncRepoResult::Failed(err.to_string()),
+    }
+}
+
+/// 并发对多个本地监控仓库执行安全 Pull，单仓失败绝不中断其余仓库
+pub fn pull_all_repos_concurrent(repo_paths: &[String]) -> Vec<(String, BatchSyncRepoResult)> {
+    repo_paths
+        .par_iter()
+        .map(|p| (p.clone(), pull_repo_for_batch(Path::new(p))))
+        .collect()
+}
+
+/// 面向批量全仓 Push 的单仓库安全执行器（绝不 `--force`；无待推提交、无远端或游离 HEAD 安静跳过）
+pub fn push_repo_for_batch(repo_dir: &Path) -> BatchSyncRepoResult {
+    if !is_git_repo(repo_dir) {
+        return BatchSyncRepoResult::Skipped("非 Git 仓库，已跳过".to_string());
+    }
+    let remotes = match list_remotes(repo_dir) {
+        Ok(r) => r,
+        Err(err) => return BatchSyncRepoResult::Failed(err.to_string()),
+    };
+    if remotes.is_empty() {
+        return BatchSyncRepoResult::Skipped("未配置远端，已跳过".to_string());
+    }
+    let branch = match run_git_text(repo_dir, &["symbolic-ref", "--short", "HEAD"], true) {
+        Ok(s) => s.trim().to_string(),
+        Err(_) => return BatchSyncRepoResult::Skipped("处于游离 HEAD 状态，已跳过".to_string()),
+    };
+
+    // 空仓库尚无任何提交时跳过
+    let has_head = run_git_raw(
+        repo_dir,
+        &["rev-parse", "--verify", "HEAD"],
+        GitRunOptions::read_only(),
+    )
+    .map(|o| o.success())
+    .unwrap_or(false);
+    if !has_head {
+        return BatchSyncRepoResult::Skipped("尚无本地提交，已跳过".to_string());
+    }
+
+    // 若已配置上游且 ahead == 0，则本地直接跳过，避免无意义网络请求
+    let has_upstream = run_git_raw(
+        repo_dir,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+        GitRunOptions::read_only(),
+    )
+    .map(|o| o.success())
+    .unwrap_or(false);
+    if has_upstream
+        && let Ok(cnt_str) = run_git_text(repo_dir, &["rev-list", "--count", "@{u}..HEAD"], true)
+        && cnt_str.trim().parse::<usize>().ok() == Some(0)
+    {
+        return BatchSyncRepoResult::Skipped(format!("分支 {branch} 无待推送提交，已跳过"));
+    }
+
+    match push_branch_safe(repo_dir) {
+        Ok(msg) => BatchSyncRepoResult::Synced(msg),
+        Err(err) => BatchSyncRepoResult::Failed(err.to_string()),
+    }
+}
+
+/// 并发对多个本地监控仓库执行安全 Push，单仓失败绝不中断其余仓库
+pub fn push_all_repos_concurrent(repo_paths: &[String]) -> Vec<(String, BatchSyncRepoResult)> {
+    repo_paths
+        .par_iter()
+        .map(|p| (p.clone(), push_repo_for_batch(Path::new(p))))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -573,5 +673,63 @@ mod tests {
         run_git_text(&work_b, &["checkout", "--detach", &head], false).unwrap();
         let detached_err = pull_branch_safe(&work_b).unwrap_err().to_string();
         assert!(detached_err.contains("游离 HEAD"), "{detached_err}");
+    }
+
+    #[test]
+    fn batch_pull_and_push_all_repos_handle_synced_and_skipped() {
+        let tmp = tempdir().unwrap();
+        let bare = tmp.path().join("remote.git");
+        let repo_a = tmp.path().join("repo_a");
+        let repo_b = tmp.path().join("repo_b");
+        let local_only = tmp.path().join("local_only");
+        fs::create_dir_all(&bare).unwrap();
+        fs::create_dir_all(&repo_a).unwrap();
+        fs::create_dir_all(&local_only).unwrap();
+
+        run_git_text(&bare, &["init", "--bare", "-b", "main"], false).unwrap();
+        init_repo(&repo_a);
+        fs::write(repo_a.join("f.txt"), "v1\n").unwrap();
+        run_git_text(&repo_a, &["add", "-A"], false).unwrap();
+        run_git_text(&repo_a, &["commit", "-m", "init"], false).unwrap();
+        run_git_text(
+            &repo_a,
+            &["remote", "add", "origin", bare.to_str().unwrap()],
+            false,
+        )
+        .unwrap();
+        push_branch_safe(&repo_a).unwrap();
+
+        run_git_text(
+            tmp.path(),
+            &["clone", bare.to_str().unwrap(), repo_b.to_str().unwrap()],
+            false,
+        )
+        .unwrap();
+        run_git_text(&repo_b, &["config", "user.email", "dev@example.com"], false).unwrap();
+        run_git_text(&repo_b, &["config", "user.name", "Dev"], false).unwrap();
+
+        init_repo(&local_only);
+
+        // 在 repo_a 产生新提交，用全仓 Push 一键推送（repo_a 推送成功，repo_b 无待推跳过，local_only 无远端跳过）
+        fs::write(repo_a.join("f.txt"), "v2\n").unwrap();
+        run_git_text(&repo_a, &["add", "-A"], false).unwrap();
+        run_git_text(&repo_a, &["commit", "-m", "v2"], false).unwrap();
+
+        let paths = vec![
+            repo_a.to_string_lossy().to_string(),
+            repo_b.to_string_lossy().to_string(),
+            local_only.to_string_lossy().to_string(),
+        ];
+        let push_res = push_all_repos_concurrent(&paths);
+        assert!(matches!(push_res[0].1, BatchSyncRepoResult::Synced(_)));
+        assert!(matches!(push_res[1].1, BatchSyncRepoResult::Skipped(_)));
+        assert!(matches!(push_res[2].1, BatchSyncRepoResult::Skipped(_)));
+
+        // 用全仓 Pull 一键拉取（repo_a 已是最新跳过，repo_b 拉到 v2，local_only 无远端跳过）
+        let pull_res = pull_all_repos_concurrent(&paths);
+        assert!(matches!(pull_res[0].1, BatchSyncRepoResult::Skipped(_)));
+        assert!(matches!(pull_res[1].1, BatchSyncRepoResult::Synced(_)));
+        assert!(matches!(pull_res[2].1, BatchSyncRepoResult::Skipped(_)));
+        assert_eq!(fs::read_to_string(repo_b.join("f.txt")).unwrap().trim(), "v2");
     }
 }

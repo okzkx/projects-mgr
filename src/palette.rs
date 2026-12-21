@@ -27,6 +27,8 @@ pub enum PaletteAction {
     ToggleSplitFiles,
     RefreshAll,
     FetchAll,
+    PullAll,
+    PushAll,
     OpenAddProject,
     OpenSettings,
     OpenShortcuts,
@@ -174,6 +176,20 @@ pub fn build_command_palette_entries(
         subtitle: "并发拉取全部监控仓库的远端更新（绝不自动改写本地分支）".to_string(),
         shortcut: None,
         action: PaletteAction::FetchAll,
+    });
+    raw.push(PaletteEntry {
+        category: "同步与监控".to_string(),
+        title: "一键全量 Git Pull".to_string(),
+        subtitle: "并发拉取全部监控仓库当前分支的远端更新（无远端或已是最新自动跳过）".to_string(),
+        shortcut: None,
+        action: PaletteAction::PullAll,
+    });
+    raw.push(PaletteEntry {
+        category: "同步与监控".to_string(),
+        title: "一键全量 Git Push".to_string(),
+        subtitle: "并发安全推送全部监控仓库中有待推提交的本地分支（绝不 --force）".to_string(),
+        shortcut: None,
+        action: PaletteAction::PushAll,
     });
     raw.push(PaletteEntry {
         category: "项目管理".to_string(),

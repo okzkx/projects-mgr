@@ -11,10 +11,11 @@ pub mod status;
 pub mod step_tracker;
 
 pub use branches::{
-    BranchInfo, FetchRepoResult, StashEntry, WorktreeInfo, checkout_branch, create_branch,
-    delete_branch_safe, fetch_all_repos_concurrent, fetch_repo, list_branches, list_remotes,
-    list_stashes, list_worktrees, pull_branch_safe, push_branch_safe, stash_apply, stash_drop,
-    stash_pop, stash_save,
+    BatchSyncRepoResult, BranchInfo, FetchRepoResult, StashEntry, WorktreeInfo, checkout_branch,
+    create_branch, delete_branch_safe, fetch_all_repos_concurrent, fetch_repo, list_branches,
+    list_remotes, list_stashes, list_worktrees, pull_all_repos_concurrent, pull_branch_safe,
+    pull_repo_for_batch, push_all_repos_concurrent, push_branch_safe, push_repo_for_batch,
+    stash_apply, stash_drop, stash_pop, stash_save,
 };
 pub use diff::{
     DiffHunk, DiffLine, DiffLineKind, DiffViewMode, MAX_DIFF_LINES, ParsedFileDiff, SplitDiffRow,

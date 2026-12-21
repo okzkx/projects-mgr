@@ -10,18 +10,18 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::git::{
-    BranchInfo, CommitDetail, CommitFileStat, CommitStepBadge, CommitSummary, DiffHunk, DiffLine,
-    DiffLineKind, FetchRepoResult, GitChangeEntry, GitChangeGroup, GitRefBadge, GitRunOptions,
-    GitWorkingStatus, HistoryFilter, MergeChainExecuteRequest, MergeChainOutcome,
+    BatchSyncRepoResult, BranchInfo, CommitDetail, CommitFileStat, CommitStepBadge, CommitSummary,
+    DiffHunk, DiffLine, DiffLineKind, FetchRepoResult, GitChangeEntry, GitChangeGroup, GitRefBadge,
+    GitRunOptions, GitWorkingStatus, HistoryFilter, MergeChainExecuteRequest, MergeChainOutcome,
     MergeChainPreview, MergeMode, ParsedFileDiff, RefKind, StashEntry, StepGitTrackerData,
     WorktreeInfo, build_step_git_tracker, checkout_branch, create_branch, create_commit,
     delete_branch_safe, discard_tracked_files, discard_untracked_files, execute_merge_chain,
     fetch_all_repos_concurrent, fetch_repo, get_commit_detail, get_commit_file_diff,
     get_commit_history, get_working_file_diff, get_working_status, is_git_repo, list_branches,
     list_remotes, list_stashes, list_worktrees, parse_commit_log_records, parse_ref_decorations,
-    preview_merge_chain, pull_branch_safe, push_branch_safe, run_git_raw, run_git_text, stage_all,
-    stage_files,
-    stash_apply, stash_drop, stash_pop, stash_save, unstage_all, unstage_files,
+    preview_merge_chain, pull_all_repos_concurrent, pull_branch_safe, push_all_repos_concurrent,
+    push_branch_safe, run_git_raw, run_git_text, stage_all, stage_files, stash_apply, stash_drop,
+    stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::model::{normalize_project_path, path_compare_key};
 use crate::steps::parse_steps_workspace;
@@ -482,6 +482,24 @@ pub struct GitFetchAllResultDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GitBatchSyncItemDto {
+    pub repo_path: String,
+    pub repo_name: String,
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBatchSyncAllResultDto {
+    pub synced: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub items: Vec<GitBatchSyncItemDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct GitMergeChainPreviewDto {
     pub repo_path: String,
     pub source_branch: String,
@@ -885,11 +903,63 @@ pub fn git_pull_branch(repo_path: &str) -> Result<String> {
     pull_branch_safe(Path::new(&repo_root))
 }
 
+/// 并发对全部监控仓库执行安全 Pull。
+pub fn git_pull_all_repos(repo_paths: &[String]) -> GitBatchSyncAllResultDto {
+    aggregate_batch_sync(pull_all_repos_concurrent(repo_paths))
+}
+
 /// 安全推送当前分支（绝不 `--force`，仅由用户显式点击触发）。
 pub fn git_push_branch(repo_path: &str) -> Result<String> {
     let norm = normalize_project_path(repo_path);
     let repo_root = resolve_repo_root(Path::new(&norm), &norm);
     push_branch_safe(Path::new(&repo_root))
+}
+
+/// 并发对全部监控仓库执行安全 Push（绝不 `--force`，无待推提交与无远端安静跳过）。
+pub fn git_push_all_repos(repo_paths: &[String]) -> GitBatchSyncAllResultDto {
+    aggregate_batch_sync(push_all_repos_concurrent(repo_paths))
+}
+
+fn aggregate_batch_sync(results: Vec<(String, BatchSyncRepoResult)>) -> GitBatchSyncAllResultDto {
+    let mut synced = 0usize;
+    let mut skipped = 0usize;
+    let mut failed = 0usize;
+    let mut items = Vec::with_capacity(results.len());
+
+    for (path, res) in results {
+        let repo_name = Path::new(&path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| path.clone());
+        let (status, message) = match res {
+            BatchSyncRepoResult::Synced(msg) => {
+                synced += 1;
+                ("synced".to_string(), msg)
+            }
+            BatchSyncRepoResult::Skipped(msg) => {
+                skipped += 1;
+                ("skipped".to_string(), msg)
+            }
+            BatchSyncRepoResult::Failed(msg) => {
+                failed += 1;
+                ("failed".to_string(), msg)
+            }
+        };
+        items.push(GitBatchSyncItemDto {
+            repo_path: path,
+            repo_name,
+            status,
+            message,
+        });
+    }
+
+    GitBatchSyncAllResultDto {
+        synced,
+        skipped,
+        failed,
+        items,
+    }
 }
 
 /// 预览 Merge Chain（自动推测分叉基分支、支持截止提交部分合入与非破坏冲突模拟）。
