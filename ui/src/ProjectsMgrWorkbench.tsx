@@ -7,6 +7,7 @@ import { StatusBar } from './components/StatusBar';
 import { ToastBar, type ToastItem } from './components/ToastBar';
 import { TopBar } from './components/TopBar';
 import { TopicPlaceholder } from './components/TopicPlaceholder';
+import { GitPane } from './panes/git/GitPane';
 import type { HostBridge } from './host/types';
 import type { ProjectsMgrTransport } from './transport/types';
 import {
@@ -56,6 +57,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [legacyPreview, setLegacyPreview] = useState<LegacyImportPreview | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [hostCssVars, setHostCssVars] = useState<Record<string, string>>(
     () => hostBridge.getHostThemeVariables?.() ?? {},
@@ -159,6 +161,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           state_signature: ev.state_signature,
         };
       });
+      if (pathCompareKey(ev.path) === pathCompareKey(uiStateRef.current.last_selected_project)) {
+        setGitRefreshNonce((n) => n + 1);
+      }
       setLastUpdatedAt(Date.now());
     });
 
@@ -402,7 +407,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           />
         )}
 
-        <main className="pm-main">
+        <main
+          className={`pm-main ${
+            !fatalError && !loading && !overviewOpen && activeProject && uiState.active_topic === 'git'
+              ? 'is-pane'
+              : ''
+          }`}
+        >
           {fatalError ? (
             <div className="pm-placeholder-wrap">
               <div className="pm-inline-error">工作台初始化失败：{fatalError}</div>
@@ -411,6 +422,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             <div className="pm-placeholder-wrap">
               <div className="pm-slot-note">正在加载本地项目清册与监控摘要...</div>
             </div>
+          ) : !overviewOpen && activeProject && uiState.active_topic === 'git' ? (
+            <GitPane
+              projectPath={activeProject.path}
+              transport={transport}
+              projectChangeNonce={gitRefreshNonce}
+              onGitMutated={() => handleRefreshOne(activeProject.path)}
+              onToast={pushToast}
+            />
           ) : (
             <TopicPlaceholder
               activeTopic={uiState.active_topic}

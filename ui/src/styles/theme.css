@@ -56,6 +56,25 @@
   --lane-6: #65a30d;
   --lane-7: #db2777;
 
+  /* Ref badge & file-tree accents (Light) */
+  --ref-current-bg: color-mix(in srgb, #eab308 18%, var(--bg-canvas));
+  --ref-current-border: color-mix(in srgb, #ca8a04 65%, transparent);
+  --ref-current-fg: #78350f;
+  --ref-remote-bg: color-mix(in srgb, #ea580c 11%, var(--bg-canvas));
+  --ref-remote-border: color-mix(in srgb, #ea580c 52%, transparent);
+  --ref-remote-fg: #9a3412;
+  --tree-folder: #d99b26;
+  --badge-add-bg: #16a34a;
+  --badge-add-fg: #ffffff;
+  --badge-mod-bg: #e09f1f;
+  --badge-mod-fg: #ffffff;
+  --badge-del-bg: #dc2626;
+  --badge-del-fg: #ffffff;
+  --badge-rename-bg: #2563eb;
+  --badge-rename-fg: #ffffff;
+  --badge-conflict-bg: #b91c1c;
+  --badge-conflict-fg: #ffffff;
+
   /* Steps status tokens */
   --st-done: #15803d;
   --st-done-bg: color-mix(in srgb, #15803d 11%, transparent);
@@ -159,6 +178,25 @@
   --lane-6: #a3e635;
   --lane-7: #f472b6;
 
+  /* Ref badge & file-tree accents (Dark) */
+  --ref-current-bg: rgba(242, 201, 76, 0.16);
+  --ref-current-border: rgba(242, 201, 76, 0.62);
+  --ref-current-fg: #fde68a;
+  --ref-remote-bg: rgba(245, 158, 11, 0.12);
+  --ref-remote-border: rgba(245, 158, 11, 0.55);
+  --ref-remote-fg: #fdba74;
+  --tree-folder: #e3b341;
+  --badge-add-bg: #22c55e;
+  --badge-add-fg: #052e16;
+  --badge-mod-bg: #eab308;
+  --badge-mod-fg: #1c1403;
+  --badge-del-bg: #ef4444;
+  --badge-del-fg: #ffffff;
+  --badge-rename-bg: #3b82f6;
+  --badge-rename-fg: #ffffff;
+  --badge-conflict-bg: #dc2626;
+  --badge-conflict-fg: #ffffff;
+
   --st-done: #34d399;
   --st-done-bg: rgba(52, 211, 153, 0.14);
   --st-active: #fbbf24;
@@ -214,6 +252,48 @@
   --success-soft: rgba(21, 122, 85, 0.12);
   --warning: #a8600b;
   --warning-soft: rgba(168, 96, 11, 0.13);
+
+  /* Git & Diff semantic tokens (Warm Beige parchment calibrated) */
+  --git-add: #157a55;
+  --git-add-bg: rgba(21, 122, 85, 0.11);
+  --git-add-gutter: rgba(21, 122, 85, 0.2);
+  --git-add-word: rgba(21, 122, 85, 0.3);
+  --git-del: #be2a46;
+  --git-del-bg: rgba(190, 42, 70, 0.1);
+  --git-del-gutter: rgba(190, 42, 70, 0.18);
+  --git-del-word: rgba(190, 42, 70, 0.28);
+  --git-mod: #b4690e;
+  --git-rename: #1e6a9e;
+  --git-untracked: #6d47a8;
+  --git-hunk-bg: rgba(30, 106, 158, 0.08);
+  --git-hunk-fg: #185580;
+
+  --lane-0: #b47808;
+  --lane-1: #be2a46;
+  --lane-2: #c85512;
+  --lane-3: #1e6a9e;
+  --lane-4: #157a55;
+  --lane-5: #6d47a8;
+  --lane-6: #5c8a14;
+  --lane-7: #b52b65;
+
+  --ref-current-bg: rgba(180, 120, 8, 0.16);
+  --ref-current-border: rgba(180, 120, 8, 0.56);
+  --ref-current-fg: #6b4304;
+  --ref-remote-bg: rgba(200, 85, 18, 0.12);
+  --ref-remote-border: rgba(200, 85, 18, 0.48);
+  --ref-remote-fg: #873607;
+  --tree-folder: #c0861c;
+  --badge-add-bg: #157a55;
+  --badge-add-fg: #fffdf8;
+  --badge-mod-bg: #c27b14;
+  --badge-mod-fg: #fffdf8;
+  --badge-del-bg: #be2a46;
+  --badge-del-fg: #fffdf8;
+  --badge-rename-bg: #1e6a9e;
+  --badge-rename-fg: #fffdf8;
+  --badge-conflict-bg: #9f1b32;
+  --badge-conflict-fg: #fffdf8;
 
   --st-done: #157a55;
   --st-done-bg: rgba(21, 122, 85, 0.12);
