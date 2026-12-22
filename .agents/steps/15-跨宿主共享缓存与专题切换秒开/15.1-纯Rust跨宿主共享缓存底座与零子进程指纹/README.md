@@ -7,6 +7,7 @@ title: 纯Rust跨宿主共享缓存底座与零子进程指纹
 status: planned
 status_label: 待开工
 summary: 在纯 Rust 核心库落地本机跨客户端/AGY/CLI共用的磁盘共享缓存引擎、零子进程毫秒级 Git 与步骤 SHA-256 指纹、LRU 容量治理及冷启动摘要秒显；本段不改三大专题前端界面
+plan_doc: ../施工计划：跨宿主共享缓存与专题切换秒开.md
 ---
 
 # 15.1 纯 Rust 跨宿主共享缓存底座与零子进程指纹
