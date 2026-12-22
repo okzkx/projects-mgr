@@ -2,7 +2,7 @@
 
 一句话说明：把 `mcp_config.json` 改为直接启动纯 Rust 无头二进制 `./target/release/projects-mgr-mcp.exe` 以彻底砍掉中间常驻 Node 进程，并为双端二进制补齐 `list`/`summary`/`steps`/`git`/`probe`/`help` 与 `--json` CLI 子命令；本段不改动前端 UI 与一键增量编译脚本。
 
-> 状态：**🚧 施工中（2026-12-22）** ｜ 归属：[14.1 README](README.md) ｜ 总纲：[步骤 14 施工计划](../施工计划：MCP直启瘦身与CLI子命令及增量构建.md)
+> 状态：**✅ 收官（2026-12-22）** ｜ 归属：[14.1 README](README.md) ｜ 总纲：[步骤 14 施工计划](../施工计划：MCP直启瘦身与CLI子命令及增量构建.md)
 
 ## 一、小步拆解与验收标准
 
