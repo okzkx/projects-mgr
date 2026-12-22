@@ -101,6 +101,7 @@ import type {
   ProjectUpdatedEvent,
   RemoveProjectResultDto,
   ScannedProjectCandidate,
+  SharedCacheStatsDto,
   StateSignatureDto,
   UiLayoutState,
   WorkspaceSnapshotDto,
@@ -130,6 +131,8 @@ export interface ProjectsMgrTransport {
   importLegacyPlugins(): Promise<ImportLegacyResultDto>;
   getUiState(): Promise<UiLayoutState>;
   saveUiState(uiState: UiLayoutState): Promise<UiLayoutState>;
+  getCacheStats(): Promise<SharedCacheStatsDto>;
+  clearCache(repoPath?: string | null): Promise<SharedCacheStatsDto>;
   subscribeProjectUpdates(handler: (event: ProjectUpdatedEvent) => void): () => void;
 
   // Git 专题

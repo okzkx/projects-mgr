@@ -2,8 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './steps-workbench.css';
 import type { ProjectsMgrTransport } from '../../transport/types';
 import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
-import type { StepsWorkspaceDto } from '../../types/steps';
+import type { CacheLoadMode, StepsWorkspaceDto } from '../../types/steps';
 import { pathCompareKey } from '../../types/workspace';
+import {
+  getCachedStepsSnapshot,
+  setCachedStepsSnapshot,
+} from '../../utils/topicSnapshotCache';
 import { DocReader } from './DocReader';
 import { DocsHubView } from './DocsHubView';
 import { ExtensionsView } from './ExtensionsView';
@@ -60,6 +64,7 @@ function pickInitialStepId(ws: StepsWorkspaceDto): number | null {
 export const StepsPane: React.FC<StepsPaneProps> = ({
   projectPath,
   transport,
+  isActive = true,
   projectChangeNonce,
   focusRequest,
   onJumpToGitCommit,
@@ -69,8 +74,10 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   onAttachAiContext,
   onToast,
 }) => {
-  const [workspace, setWorkspace] = useState<StepsWorkspaceDto | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [workspace, setWorkspace] = useState<StepsWorkspaceDto | null>(() =>
+    getCachedStepsSnapshot(projectPath) ?? null,
+  );
+  const [loading, setLoading] = useState(() => !getCachedStepsSnapshot(projectPath));
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,9 +94,53 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
   const lastProjectKeyRef = useRef<string>('');
   const signatureRef = useRef<string>('');
   const refreshTimerRef = useRef<number | null>(null);
+  const loadSeqRef = useRef<number>(0);
+  const isActiveRef = useRef<boolean>(isActive);
+  isActiveRef.current = isActive;
+  const pendingDirtyRef = useRef<boolean>(false);
+
+  const applyWorkspaceData = useCallback((data: StepsWorkspaceDto, targetPath: string) => {
+    setWorkspace(data);
+    signatureRef.current = data.signature;
+    setCachedStepsSnapshot(targetPath, data);
+
+    const key = pathCompareKey(targetPath);
+    const switchedProject = key !== lastProjectKeyRef.current;
+    if (switchedProject) {
+      lastProjectKeyRef.current = key;
+      setActiveSubTab('roadmap');
+      setCompletedFoldExpanded(false);
+      setOpenDocPath(null);
+      if (data.found) {
+        const initStep = pickInitialStepId(data);
+        setSelectedStepId(initStep);
+        const focusSeg =
+          data.stats.nextFocus && data.stats.nextFocus.stepId === initStep
+            ? data.stats.nextFocus.segmentId
+            : null;
+        setExpandedSegId(focusSeg);
+      } else {
+        setSelectedStepId(null);
+        setExpandedSegId(null);
+      }
+    } else if (data.found) {
+      // 同项目静默刷新：仅当原选中的步骤被删除时回退，绝不丢失当前展开状态
+      setSelectedStepId((prev) =>
+        prev !== null && data.steps.some((s) => s.id === prev)
+          ? prev
+          : pickInitialStepId(data),
+      );
+      setDocRefreshNonce((n) => n + 1);
+    }
+  }, []);
 
   const loadFull = useCallback(
-    async (silent: boolean) => {
+    async (
+      silent: boolean,
+      opts?: { forceRefresh?: boolean; cacheMode?: CacheLoadMode },
+    ) => {
+      const seq = ++loadSeqRef.current;
+      const targetPath = projectPath;
       if (!silent) {
         setLoading(true);
         setError(null);
@@ -97,39 +148,31 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
         setRefreshing(true);
       }
       try {
-        const data = await transport.stepsLoadWorkspace({ repoPath: projectPath });
-        setWorkspace(data);
-        signatureRef.current = data.signature;
+        const data = await transport.stepsLoadWorkspace({
+          repoPath: targetPath,
+          forceRefresh: opts?.forceRefresh,
+          cacheMode: opts?.cacheMode,
+        });
+        if (seq !== loadSeqRef.current) return;
+        applyWorkspaceData(data, targetPath);
 
-        const key = pathCompareKey(projectPath);
-        const switchedProject = key !== lastProjectKeyRef.current;
-        if (switchedProject) {
-          lastProjectKeyRef.current = key;
-          setActiveSubTab('roadmap');
-          setCompletedFoldExpanded(false);
-          setOpenDocPath(null);
-          if (data.found) {
-            const initStep = pickInitialStepId(data);
-            setSelectedStepId(initStep);
-            const focusSeg =
-              data.stats.nextFocus && data.stats.nextFocus.stepId === initStep
-                ? data.stats.nextFocus.segmentId
-                : null;
-            setExpandedSegId(focusSeg);
-          } else {
-            setSelectedStepId(null);
-            setExpandedSegId(null);
+        // SWR 静默校准：若 prefer_cache 秒出了过期共享磁盘缓存，立即在后台静默拉取最新指纹数据
+        if (opts?.cacheMode === 'prefer_cache' && data.cacheStale) {
+          setLoading(false);
+          setRefreshing(true);
+          try {
+            const fresh = await transport.stepsLoadWorkspace({
+              repoPath: targetPath,
+              cacheMode: 'normal',
+            });
+            if (seq !== loadSeqRef.current) return;
+            applyWorkspaceData(fresh, targetPath);
+          } catch {
+            // 后台静默校准失败时保留已展示缓存，不打断用户浏览
           }
-        } else if (data.found) {
-          // 同项目静默刷新：仅当原选中的步骤被删除时回退，绝不丢失当前展开状态
-          setSelectedStepId((prev) =>
-            prev !== null && data.steps.some((s) => s.id === prev)
-              ? prev
-              : pickInitialStepId(data),
-          );
-          setDocRefreshNonce((n) => n + 1);
         }
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         const msg = err instanceof Error ? err.message : String(err);
         if (!silent) {
           setError(msg);
@@ -137,43 +180,70 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
           onToast(`刷新开发步骤失败：${msg}`, { tone: 'error' });
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [onToast, projectPath, transport],
+    [applyWorkspaceData, onToast, projectPath, transport],
   );
 
-  // 项目切换时全量加载
+  // 项目切换时 SWR 秒显：先查前端 LRU 内存快照（0ms 秒开），否则走 prefer_cache 秒出共享磁盘缓存并按需静默校准
   useEffect(() => {
-    void loadFull(false);
+    pendingDirtyRef.current = false;
+    const memSnap = getCachedStepsSnapshot(projectPath);
+    if (memSnap) {
+      applyWorkspaceData(memSnap, projectPath);
+      setLoading(false);
+      setError(null);
+      void loadFull(true, { cacheMode: 'normal' });
+    } else {
+      void loadFull(false, { cacheMode: 'prefer_cache' });
+    }
     return () => {
       if (refreshTimerRef.current !== null) {
         window.clearTimeout(refreshTimerRef.current);
         refreshTimerRef.current = null;
       }
     };
-  }, [loadFull]);
+  }, [applyWorkspaceData, loadFull, projectPath]);
 
-  // 文件监听触发防抖静默刷新（比对目录指纹后再重载，保留所有展开态）
+  const checkSignatureAndRefresh = useCallback(() => {
+    void transport
+      .stepsGetSignature(projectPath)
+      .then((sig) => {
+        const prevFound = Boolean(workspace?.found);
+        if (sig.found !== prevFound || sig.signature !== signatureRef.current) {
+          void loadFull(true, { cacheMode: 'normal' });
+        }
+      })
+      .catch(() => {});
+  }, [loadFull, projectPath, transport, workspace?.found]);
+
+  // 文件监听触发防抖静默刷新（隐藏态仅记脏标记防空转，切回前台时再静默校准）
   useEffect(() => {
     if (projectChangeNonce === 0) return;
+    if (!isActiveRef.current) {
+      pendingDirtyRef.current = true;
+      return;
+    }
     if (refreshTimerRef.current !== null) {
       window.clearTimeout(refreshTimerRef.current);
     }
     refreshTimerRef.current = window.setTimeout(() => {
       refreshTimerRef.current = null;
-      void transport
-        .stepsGetSignature(projectPath)
-        .then((sig) => {
-          const prevFound = Boolean(workspace?.found);
-          if (sig.found !== prevFound || sig.signature !== signatureRef.current) {
-            void loadFull(true);
-          }
-        })
-        .catch(() => {});
+      checkSignatureAndRefresh();
     }, 300);
-  }, [loadFull, projectChangeNonce, projectPath, transport, workspace?.found]);
+  }, [checkSignatureAndRefresh, projectChangeNonce]);
+
+  // 从隐藏态切回可见时，若有积压变更则静默校验一次指纹
+  useEffect(() => {
+    if (isActive && pendingDirtyRef.current) {
+      pendingDirtyRef.current = false;
+      checkSignatureAndRefresh();
+    }
+  }, [checkSignatureAndRefresh, isActive]);
 
   const selectedStep = useMemo(() => {
     if (!workspace || !workspace.found) return null;
@@ -389,8 +459,8 @@ export const StepsPane: React.FC<StepsPaneProps> = ({
           <button
             type="button"
             className={`steps-bar-btn ${refreshing ? 'is-spinning' : ''}`}
-            onClick={() => void loadFull(true)}
-            title="手动重新扫描 .agents/steps"
+            onClick={() => void loadFull(true, { forceRefresh: true, cacheMode: 'force_refresh' })}
+            title="穿透缓存重新扫描 .agents/steps 并回写跨宿主共享缓存"
           >
             <IconRefresh size={13} />
             <span>刷新</span>

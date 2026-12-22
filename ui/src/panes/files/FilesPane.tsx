@@ -10,6 +10,10 @@ import type {
 } from '../../types/files';
 import { pathCompareKey } from '../../types/workspace';
 import {
+  getCachedFilesRootSnapshot,
+  setCachedFilesRootSnapshot,
+} from '../../utils/topicSnapshotCache';
+import {
   IconClose,
   IconEye,
   IconNewFile,
@@ -65,6 +69,7 @@ function defaultViewModeFor(data: FilesReadDto): FileViewMode {
 export const FilesPane: React.FC<FilesPaneProps> = ({
   projectPath,
   transport,
+  isActive = true,
   projectChangeNonce,
   compactMode = false,
   focusRequest,
@@ -102,6 +107,13 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   expandedRef.current = expandedDirs;
   const tabsRef = useRef<OpenFileTab[]>(tabs);
   tabsRef.current = tabs;
+  const isActiveRef = useRef<boolean>(isActive);
+  isActiveRef.current = isActive;
+  const pendingDirtyRef = useRef<boolean>(false);
+  const rootEntriesRef = useRef<FilesEntryDto[]>(rootEntries);
+  rootEntriesRef.current = rootEntries;
+  const gitBadgesRef = useRef<FilesGitBadgesDto | null>(gitBadges);
+  gitBadgesRef.current = gitBadges;
 
   const loadDirectory = useCallback(
     async (relDir: string, hiddenFlag: boolean) => {
@@ -116,6 +128,13 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
         });
         if (!relDir) {
           setRootEntries(res.entries);
+          rootEntriesRef.current = res.entries;
+          setCachedFilesRootSnapshot(projectPath, {
+            rootEntries: res.entries,
+            gitBadges: gitBadgesRef.current,
+            showHidden: hiddenFlag,
+            cachedAtMs: Date.now(),
+          });
         } else {
           setChildrenByDir((prev) => ({ ...prev, [relDir]: res.entries }));
         }
@@ -142,7 +161,16 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
         loadDirectory('', hiddenFlag),
         transport
           .filesGetGitBadges(projectPath)
-          .then(setGitBadges)
+          .then((badges) => {
+            setGitBadges(badges);
+            gitBadgesRef.current = badges;
+            setCachedFilesRootSnapshot(projectPath, {
+              rootEntries: rootEntriesRef.current,
+              gitBadges: badges,
+              showHidden: hiddenFlag,
+              cachedAtMs: Date.now(),
+            });
+          })
           .catch(() => {}),
         ...Array.from(expandedRef.current).map((dir) => loadDirectory(dir, hiddenFlag)),
       ]);
@@ -150,22 +178,33 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
     [loadDirectory, projectPath, transport],
   );
 
-  // 项目切换时重置目录树与打开标签
+  // 项目切换时优先命中前端根目录与角标快照秒显，再后台静默刷新
   useEffect(() => {
     const key = pathCompareKey(projectPath);
     if (key !== lastProjectKeyRef.current) {
       lastProjectKeyRef.current = key;
-      setRootEntries([]);
+      pendingDirtyRef.current = false;
+      const snap = getCachedFilesRootSnapshot(projectPath);
+      setRootEntries(snap && snap.showHidden === showHidden ? snap.rootEntries : []);
       setChildrenByDir({});
       setExpandedDirs(new Set());
       setTabs([]);
       setActiveRelPath(null);
-      setGitBadges(null);
+      setGitBadges(snap ? snap.gitBadges : null);
       void Promise.all([
         loadDirectory('', showHidden),
         transport
           .filesGetGitBadges(projectPath)
-          .then(setGitBadges)
+          .then((badges) => {
+            setGitBadges(badges);
+            gitBadgesRef.current = badges;
+            setCachedFilesRootSnapshot(projectPath, {
+              rootEntries: rootEntriesRef.current,
+              gitBadges: badges,
+              showHidden,
+              cachedAtMs: Date.now(),
+            });
+          })
           .catch(() => {}),
       ]);
     }
@@ -178,14 +217,25 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
     void refreshTreeAndBadges(next);
   };
 
-  // 文件监听触发时静默刷新已展开目录与 Git 角标
+  // 文件监听触发时静默刷新已展开目录与 Git 角标（隐藏态记脏防空转，切回可见时再刷新）
   useEffect(() => {
     if (projectChangeNonce === 0) return;
+    if (!isActiveRef.current) {
+      pendingDirtyRef.current = true;
+      return;
+    }
     const timer = window.setTimeout(() => {
       void refreshTreeAndBadges(showHidden);
     }, 350);
     return () => window.clearTimeout(timer);
   }, [projectChangeNonce, refreshTreeAndBadges, showHidden]);
+
+  useEffect(() => {
+    if (isActive && pendingDirtyRef.current) {
+      pendingDirtyRef.current = false;
+      void refreshTreeAndBadges(showHidden);
+    }
+  }, [isActive, refreshTreeAndBadges, showHidden]);
 
   // 响应外部快捷键触发 Ctrl+P 与 Ctrl+Shift+F
   useEffect(() => {
