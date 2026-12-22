@@ -7,7 +7,7 @@ use projects_mgr::service::{
     AddProjectResultDto, BatchAddResultDto, BootstrapDto, ImportLegacyResultDto,
     RemoveProjectResultDto, StateSignatureDto, WorkspaceSnapshotDto,
 };
-use projects_mgr::storage::{LegacyImportPreview, UiLayoutState};
+use projects_mgr::storage::{LegacyImportPreview, SharedCacheStatsDto, UiLayoutState};
 
 use crate::AppState;
 
@@ -194,6 +194,26 @@ pub async fn workspace_save_ui_state(
 ) -> Result<UiLayoutState, String> {
     let svc = state.workspace.clone();
     tauri::async_runtime::spawn_blocking(move || svc.save_ui_state(ui_state))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn pm_cache_stats(state: State<'_, AppState>) -> Result<SharedCacheStatsDto, String> {
+    let svc = state.workspace.clone();
+    tauri::async_runtime::spawn_blocking(move || svc.cache_stats())
+        .await
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn pm_cache_clear(
+    state: State<'_, AppState>,
+    repo_path: Option<String>,
+) -> Result<SharedCacheStatsDto, String> {
+    let svc = state.workspace.clone();
+    tauri::async_runtime::spawn_blocking(move || svc.clear_cache(repo_path.as_deref()))
         .await
         .map_err(map_err)?
         .map_err(map_err)
