@@ -25,4 +25,4 @@ description: 打开本地多项目管理工作台（Projects Mgr MCP App，Tauri
 
 - **开发步骤严格单路径**：运行时只识别 `<项目根>/.agents/steps`，绝不回退扫描其他历史步骤目录；缺失该目录时在界面清晰展示单路径引导。
 - **凭据与破坏性操作红线**：MCP Server 绝不暴露任何明文 API Key 或 Windows DPAPI 密钥接口，也不在后台静默执行 `git push` 或收费大模型请求。
-- **零重写双端共享**：本插件直接拉起编译好的纯 Rust 无头服务 `projects-mgr-mcp`，与独立 Tauri 桌面版共享 100% 同一套业务逻辑与 React 组件，仅按宿主能力裁剪 AI 交互模式（Aux Pane 走宿主对话上下文/消息，Global View 自动隐藏对话专属按钮）。
+- **零重写双端共享**：本插件直接拉起编译好的纯 Rust 无头二进制 `./target/release/projects-mgr-mcp.exe`（无中间常驻 Node 包装进程），与独立 Tauri 桌面版共享 100% 同一套业务逻辑与 React 组件，仅按宿主能力裁剪 AI 交互模式（Aux Pane 走宿主对话上下文/消息，Global View 自动隐藏对话专属按钮）；该二进制同时支持 `list` / `summary` / `steps` / `git` / `probe` / `help` 只读 CLI 子命令（加 `--json` 输出 JSON）。

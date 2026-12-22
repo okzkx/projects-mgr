@@ -87,12 +87,21 @@ pwsh -NoProfile -File scripts/link-agy-plugin.ps1
 ```
 
 ### Antigravity（AGY）插件形态与热迭代
-- **标准插件清单**：仓库根目录已内置 `plugin.json`、`mcp_config.json`、`assets/logo.svg`、`skills/projects-mgr/SKILL.md` 与 `hooks.json` / `hooks/track-workspace.mjs`。
+- **标准插件清单**：仓库根目录已内置 `plugin.json`、`mcp_config.json`（直接拉起纯 Rust `./target/release/projects-mgr-mcp.exe`，无中间常驻 Node 包装进程）、`assets/logo.svg`、`skills/projects-mgr/SKILL.md` 与 `hooks.json` / `hooks/track-workspace.mjs`。
 - **原位链接生效**：执行 `scripts/link-agy-plugin.ps1` 后，本仓库直接以本地源码目录挂载进本机 `~/.gemini/config/plugins.json`（不触碰 `~/.gemini/config/config.json`，也不影响其他同级插件），同时支持左侧导航全页视图（`global`）与对话右侧辅助栏（`aux_pane`）。
 - **前端单文件热迭代**：修改前端 UI 后只需执行 `npm run build:agy`（或设置环境变量 `PROJECTS_MGR_APP_HTML` 指向任意构建产物）并重新打开插件面板即可生效，无需重新编译 Rust 二进制。
 
-### 命令行参数
+### 命令行参数与纯 Rust CLI 子命令
 ```powershell
+# 只读 CLI 子命令（projects-mgr-mcp.exe 与 projects-mgr.exe 均支持，加 --json 输出结构化 JSON）
+.\target\release\projects-mgr-mcp.exe list
+.\target\release\projects-mgr-mcp.exe list --refresh --json
+.\target\release\projects-mgr-mcp.exe summary D:\Workspace\MyRepo --json
+.\target\release\projects-mgr-mcp.exe steps D:\Workspace\MyRepo
+.\target\release\projects-mgr-mcp.exe git D:\Workspace\MyRepo
+.\target\release\projects-mgr-mcp.exe probe --all --json
+.\target\release\projects-mgr-mcp.exe help
+
 # 直接打开指定项目目录并定位到指定专题（steps / git / files）
 .\target\release\projects-mgr.exe D:\Workspace\MyRepo --topic steps
 

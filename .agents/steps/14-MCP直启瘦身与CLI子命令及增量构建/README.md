@@ -41,13 +41,13 @@ docs:
 
 ## 结果
 
-尚未开工（2026-12-22 已立案）。
+进行中（2026-12-22）：`14.1` 已收官（MCP 直启去 Node 壳与双端 CLI 子命令全部落地，全仓 134 项测试全绿）；`14.2` 待开工。
 
 ## 施工顺序
 
 | 段 | 文件夹 | 计划做什么 | 实际结果 | 状态 |
 |---|---|---|---|---|
-| 14.1 | [14.1-MCP直启去Node壳与CLI子命令补齐](14.1-MCP直启去Node壳与CLI子命令补齐/README.md) | 纯 Rust 补齐 `list`/`summary`/`steps`/`git`/`probe` CLI 子命令接入双端二进制，并将 `mcp_config.json` 改为直启 `projects-mgr-mcp.exe` 砍掉常驻 Node 壳 | 尚未开工 | ⬜ 待开工 |
+| 14.1 | [14.1-MCP直启去Node壳与CLI子命令补齐](14.1-MCP直启去Node壳与CLI子命令补齐/README.md) | 纯 Rust 补齐 `list`/`summary`/`steps`/`git`/`probe` CLI 子命令接入双端二进制，并将 `mcp_config.json` 改为直启 `projects-mgr-mcp.exe` 砍掉常驻 Node 壳 | 已落地六大只读 CLI 子命令并切至直启纯 Rust MCP 二进制，移除常驻 Node 壳，Clippy 零警告、134 项测试与直启握手全绿 | ✅ 收官 |
 | 14.2 | [14.2-一键增量编译构建脚本与全量回归终验](14.2-一键增量编译构建脚本与全量回归终验/README.md) | 落地按内容指纹判改动的 `scripts/build-release.ps1`（含 Windows 锁文件 `.old` 避让）与 `link-agy-plugin.ps1` 复用，并完成全量回归与双宿终验 | 尚未开工 | ⬜ 待开工 |
 
 ## 详细材料
