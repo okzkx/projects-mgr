@@ -76,13 +76,16 @@ npm run dev
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# 构建纯 Rust 无头 AGY MCP Server 二进制（无 Tauri/WebView 依赖）
-cargo build --release --bin projects-mgr-mcp
+# 一键增量构建双端 Release（按源码/配置 SHA-256 指纹判断，无改动毫秒跳过，运行中 .exe 自动改名 .old 避让）
+npm run build:release
 
-# 构建 Windows Tauri Release 正式版（先 npm run build，启用 custom-protocol 将 dist/ 内嵌，无黑框独立启动）
-cargo build --release -p projects-mgr-desktop --features custom-protocol
+# 仅检查哪些产线有改动 / 强制全量重编 / 按目标单独增量构建（可选 ui / agy / mcp / desktop）
+npm run build:release:check
+npm run build:release:force
+pwsh -NoProfile -File scripts/build-release.ps1 -Target agy,mcp
+pwsh -NoProfile -File scripts/build-release.ps1 -Target desktop
 
-# 一键构建并幂等链接进本机 Antigravity（安全追加 "projects-mgr" 到 ~/.gemini/config/plugins.json）
+# 一键增量构建并幂等链接进本机 Antigravity（安全追加 "projects-mgr" 到 ~/.gemini/config/plugins.json）
 pwsh -NoProfile -File scripts/link-agy-plugin.ps1
 ```
 
