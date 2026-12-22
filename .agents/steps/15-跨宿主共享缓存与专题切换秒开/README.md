@@ -4,8 +4,8 @@ kind: step
 id: 15
 title: 跨宿主共享缓存与专题切换秒开
 milestone: M15
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 在纯 Rust 核心库落地跨 Tauri 客户端、AGY 插件与 CLI 共用的磁盘+内存双层缓存与零子进程快速指纹，根治 Git/步骤/文件重复解析与切换卸载白屏，实现专题与项目切换秒开
 updated_at: "2026-12-22"
 docs:
