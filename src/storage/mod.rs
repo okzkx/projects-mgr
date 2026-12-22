@@ -1,10 +1,17 @@
 //! 本地配置与清册持久化模块：统一落盘在应用独立数据目录（%LOCALAPPDATA%\projects-mgr），不写入被监控工程。
 
 pub mod atomic;
+pub mod cache;
 pub mod importer;
 pub mod registry;
 pub mod scanner;
 pub mod ui_state;
+
+pub use cache::{
+    CACHE_FORMAT_VERSION, CacheEnvelope, CachedSummariesEnvelope, DEFAULT_MAX_CACHE_BYTES,
+    DEFAULT_MAX_CACHED_REPOS, SHARED_CACHE_ENV_VAR, SharedCache, SharedCacheStatsDto,
+    configure_process_shared_cache_dir, default_shared_cache, resolve_shared_cache_dir,
+};
 
 pub use importer::{
     LegacyImportPreview, LegacyImportReport, default_legacy_state_paths,
