@@ -13,8 +13,19 @@ import type {
   SkillsScanReportDto,
   SkillUpdatePreviewDto,
 } from '../types/skills';
+import type { SharedCacheStatsDto } from '../types/workspace';
+import {
+  clearAllFrontendSnapshots,
+  invalidateProjectFrontendSnapshots,
+} from '../utils/topicSnapshotCache';
 
-export type SettingsModalTab = 'ai' | 'skills';
+function formatBytesHuman(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export type SettingsModalTab = 'ai' | 'skills' | 'cache';
 
 interface SettingsSkillsModalProps {
   open: boolean;
@@ -83,7 +94,7 @@ export const SettingsSkillsModal: React.FC<SettingsSkillsModalProps> = ({
 }) => {
   const showAiTab = hostBridge.aiMode === 'builtin';
   const [tab, setTab] = useState<SettingsModalTab>(
-    showAiTab ? initialTab : 'skills',
+    initialTab === 'cache' ? 'cache' : showAiTab ? initialTab : 'skills',
   );
 
   // AI 配置状态
@@ -108,12 +119,55 @@ export const SettingsSkillsModal: React.FC<SettingsSkillsModalProps> = ({
   const [newSkillSummary, setNewSkillSummary] = useState('');
   const [newSkillTrigger, setNewSkillTrigger] = useState('');
 
+  // 跨宿主共享缓存状态
+  const [cacheStats, setCacheStats] = useState<SharedCacheStatsDto | null>(null);
+  const [cacheLoading, setCacheLoading] = useState(false);
+  const [cacheClearing, setCacheClearing] = useState(false);
+
+  const loadCacheStats = useCallback(async () => {
+    setCacheLoading(true);
+    try {
+      const st = await transport.getCacheStats();
+      setCacheStats(st);
+    } catch {
+      // 忽略偶发读取失败
+    } finally {
+      setCacheLoading(false);
+    }
+  }, [transport]);
+
+  const handleClearCache = useCallback(
+    async (scope: 'current' | 'all') => {
+      setCacheClearing(true);
+      try {
+        const target = scope === 'current' ? activeProjectPath : null;
+        const next = await transport.clearCache(target);
+        setCacheStats(next);
+        if (target) {
+          invalidateProjectFrontendSnapshots(target);
+          onToast('已清空当前项目的跨平台共享缓存与前端快照');
+        } else {
+          clearAllFrontendSnapshots();
+          onToast('已清空全部跨平台共享缓存与前端快照');
+        }
+      } catch (err) {
+        onToast(`清空共享缓存失败：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      } finally {
+        setCacheClearing(false);
+      }
+    },
+    [activeProjectPath, onToast, transport],
+  );
+
   useEffect(() => {
     if (!open) return;
-    setTab(showAiTab ? initialTab : 'skills');
+    setTab(initialTab === 'cache' ? 'cache' : showAiTab ? initialTab : 'skills');
     setDiffPreview(null);
     setProbeResult(null);
-  }, [initialTab, open, showAiTab]);
+    void loadCacheStats();
+  }, [initialTab, loadCacheStats, open, showAiTab]);
 
   const loadAi = useCallback(async () => {
     if (!showAiTab) return;
@@ -454,6 +508,18 @@ export const SettingsSkillsModal: React.FC<SettingsSkillsModalProps> = ({
               onClick={() => setTab('skills')}
             >
               .agents 技能中心
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'cache'}
+              className={`pm-ai-tab ${tab === 'cache' ? 'is-active' : ''}`}
+              onClick={() => {
+                setTab('cache');
+                void loadCacheStats();
+              }}
+            >
+              共享缓存
             </button>
           </div>
           <button type="button" className="pm-btn pm-btn-subtle" onClick={onClose}>
@@ -1046,6 +1112,66 @@ export const SettingsSkillsModal: React.FC<SettingsSkillsModalProps> = ({
                 </section>
               )}
             </>
+          )}
+
+          {/* 跨平台共享缓存状态与清理（桌面端与 AGY 插件共见） */}
+          {tab === 'cache' && (
+          <section className="pm-ai-section">
+            <div className="pm-ai-section-head">
+              <h4 className="pm-ai-section-title">跨平台共享缓存（客户端 / AGY 插件 / CLI 共用）</h4>
+              <div className="pm-ai-actions-row">
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-subtle"
+                  disabled={cacheLoading || cacheClearing}
+                  onClick={() => void loadCacheStats()}
+                >
+                  {cacheLoading ? '统计中...' : '刷新统计'}
+                </button>
+                {activeProjectPath && (
+                  <button
+                    type="button"
+                    className="pm-btn pm-btn-subtle"
+                    disabled={cacheClearing}
+                    onClick={() => void handleClearCache('current')}
+                    title={`仅清理当前项目（${activeProjectPath}）的共享缓存分片`}
+                  >
+                    清空当前项目缓存
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-subtle"
+                  disabled={cacheClearing}
+                  onClick={() => void handleClearCache('all')}
+                  title="清空本机所有项目的跨平台共享缓存，下次打开自动重建"
+                >
+                  {cacheClearing ? '清理中...' : '清空全部缓存'}
+                </button>
+              </div>
+            </div>
+            <div className="pm-ai-muted" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div>
+                缓存位置：
+                <span className="pm-mono" style={{ userSelect: 'text' }}>
+                  {cacheStats?.cacheDir ?? '读取中...'}
+                </span>
+              </div>
+              <div>
+                已缓存项目：<strong className="pm-mono">{cacheStats?.repoCount ?? 0}</strong> 个
+                {' · '}分片条目：<strong className="pm-mono">{cacheStats?.entryCount ?? 0}</strong> 份
+                {' · '}总占用体积：
+                <strong className="pm-mono">
+                  {formatBytesHuman(cacheStats?.totalBytes ?? 0)}
+                </strong>
+                {' · '}冷启动摘要快照：
+                <span>{cacheStats?.hasSummariesCache ? '已就绪' : '尚未生成'}</span>
+              </div>
+              <div>
+                Tauri 桌面客户端、Antigravity（AGY）插件与 CLI 均直接共用此本机公共缓存，仅保存可随时重新推导的开发步骤、Git 追踪与目录角标只读快照，绝不写入项目目录或缓存任何密钥。
+              </div>
+            </div>
+          </section>
           )}
         </div>
       </div>
