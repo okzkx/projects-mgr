@@ -12,8 +12,12 @@ use crate::model::{
     ActiveTopic, ProjectSummary, normalize_project_path, path_compare_key,
 };
 use crate::monitor::MonitorEngine;
-use crate::service::{StepsWorkspaceReq, git_get_working_status, steps_load_workspace};
-use crate::storage::{ProjectStore, resolve_app_data_dir};
+use crate::service::{
+    GitLoadBundleReq, StepsWorkspaceReq,
+};
+use crate::storage::{
+    ProjectStore, SharedCache, resolve_app_data_dir,
+};
 
 /// 命令行只读子命令（不弹出桌面窗口、不启动文件监听、严禁暴露任何明文凭据）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,9 +33,13 @@ pub enum CliCommand {
     },
     Steps {
         path: Option<PathBuf>,
+        #[serde(default)]
+        refresh: bool,
     },
     Git {
         path: Option<PathBuf>,
+        #[serde(default)]
+        refresh: bool,
     },
     Probe {
         path: Option<PathBuf>,
@@ -47,6 +55,8 @@ pub struct CliOptions {
     pub target_dir: Option<PathBuf>,
     pub initial_topic: Option<ActiveTopic>,
     pub state_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub cache_dir: Option<PathBuf>,
     pub open_file: Option<String>,
     pub search_query: Option<String>,
     pub git_tab: Option<String>,
@@ -172,6 +182,22 @@ impl CliOptions {
                 if !norm.is_empty() {
                     opts.state_dir = Some(PathBuf::from(norm));
                 }
+            } else if arg == "--cache-dir" || arg == "--cache_dir" {
+                if let Some(val) = items.get(idx + 1) {
+                    let norm = normalize_project_path(val);
+                    if !norm.is_empty() {
+                        opts.cache_dir = Some(PathBuf::from(norm));
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg
+                .strip_prefix("--cache-dir=")
+                .or_else(|| arg.strip_prefix("--cache_dir="))
+            {
+                let norm = normalize_project_path(val);
+                if !norm.is_empty() {
+                    opts.cache_dir = Some(PathBuf::from(norm));
+                }
             } else if arg == "--open-file" {
                 if let Some(val) = items.get(idx + 1) {
                     let clean = val.trim().trim_matches('"').replace('\\', "/");
@@ -243,12 +269,18 @@ impl CliOptions {
                             continue;
                         }
                         "steps" => {
-                            opts.command = Some(CliCommand::Steps { path: None });
+                            opts.command = Some(CliCommand::Steps {
+                                path: None,
+                                refresh: false,
+                            });
                             idx += 1;
                             continue;
                         }
                         "git" => {
-                            opts.command = Some(CliCommand::Git { path: None });
+                            opts.command = Some(CliCommand::Git {
+                                path: None,
+                                refresh: false,
+                            });
                             idx += 1;
                             continue;
                         }
@@ -269,8 +301,8 @@ impl CliOptions {
                     match opts.command.as_mut() {
                         Some(
                             CliCommand::Summary { path }
-                            | CliCommand::Steps { path }
-                            | CliCommand::Git { path }
+                            | CliCommand::Steps { path, .. }
+                            | CliCommand::Git { path, .. }
                             | CliCommand::Probe { path, .. },
                         ) if path.is_none() => {
                             *path = Some(PathBuf::from(norm));
@@ -287,7 +319,11 @@ impl CliOptions {
 
         if let Some(cmd) = opts.command.as_mut() {
             match cmd {
-                CliCommand::List { refresh } if refresh_flag => {
+                CliCommand::List { refresh }
+                | CliCommand::Steps { refresh, .. }
+                | CliCommand::Git { refresh, .. }
+                    if refresh_flag =>
+                {
                     *refresh = true;
                 }
                 CliCommand::Probe { all, .. } if all_flag => {
@@ -322,14 +358,16 @@ pub fn format_cli_help(bin_name: &str) -> String {
 常用子命令（纯只读查询，零界面弹窗、不暴露任何凭据）：\n\
   list [--refresh] [--json]       列出已监控的全部本地项目、Git 分支与 .agents/steps 进度\n\
   summary [路径] [--json]         查看指定目录（默认当前目录）的 Git 与 .agents/steps 综合摘要\n\
-  steps [路径] [--json]           严格只认 <路径>/.agents/steps 解析开发路线图、下一步聚焦与待修复数\n\
-  git [路径] [--json]             查看指定仓库当前分支、远端同步差与四态工作区变更清单\n\
+  steps [路径] [--refresh] [--json] 严格只认 <路径>/.agents/steps 解析路线图并复用跨宿主共享缓存\n\
+  git [路径] [--refresh] [--json]   查看指定仓库当前分支、远端同步差与四态工作区变更并复用共享缓存\n\
   probe [路径 | --all] [--json]   实时探测单个目录或全部已监控项目状态\n\
   help                            显示本帮助说明\n\
 \n\
 通用选项：\n\
   --json                          以结构化 JSON 输出（适合脚本或 Agent 直接解析）\n\
+  --refresh, --force              穿透共享缓存强制重新采集并回写跨宿主磁盘缓存\n\
   --state-dir <目录>              指定独立状态目录（同 --data-dir / --data_dir）\n\
+  --cache-dir <目录>              指定跨宿主共享缓存目录（默认 %LOCALAPPDATA%\\projects-mgr\\shared-cache\\v1）\n\
   --self-check                    输出简洁环境自检报告\n\
   --version, -V                   打印版本号\n\
   --mcp                           以 stdio JSON-RPC 2.0 模式启动 Antigravity MCP App 服务端\n\
@@ -425,12 +463,34 @@ pub fn execute_cli_command(
             let store = ProjectStore::open_in_dir(data_dir.clone())?;
             let projects = store.projects().to_vec();
             let paths: Vec<String> = projects.iter().map(|p| p.path.clone()).collect();
-            let engine = MonitorEngine::new();
-            let summaries = engine.probe_batch(&paths, *refresh);
-            let map: HashMap<String, ProjectSummary> = summaries
-                .into_iter()
-                .map(|s| (path_compare_key(&s.path), s))
-                .collect();
+            let shared_cache = SharedCache::open(opts.cache_dir.as_deref()).ok();
+            let mut map: HashMap<String, ProjectSummary> = if !*refresh {
+                shared_cache
+                    .as_ref()
+                    .map(SharedCache::read_summaries)
+                    .unwrap_or_default()
+            } else {
+                HashMap::new()
+            };
+            let missing_or_all: Vec<String> = if *refresh {
+                paths.clone()
+            } else {
+                paths
+                    .iter()
+                    .filter(|p| !map.contains_key(&path_compare_key(p)))
+                    .cloned()
+                    .collect()
+            };
+            if !missing_or_all.is_empty() {
+                let engine = MonitorEngine::new();
+                let probed = engine.probe_batch(&missing_or_all, *refresh);
+                if let Some(ref c) = shared_cache {
+                    let _ = c.merge_write_summaries(&probed);
+                }
+                for s in probed {
+                    map.insert(path_compare_key(&s.path), s);
+                }
+            }
 
             if opts.json_output {
                 let items: Vec<serde_json::Value> = projects
@@ -509,14 +569,23 @@ pub fn execute_cli_command(
                 format_steps_tag(&summary),
             ))
         }
-        CliCommand::Steps { path } => {
+        CliCommand::Steps { path, refresh } => {
             let target = resolve_target_path(path.as_deref(), opts)?;
             if !Path::new(&target).exists() {
                 bail!("目录不存在：{target}");
             }
-            let ws = steps_load_workspace(&StepsWorkspaceReq {
-                repo_path: target.clone(),
-            })?;
+            let disk_override = opts
+                .cache_dir
+                .as_deref()
+                .and_then(|d| SharedCache::in_dir(d.to_path_buf()).ok());
+            let ws = crate::service::steps::steps_load_workspace_with_cache(
+                &StepsWorkspaceReq {
+                    repo_path: target.clone(),
+                    force_refresh: Some(*refresh),
+                    ..Default::default()
+                },
+                disk_override.as_ref(),
+            )?;
             if opts.json_output {
                 return Ok(serde_json::to_string_pretty(&ws)?);
             }
@@ -558,14 +627,26 @@ pub fn execute_cli_command(
             }
             Ok(lines.join("\n"))
         }
-        CliCommand::Git { path } => {
+        CliCommand::Git { path, refresh } => {
             let target = resolve_target_path(path.as_deref(), opts)?;
             if !Path::new(&target).exists() {
                 bail!("目录不存在：{target}");
             }
+            let disk_override = opts
+                .cache_dir
+                .as_deref()
+                .and_then(|d| SharedCache::in_dir(d.to_path_buf()).ok());
+            let bundle = crate::service::git::git_load_bundle_with_cache(
+                &GitLoadBundleReq {
+                    repo_path: target.clone(),
+                    force_refresh: Some(*refresh),
+                    ..Default::default()
+                },
+                disk_override.as_ref(),
+            )?;
             let engine = MonitorEngine::new();
-            let summary = engine.probe_one(&target, true);
-            if !summary.git.is_repo {
+            let summary = engine.probe_one(&target, *refresh);
+            if !bundle.is_git_repo || !summary.git.is_repo {
                 if opts.json_output {
                     return Ok(serde_json::to_string_pretty(&json!({
                         "repoPath": target,
@@ -575,11 +656,16 @@ pub fn execute_cli_command(
                 }
                 return Ok(format!("目录 {target} 不是 Git 仓库。"));
             }
-            let status = git_get_working_status(&target)?;
+            let status = match bundle.status {
+                Some(s) => s,
+                None => crate::service::git_get_working_status(&target)?,
+            };
             if opts.json_output {
                 return Ok(serde_json::to_string_pretty(&json!({
                     "repoPath": target,
                     "isRepo": true,
+                    "cacheHit": bundle.cache_hit,
+                    "cacheSource": bundle.cache_source,
                     "summary": summary.git,
                     "working": status,
                 }))?);
@@ -770,7 +856,8 @@ mod tests {
         assert_eq!(
             steps_opts.command,
             Some(CliCommand::Steps {
-                path: Some(PathBuf::from(r"F:\okzkx\projects-mgr"))
+                path: Some(PathBuf::from(r"F:\okzkx\projects-mgr")),
+                refresh: false,
             })
         );
         assert!(steps_opts.json_output);
@@ -827,6 +914,7 @@ mod tests {
         let steps_out = execute_cli_command(
             &CliCommand::Steps {
                 path: Some(repo_path.clone()),
+                refresh: false,
             },
             &list_opts,
             "projects-mgr-mcp",
@@ -840,6 +928,7 @@ mod tests {
         let git_out = execute_cli_command(
             &CliCommand::Git {
                 path: Some(repo_path.clone()),
+                refresh: false,
             },
             &list_opts,
             "projects-mgr-mcp",

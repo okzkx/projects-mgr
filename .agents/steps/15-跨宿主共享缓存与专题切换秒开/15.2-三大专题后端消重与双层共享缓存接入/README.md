@@ -4,14 +4,15 @@ kind: segment
 id: "15.2"
 step: 15
 title: 三大专题后端消重与双层共享缓存接入
-status: planned
-status_label: 待开工
+status: completed
+status_label: 收官
 summary: 彻底消除 Git 与开发步骤服务中一次加载重复执行 3～4 次全量解析与 git log 的冗余开销，将步骤快照、Git 初始包与目录树角标全部接入内存+跨宿主磁盘双层缓存并接通双宿与 CLI 入口；本段不改前端页面保活
+plan_doc: ../施工计划：跨宿主共享缓存与专题切换秒开.md
 ---
 
 # 15.2 三大专题后端消重与双层共享缓存接入
 
-> 状态：**⬜ 待开工（2026-12-22 已立案）** ｜ 上级：[步骤 15：跨宿主共享缓存与专题切换秒开](../README.md)
+> 状态：**✅ 收官（2026-12-22）** ｜ 上级：[步骤 15：跨宿主共享缓存与专题切换秒开](../README.md)
 
 ## 计划
 
@@ -31,15 +32,20 @@ summary: 彻底消除 Git 与开发步骤服务中一次加载重复执行 3～4
 
 ## 结果
 
-尚未开工（2026-12-22 已立案）。
+已将开发步骤、Git 管理、文件管理三大纯 Rust 核心服务全面接入「进程内 L1 + 本机跨宿主共享磁盘 L2」双层缓存并彻底消除重复计算与串行阻塞：
+
+1. **开发步骤与追踪器分层缓存**：新增 `src/service/cache_hub.rs`，将文档解析（按 `steps_fp`）与步骤↔Git 追踪图（按 `steps_fp + git_history_fp`）拆分按需重算；`steps_load_workspace` 支持 `forceRefresh`/`cacheMode` 与缓存命中元信息，`steps_get_signature` 同步纳入 `git_history_fp` 感知新提交。
+2. **Git 初始包消重与并行化**：`git_load_bundle`、`git_get_history`、`git_get_commit_detail` 统一复用单次缓存的 `StepGitTrackerData`，并用 `rayon::join` 并行化工作区状态、概览元数据、步骤追踪与首页提交历史采集；全部 15 项 Git 写操作与文件监听 `ProjectDirty` 接入成功后精准失效。
+3. **文件树角标缓存与全端入口打通**：`files_list_dir`/`files_get_git_badges` 接入 `worktree_fp + 4s TTL` 共享缓存消除重复 `git status`，保存/新建/重命名自动失效；Tauri 与 AGY MCP 统一暴露 `pm_cache_stats` / `pm_cache_clear`，CLI 的 `list`/`steps`/`git` 全面共享与预热同一套跨宿主磁盘缓存并支持 `--refresh`。
+4. **验收结论与实测数据**：`cargo clippy --workspace --all-targets -- -D warnings` 零警告、`cargo test --workspace` 145/145 全绿；Debug 模式本仓跨进程实测：`steps` 冷采 **3110ms** → 跨进程共享磁盘热命中 **68ms**；`git` 冷采 **1200ms** → 独立 `--data_dir` 的 AGY MCP 跨宿主热命中 `pm_git_load_bundle` **29ms**、`pm_steps_load_workspace` **98ms**。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 15.2.1 | 为 `steps_load_workspace` 与 `build_step_git_tracker` 接入双层共享缓存并拆分文档/Git 按需重算，补齐跨实例命中与变更失效测试 | 尚未开工 | — |
-| 15.2.2 | 根治 `git_load_bundle` 重复步骤追踪与串行瓶颈（`rayon::join` 并行化），接入双层共享缓存、`cacheMode` 与全量 Git 写操作/监听精准失效 | 尚未开工 | — |
-| 15.2.3 | 为文件树 Git 角标接入缓存消除重复 `git status`，在 Tauri / AGY MCP / CLI 薄入口统一接通共享缓存、`forceRefresh` 与统计/清理接口 | 尚未开工 | — |
+| 15.2.1 | 为 `steps_load_workspace` 与 `build_step_git_tracker` 接入双层共享缓存并拆分文档/Git 按需重算，补齐跨实例命中与变更失效测试 | 已完成；新增 `src/service/cache_hub.rs`，拆分文档与追踪缓存并纳入 `git_history_fp` 签名感知，5 项单测全绿 | `aa79a52` |
+| 15.2.2 | 根治 `git_load_bundle` 重复步骤追踪与串行瓶颈（`rayon::join` 并行化），接入双层共享缓存、`cacheMode` 与全量 Git 写操作/监听精准失效 | 已完成；消除 3～4 次重复解析并实现 `rayon::join` 并行采集、全量写操作与监听精准失效，单测验证跨实例一致与变更失效 | `f204114` |
+| 15.2.3 | 为文件树 Git 角标接入缓存消除重复 `git status`，在 Tauri / AGY MCP / CLI 薄入口统一接通共享缓存、`forceRefresh` 与统计/清理接口 | 已完成；文件角标、Tauri/MCP `pm_cache_stats`/`pm_cache_clear` 与 CLI 全端贯通，145 项测试全绿，跨进程热命中降至 29～98ms | `c1d2b4f` |
 
 ## 详细材料
 

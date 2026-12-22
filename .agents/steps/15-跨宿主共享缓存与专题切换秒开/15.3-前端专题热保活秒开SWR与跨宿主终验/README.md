@@ -4,14 +4,15 @@ kind: segment
 id: "15.3"
 step: 15
 title: 前端专题热保活秒开SWR与跨宿主终验
-status: planned
-status_label: 待开工
+status: completed
+status_label: 收官
 summary: 改造前端切专题热保活与按项目轻量快照缓存，将三大专题升级为先秒显缓存再后台静默校准（SWR），新增共享缓存统计与一键清理入口，并完成桌面客户端与 AGY 插件跨宿主实机终验
+plan_doc: ../施工计划：跨宿主共享缓存与专题切换秒开.md
 ---
 
 # 15.3 前端专题热保活、秒开 SWR 与跨宿主终验
 
-> 状态：**⬜ 待开工（2026-12-22 已立案）** ｜ 上级：[步骤 15：跨宿主共享缓存与专题切换秒开](../README.md)
+> 状态：**✅ 收官（2026-12-22）** ｜ 上级：[步骤 15：跨宿主共享缓存与专题切换秒开](../README.md)
 
 ## 计划
 
@@ -31,15 +32,20 @@ summary: 改造前端切专题热保活与按项目轻量快照缓存，将三�
 
 ## 结果
 
-尚未开工（2026-12-22 已立案）。
+已全面落地前端专题热保活、按项目轻量 LRU 快照、三大专题先秒显后静默校准（SWR）以及设置页「共享缓存」独立页签，并完成双端 Release 构建与跨宿主真机终验：
+
+1. **切专题零卸载零白屏**：新增 `ui/src/utils/topicSnapshotCache.ts`（最多保留最近 8 个项目的步骤/Git/文件轻量内存快照），改造 `ProjectsMgrWorkbench.tsx` 为按需挂载 + `.pm-topic-host` 隐藏保活，来回切换开发步骤/Git/文件保留树展开与选中状态，隐藏态暂停非必要刷新防空转。
+2. **三大专题 SWR 秒开与强刷穿透**：补齐 `TauriTransport` / `McpAppTransport` 的 `getCacheStats` / `clearCache` 与 `cacheMode`/`forceRefresh` 协议；`StepsPane`、`GitPane`、`FilesPane` 切项目优先 0ms 呈现前端快照或 `prefer_cache` 毫秒直出跨宿主共享磁盘缓存，若 `cacheStale` 则后台静默校准；手点刷新穿透强刷并回写磁盘；`GitPane` 在步骤分支上直接复用已缓存步骤快照不再重复全量扫描。
+3. **设置页跨平台共享缓存管理**：在 `SettingsSkillsModal.tsx` 顶栏新增「共享缓存」独立页签（桌面客户端与 AGY 插件共见），直观展示共享缓存位置、项目数、分片数与总占用体积，支持按当前项目或全部一键清理。
+4. **验收结论与实测数据**：多宿主解耦审计 0 违规、`npm run typecheck` 零报错、`cargo clippy --workspace --all-targets -- -D warnings` 零警告、`cargo test --workspace` 145/145 全绿；`npm run build:release` 产出 `dist/agy-app.html`（1.17 MiB）、`projects-mgr-mcp.exe`（6.55 MiB）与 `projects-mgr.exe`（20.53 MiB）；Release 跨宿主实测：`steps` 冷采 **2379ms** → 跨进程共享磁盘热命中 **64ms**，独立 `--data_dir` 的 AGY MCP 跨宿主热命中 `pm_steps_load_workspace` **36ms**、`pm_git_load_bundle` **15ms**（对比冷采 **864ms**）；桌面 Release 三视角（开发步骤、Git 管理、共享缓存设置页签）真机截屏审图清晰达标且 `WM_CLOSE` 全部 `ExitCode=0`。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 15.3.1 | 改造 `ProjectsMgrWorkbench.tsx` 落地三大专题按需挂载隐藏保活与按项目轻量 LRU 前端快照缓存，切换零销毁零白屏 | 尚未开工 | — |
-| 15.3.2 | 将 `StepsPane`/`GitPane`/`FilesPane` 升级为先秒显后静默校准（SWR）并补齐双宿 `Transport` 适配、手动强刷穿透与步骤快照复用 | 尚未开工 | — |
-| 15.3.3 | 新增设置页「跨平台共享缓存」查看与一键清理入口，完成全仓回归、解耦审计、双宿增量构建及客户端↔AGY 跨宿主秒开与真机终验 | 尚未开工 | — |
+| 15.3.1 | 改造 `ProjectsMgrWorkbench.tsx` 落地三大专题按需挂载隐藏保活与按项目轻量 LRU 前端快照缓存，切换零销毁零白屏 | 已完成；新增 `topicSnapshotCache.ts` 与 `.pm-topic-host` 隐藏保活容器并传递 `isActive` 激活态，`tsc` 全绿 | `3505b79` |
+| 15.3.2 | 将 `StepsPane`/`GitPane`/`FilesPane` 升级为先秒显后静默校准（SWR）并补齐双宿 `Transport` 适配、手动强刷穿透与步骤快照复用 | 已完成；全量接入前端快照 + `prefer_cache` 秒显 + 后台校准、手点强刷与隐藏态防空转，双宿前端打包全绿 | `0e1b4f6` |
+| 15.3.3 | 新增设置页「跨平台共享缓存」查看与一键清理入口，完成全仓回归、解耦审计、双宿增量构建及客户端↔AGY 跨宿主秒开与真机终验 | 已完成；新增设置页「共享缓存」独立页签，145 项测试全绿，Release 跨宿主热命中 15～36ms，三视角真机审图与 `WM_CLOSE` 全绿 | `2226dc6` |
 
 ## 详细材料
 

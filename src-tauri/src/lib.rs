@@ -9,7 +9,9 @@ use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, WindowEvent};
 use projects_mgr::cli::CliOptions;
 use projects_mgr::logging;
 use projects_mgr::service::{ServiceEvent, WorkspaceService};
-use projects_mgr::storage::{DisplayRect, clamp_ui_zoom, sanitize_window_bounds};
+use projects_mgr::storage::{
+    DisplayRect, clamp_ui_zoom, configure_process_shared_cache_dir, sanitize_window_bounds,
+};
 
 #[tauri::command]
 fn set_ui_zoom(app: tauri::AppHandle, zoom: f64) -> Result<f64, String> {
@@ -35,6 +37,9 @@ pub struct AppState {
 }
 
 pub fn run(opts: CliOptions) {
+    if opts.cache_dir.is_some() {
+        configure_process_shared_cache_dir(opts.cache_dir.clone());
+    }
     let workspace = WorkspaceService::new(opts).expect("初始化 projects-mgr 业务服务失败");
     let workspace_for_setup = workspace.clone();
 
@@ -100,6 +105,8 @@ pub fn run(opts: CliOptions) {
             commands::workspace::workspace_import_legacy_plugins,
             commands::workspace::workspace_get_ui_state,
             commands::workspace::workspace_save_ui_state,
+            commands::workspace::pm_cache_stats,
+            commands::workspace::pm_cache_clear,
             commands::git::git_load_bundle,
             commands::git::git_get_repo_state,
             commands::git::git_get_working_status,

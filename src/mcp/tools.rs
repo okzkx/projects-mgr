@@ -42,6 +42,8 @@ const APP_ONLY_TOOL_SPECS: &[(&str, &str)] = &[
     ("pm_workspace_import_legacy_plugins", "从旧插件导入项目清单"),
     ("pm_workspace_get_ui_state", "读取持久化界面布局与主题状态"),
     ("pm_workspace_save_ui_state", "保存界面布局与主题状态"),
+    ("pm_cache_stats", "查看跨宿主共享磁盘缓存目录、项目数与占用体积"),
+    ("pm_cache_clear", "清空单个项目或全部跨宿主共享缓存"),
     // Git 可视化工作台（20）
     ("pm_git_load_bundle", "加载 Git 仓库概览、本地变更与首页提交历史"),
     ("pm_git_get_repo_state", "读取 Git 仓库轻量状态指纹"),
@@ -262,6 +264,11 @@ pub fn dispatch_tool_call(
         "pm_workspace_save_ui_state" => {
             let ui_state: UiLayoutState = parse_field(args, "uiState")?;
             wrap_ok(svc.save_ui_state(ui_state).map_err(err_s)?)
+        }
+        "pm_cache_stats" => wrap_ok(svc.cache_stats()),
+        "pm_cache_clear" => {
+            let repo_path = opt_str(args, "repoPath");
+            wrap_ok(svc.clear_cache(repo_path.as_deref()).map_err(err_s)?)
         }
 
         // Git（20）

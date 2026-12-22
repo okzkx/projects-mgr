@@ -14,8 +14,8 @@ use crate::git::{
     DiffHunk, DiffLine, DiffLineKind, FetchRepoResult, GitChangeEntry, GitChangeGroup, GitRefBadge,
     GitRunOptions, GitWorkingStatus, HistoryFilter, MergeChainExecuteRequest, MergeChainOutcome,
     MergeChainPreview, MergeMode, ParsedFileDiff, RefKind, StashEntry, StepGitTrackerData,
-    WorktreeInfo, build_step_git_tracker, checkout_branch, create_branch, create_commit,
-    delete_branch_safe, discard_tracked_files, discard_untracked_files, execute_merge_chain,
+    WorktreeInfo, checkout_branch, create_branch, create_commit, delete_branch_safe,
+    discard_tracked_files, discard_untracked_files, execute_merge_chain,
     fetch_all_repos_concurrent, fetch_repo, get_commit_detail, get_commit_file_diff,
     get_commit_history, get_working_file_diff, get_working_status, is_git_repo, list_branches,
     list_remotes, list_stashes, list_worktrees, parse_commit_log_records, parse_ref_decorations,
@@ -24,13 +24,17 @@ use crate::git::{
     stash_pop, stash_save, unstage_all, unstage_files,
 };
 use crate::model::{normalize_project_path, path_compare_key};
-use crate::steps::parse_steps_workspace;
+use crate::service::cache_hub::{
+    CacheHitSource, invalidate_repo_git_caches, load_optional_step_tracker_cached,
+    read_git_bundle_cached, write_git_bundle_cached,
+};
+use crate::storage::{SharedCache, compute_git_fast_fingerprint, compute_steps_fingerprint};
 
 // ============================================================================
 // 请求结构体（统一 camelCase，供 Tauri 薄命令与未来 MCP/HTTP 传输复用）
 // ============================================================================
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitLoadBundleReq {
     pub repo_path: String,
@@ -39,6 +43,12 @@ pub struct GitLoadBundleReq {
     pub file_path: Option<String>,
     pub history_limit: Option<usize>,
     pub watch_file_path: Option<String>,
+    /// 可选缓存模式：`normal`（默认，按指纹命中）/ `prefer_cache`（优先秒出缓存，过期标 `cacheStale`）/ `force_refresh`
+    #[serde(default)]
+    pub cache_mode: Option<String>,
+    /// 可选：为 `true` 时穿透双层缓存强制重采并回写共享磁盘
+    #[serde(default)]
+    pub force_refresh: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -461,6 +471,18 @@ pub struct GitLoadBundleDto {
     pub status: Option<GitWorkingStatusDto>,
     pub history: GitCommitHistoryPageDto,
     pub repo_state: Option<GitRepoStateDto>,
+    /// 是否命中双层缓存（进程内或跨宿主共享磁盘）
+    #[serde(default)]
+    pub cache_hit: bool,
+    /// 数据来源：`memory` / `disk` / `fresh`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_source: Option<String>,
+    /// 缓存采样毫秒时间戳
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_at_ms: Option<i64>,
+    /// 仅在 `prefer_cache` 模式下返回旧快照时为 `true`，提示前端后台静默校准
+    #[serde(default)]
+    pub cache_stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -534,14 +556,24 @@ pub struct GitMergeChainOutcomeDto {
 // 纯 Rust 公开服务接口
 // ============================================================================
 
-/// 一次性加载 Git 专题初始包：仓库概览、四态工作区状态、首页提交历史与轻量状态指纹。
+/// 一次性加载 Git 专题初始包（接入双层共享缓存、单次共享步骤追踪与 `rayon::join` 并行只读采集）。
 pub fn git_load_bundle(req: &GitLoadBundleReq) -> Result<GitLoadBundleDto> {
+    git_load_bundle_with_cache(req, None)
+}
+
+/// 可指定共享缓存实例的 Git 初始包加载入口（供跨实例隔离测试与自定义缓存目录复用）
+pub fn git_load_bundle_with_cache(
+    req: &GitLoadBundleReq,
+    disk_override: Option<&SharedCache>,
+) -> Result<GitLoadBundleDto> {
     let norm = normalize_project_path(&req.repo_path);
     if norm.is_empty() {
         bail!("项目路径不能为空");
     }
     let repo_dir = Path::new(&norm);
-    if !is_git_repo(repo_dir) {
+    // 先用零子进程快速指纹识别，非 Git 目录直接返回，避免多余拉起 git.exe
+    let fast_fp = compute_git_fast_fingerprint(repo_dir);
+    if !fast_fp.is_repo && !is_git_repo(repo_dir) {
         return Ok(GitLoadBundleDto {
             is_git_repo: false,
             repo_root: None,
@@ -554,22 +586,87 @@ pub fn git_load_bundle(req: &GitLoadBundleReq) -> Result<GitLoadBundleDto> {
                 skip: 0,
             },
             repo_state: None,
+            cache_hit: false,
+            cache_source: Some(CacheHitSource::Fresh.as_str().to_string()),
+            cached_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+            cache_stale: false,
         });
+    }
+
+    let limit = req.history_limit.unwrap_or(80).clamp(1, 2000);
+    let ref_key = req.ref_name.as_deref().unwrap_or("").trim();
+    let search_key = req.search.as_deref().unwrap_or("").trim();
+    let file_key = req.file_path.as_deref().unwrap_or("").trim();
+    let is_default_view =
+        ref_key.is_empty() && search_key.is_empty() && file_key.is_empty() && limit == 80;
+    let l1_subkey = format!("r={ref_key}|s={search_key}|f={file_key}|l={limit}");
+
+    let mode = req
+        .cache_mode
+        .as_deref()
+        .unwrap_or("normal")
+        .trim()
+        .to_ascii_lowercase();
+    let force_refresh = req.force_refresh.unwrap_or(false) || mode == "force_refresh";
+    let prefer_cache = !force_refresh && mode == "prefer_cache";
+
+    let steps_fp = compute_steps_fingerprint(repo_dir);
+
+    if !force_refresh
+        && let Some((mut cached, source, cached_at_ms, is_stale)) = read_git_bundle_cached(
+            &norm,
+            &l1_subkey,
+            &fast_fp.worktree_fp,
+            &steps_fp,
+            is_default_view,
+            prefer_cache,
+            disk_override,
+        )
+    {
+        cached.cache_hit = true;
+        cached.cache_source = Some(source.as_str().to_string());
+        cached.cached_at_ms = Some(cached_at_ms);
+        cached.cache_stale = is_stale;
+        return Ok(cached);
     }
 
     let repo_root = resolve_repo_root(repo_dir, &norm);
     let root_path = Path::new(&repo_root);
-    let working_raw = get_working_status(root_path)?;
-    let overview = build_repo_overview(root_path, &repo_root, &working_raw)?;
-    let status = map_working_status(&repo_root, &working_raw);
-    let history = git_get_history(&GitHistoryReq {
+    let history_req = GitHistoryReq {
         repo_path: repo_root.clone(),
         ref_name: req.ref_name.clone(),
         search: req.search.clone(),
         file_path: req.file_path.clone(),
         skip: Some(0),
-        limit: Some(req.history_limit.unwrap_or(80)),
-    })?;
+        limit: Some(limit),
+    };
+
+    // 并行化三大互不依赖的只读大项，且全程仅获取一次共享 StepGitTracker，彻底消灭 3～4 次重复全量解析
+    let (working_res, (meta_and_tracker, raw_history_res)) = rayon::join(
+        || get_working_status(root_path),
+        || {
+            rayon::join(
+                || collect_overview_meta_and_tracker_parallel(root_path, disk_override),
+                || collect_raw_history_page(root_path, &history_req),
+            )
+        },
+    );
+
+    let working_raw = working_res?;
+    let (meta, tracker) = meta_and_tracker?;
+    let (commits, has_more) = raw_history_res?;
+
+    let overview = assemble_repo_overview(root_path, &repo_root, &working_raw, meta, tracker.as_ref());
+    let status = map_working_status(&repo_root, &working_raw);
+    let history = GitCommitHistoryPageDto {
+        repo_path: repo_root.clone(),
+        commits: commits
+            .into_iter()
+            .map(|c| map_commit_summary(c, tracker.as_ref()))
+            .collect(),
+        has_more,
+        skip: 0,
+    };
     let repo_state = compute_repo_state(
         root_path,
         &repo_root,
@@ -580,14 +677,33 @@ pub fn git_load_bundle(req: &GitLoadBundleReq) -> Result<GitLoadBundleDto> {
         req.watch_file_path.as_deref(),
     );
 
-    Ok(GitLoadBundleDto {
+    let mut dto = GitLoadBundleDto {
         is_git_repo: true,
-        repo_root: Some(repo_root),
+        repo_root: Some(repo_root.clone()),
         overview: Some(overview),
         status: Some(status),
         history,
         repo_state: Some(repo_state),
-    })
+        cache_hit: false,
+        cache_source: Some(CacheHitSource::Fresh.as_str().to_string()),
+        cached_at_ms: None,
+        cache_stale: false,
+    };
+
+    // 重新采集最新快速指纹（避免冷采过程中仓库刚变更导致回写旧指纹）
+    let latest_fp = compute_git_fast_fingerprint(root_path);
+    let latest_steps_fp = compute_steps_fingerprint(root_path);
+    let saved_at_ms = write_git_bundle_cached(
+        &norm,
+        &l1_subkey,
+        &latest_fp.worktree_fp,
+        &latest_steps_fp,
+        is_default_view,
+        &dto,
+        disk_override,
+    );
+    dto.cached_at_ms = Some(saved_at_ms);
+    Ok(dto)
 }
 
 /// 轻量仓库状态指纹探针（不扫描提交历史，供轮询模式与防抖校验快速比对）。
@@ -673,6 +789,7 @@ pub fn git_stage(req: &GitStageReq) -> Result<GitWorkingStatusDto> {
     } else {
         stage_files(root_path, &req.paths)?;
     }
+    invalidate_repo_git_caches(&repo_root, None);
     let raw = get_working_status(root_path)?;
     Ok(map_working_status(&repo_root, &raw))
 }
@@ -687,6 +804,7 @@ pub fn git_unstage(req: &GitStageReq) -> Result<GitWorkingStatusDto> {
     } else {
         unstage_files(root_path, &req.paths)?;
     }
+    invalidate_repo_git_caches(&repo_root, None);
     let raw = get_working_status(root_path)?;
     Ok(map_working_status(&repo_root, &raw))
 }
@@ -701,6 +819,7 @@ pub fn git_discard(req: &GitDiscardReq) -> Result<GitWorkingStatusDto> {
     } else {
         discard_tracked_files(root_path, &req.paths)?;
     }
+    invalidate_repo_git_caches(&repo_root, None);
     let raw = get_working_status(root_path)?;
     Ok(map_working_status(&repo_root, &raw))
 }
@@ -709,7 +828,9 @@ pub fn git_discard(req: &GitDiscardReq) -> Result<GitWorkingStatusDto> {
 pub fn git_commit(req: &GitCommitReq) -> Result<String> {
     let norm = normalize_project_path(&req.repo_path);
     let repo_root = resolve_repo_root(Path::new(&norm), &norm);
-    create_commit(Path::new(&repo_root), &req.message, req.amend)
+    let oid = create_commit(Path::new(&repo_root), &req.message, req.amend)?;
+    invalidate_repo_git_caches(&repo_root, None);
+    Ok(oid)
 }
 
 /// 分页读取提交历史，支持按分支/标签、关键词/Hash、单文件路径筛选。
@@ -730,6 +851,24 @@ pub fn git_get_history(req: &GitHistoryReq) -> Result<GitCommitHistoryPageDto> {
     let repo_root = resolve_repo_root(repo_dir, &norm);
     let root_path = Path::new(&repo_root);
 
+    let (commits, has_more) = collect_raw_history_page(root_path, req)?;
+    let skip = req.skip.unwrap_or(0);
+    let tracker = load_optional_step_tracker_cached(root_path, None);
+    Ok(GitCommitHistoryPageDto {
+        repo_path: repo_root,
+        commits: commits
+            .into_iter()
+            .map(|c| map_commit_summary(c, tracker.as_ref()))
+            .collect(),
+        has_more,
+        skip,
+    })
+}
+
+fn collect_raw_history_page(
+    root_path: &Path,
+    req: &GitHistoryReq,
+) -> Result<(Vec<CommitSummary>, bool)> {
     let mapped_branch = req.ref_name.as_deref().and_then(|raw| {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -768,16 +907,7 @@ pub fn git_get_history(req: &GitHistoryReq) -> Result<GitCommitHistoryPageDto> {
         has_more = false;
     }
 
-    let tracker = load_optional_step_tracker(root_path);
-    Ok(GitCommitHistoryPageDto {
-        repo_path: repo_root,
-        commits: commits
-            .into_iter()
-            .map(|c| map_commit_summary(c, tracker.as_ref()))
-            .collect(),
-        has_more,
-        skip,
-    })
+    Ok((commits, has_more))
 }
 
 /// 读取单笔提交的完整详情、元信息、Refs 与文件改动列表。
@@ -787,7 +917,7 @@ pub fn git_get_commit_detail(req: &GitCommitDetailReq) -> Result<GitCommitDetail
     let root_path = Path::new(&repo_root);
     let detail = get_commit_detail(root_path, req.hash.trim())?;
     let (rel_date, refs) = lookup_commit_rel_and_refs(root_path, &detail.hash);
-    let tracker = load_optional_step_tracker(root_path);
+    let tracker = load_optional_step_tracker_cached(root_path, None);
     Ok(map_commit_detail(&repo_root, detail, rel_date, refs, tracker.as_ref()))
 }
 
@@ -815,21 +945,27 @@ pub fn git_get_commit_file_diff(req: &GitCommitFileDiffReq) -> Result<GitParsedD
 pub fn git_checkout_branch(req: &GitBranchCheckoutReq) -> Result<()> {
     let norm = normalize_project_path(&req.repo_path);
     let repo_root = resolve_repo_root(Path::new(&norm), &norm);
-    checkout_branch(Path::new(&repo_root), &req.name, req.is_remote)
+    checkout_branch(Path::new(&repo_root), &req.name, req.is_remote)?;
+    invalidate_repo_git_caches(&repo_root, None);
+    Ok(())
 }
 
 /// 创建新分支（可选立即切换）。
 pub fn git_create_branch(req: &GitBranchCreateReq) -> Result<()> {
     let norm = normalize_project_path(&req.repo_path);
     let repo_root = resolve_repo_root(Path::new(&norm), &norm);
-    create_branch(Path::new(&repo_root), &req.name, req.checkout)
+    create_branch(Path::new(&repo_root), &req.name, req.checkout)?;
+    invalidate_repo_git_caches(&repo_root, None);
+    Ok(())
 }
 
 /// 安全删除已合入本地分支（严格 `-d`，绝不 `-D`）。
 pub fn git_delete_branch(req: &GitBranchDeleteReq) -> Result<()> {
     let norm = normalize_project_path(&req.repo_path);
     let repo_root = resolve_repo_root(Path::new(&norm), &norm);
-    delete_branch_safe(Path::new(&repo_root), &req.name)
+    delete_branch_safe(Path::new(&repo_root), &req.name)?;
+    invalidate_repo_git_caches(&repo_root, None);
+    Ok(())
 }
 
 /// 执行 Stash 操作（push / apply / pop / drop）。
@@ -857,6 +993,7 @@ pub fn git_stash_action(req: &GitStashReq) -> Result<Vec<GitStashEntryDto>> {
         other => bail!("不支持的 Stash 操作：{other}"),
     }
 
+    invalidate_repo_git_caches(&repo_root, None);
     let stashes = list_stashes(root_path)?;
     Ok(stashes.into_iter().map(map_stash_entry).collect())
 }
@@ -868,6 +1005,9 @@ pub fn git_fetch_repo(repo_path: &str) -> Result<GitFetchItemDto> {
         bail!("项目路径不能为空");
     }
     let res = fetch_repo(Path::new(&norm));
+    if matches!(res, FetchRepoResult::Fetched) {
+        invalidate_repo_git_caches(&norm, None);
+    }
     Ok(map_fetch_item(norm, res))
 }
 
@@ -881,7 +1021,10 @@ pub fn git_fetch_all_repos(repo_paths: &[String]) -> GitFetchAllResultDto {
 
     for (path, res) in results {
         match &res {
-            FetchRepoResult::Fetched => fetched += 1,
+            FetchRepoResult::Fetched => {
+                fetched += 1;
+                invalidate_repo_git_caches(&path, None);
+            }
             FetchRepoResult::SkippedNoRemote => skipped += 1,
             FetchRepoResult::Failed(_) => failed += 1,
         }
@@ -900,24 +1043,40 @@ pub fn git_fetch_all_repos(repo_paths: &[String]) -> GitFetchAllResultDto {
 pub fn git_pull_branch(repo_path: &str) -> Result<String> {
     let norm = normalize_project_path(repo_path);
     let repo_root = resolve_repo_root(Path::new(&norm), &norm);
-    pull_branch_safe(Path::new(&repo_root))
+    let msg = pull_branch_safe(Path::new(&repo_root))?;
+    invalidate_repo_git_caches(&repo_root, None);
+    Ok(msg)
 }
 
 /// 并发对全部监控仓库执行安全 Pull。
 pub fn git_pull_all_repos(repo_paths: &[String]) -> GitBatchSyncAllResultDto {
-    aggregate_batch_sync(pull_all_repos_concurrent(repo_paths))
+    let results = pull_all_repos_concurrent(repo_paths);
+    for (path, res) in &results {
+        if matches!(res, BatchSyncRepoResult::Synced(_)) {
+            invalidate_repo_git_caches(path, None);
+        }
+    }
+    aggregate_batch_sync(results)
 }
 
 /// 安全推送当前分支（绝不 `--force`，仅由用户显式点击触发）。
 pub fn git_push_branch(repo_path: &str) -> Result<String> {
     let norm = normalize_project_path(repo_path);
     let repo_root = resolve_repo_root(Path::new(&norm), &norm);
-    push_branch_safe(Path::new(&repo_root))
+    let msg = push_branch_safe(Path::new(&repo_root))?;
+    invalidate_repo_git_caches(&repo_root, None);
+    Ok(msg)
 }
 
 /// 并发对全部监控仓库执行安全 Push（绝不 `--force`，无待推提交与无远端安静跳过）。
 pub fn git_push_all_repos(repo_paths: &[String]) -> GitBatchSyncAllResultDto {
-    aggregate_batch_sync(push_all_repos_concurrent(repo_paths))
+    let results = push_all_repos_concurrent(repo_paths);
+    for (path, res) in &results {
+        if matches!(res, BatchSyncRepoResult::Synced(_)) {
+            invalidate_repo_git_caches(path, None);
+        }
+    }
+    aggregate_batch_sync(results)
 }
 
 fn aggregate_batch_sync(results: Vec<(String, BatchSyncRepoResult)>) -> GitBatchSyncAllResultDto {
@@ -1019,6 +1178,7 @@ pub fn git_execute_merge_chain(req: &GitMergeChainExecuteReq) -> Result<GitMerge
         auto_stash_dirty: req.auto_stash_dirty,
     };
     let outcome = execute_merge_chain(Path::new(&repo_root), &exec_req)?;
+    invalidate_repo_git_caches(&repo_root, None);
     Ok(map_merge_chain_outcome(outcome))
 }
 
@@ -1179,15 +1339,65 @@ fn count_refs_fast(repo_dir: &Path) -> usize {
     out.stdout_string().lines().filter(|l| !l.trim().is_empty()).count()
 }
 
-fn build_repo_overview(
+struct OverviewRawMeta {
+    all_branches: Vec<BranchInfo>,
+    remotes: Vec<String>,
+    tags: Vec<GitTagInfoDto>,
+    stashes: Vec<StashEntry>,
+    worktrees: Vec<WorktreeInfo>,
+    head_full_hash: String,
+}
+
+/// 使用 `rayon::join` 并行采集互不依赖的仓库只读元数据与共享步骤追踪图
+fn collect_overview_meta_and_tracker_parallel(
+    repo_dir: &Path,
+    disk_override: Option<&SharedCache>,
+) -> Result<(OverviewRawMeta, Option<StepGitTrackerData>)> {
+    let ((left, right), tracker) = rayon::join(
+        || {
+            rayon::join(
+                || {
+                    let branches = list_branches(repo_dir);
+                    let remotes = list_remotes(repo_dir).unwrap_or_default();
+                    let tags = list_tags(repo_dir);
+                    (branches, remotes, tags)
+                },
+                || {
+                    let stashes = list_stashes(repo_dir).unwrap_or_default();
+                    let worktrees = list_worktrees(repo_dir).unwrap_or_default();
+                    let head_full_hash = resolve_head_full_hash(repo_dir);
+                    (stashes, worktrees, head_full_hash)
+                },
+            )
+        },
+        || load_optional_step_tracker_cached(repo_dir, disk_override),
+    );
+    let (branches_res, remotes, tags) = left;
+    let (stashes, worktrees, head_full_hash) = right;
+    let all_branches = branches_res?;
+    Ok((
+        OverviewRawMeta {
+            all_branches,
+            remotes,
+            tags,
+            stashes,
+            worktrees,
+            head_full_hash,
+        },
+        tracker,
+    ))
+}
+
+fn assemble_repo_overview(
     repo_dir: &Path,
     repo_root: &str,
     working: &GitWorkingStatus,
-) -> Result<GitRepoOverviewDto> {
-    let all_branches = list_branches(repo_dir)?;
+    meta: OverviewRawMeta,
+    tracker: Option<&StepGitTrackerData>,
+) -> GitRepoOverviewDto {
     let mut local_branches = Vec::new();
     let mut remote_branches = Vec::new();
-    for b in all_branches {
+    for b in meta.all_branches {
         let dto = map_branch_info(b);
         if dto.is_remote {
             remote_branches.push(dto);
@@ -1196,21 +1406,17 @@ fn build_repo_overview(
         }
     }
 
-    let remotes = list_remotes(repo_dir).unwrap_or_default();
-    let tags = list_tags(repo_dir);
-    let stashes: Vec<GitStashEntryDto> = list_stashes(repo_dir)
-        .unwrap_or_default()
-        .into_iter()
-        .map(map_stash_entry)
-        .collect();
+    let remotes = meta.remotes;
+    let tags = meta.tags;
+    let stashes: Vec<GitStashEntryDto> = meta.stashes.into_iter().map(map_stash_entry).collect();
     let root_key = path_compare_key(repo_root);
-    let worktrees: Vec<GitWorktreeEntryDto> = list_worktrees(repo_dir)
-        .unwrap_or_default()
+    let worktrees: Vec<GitWorktreeEntryDto> = meta
+        .worktrees
         .into_iter()
         .map(|w| map_worktree_entry(w, &root_key))
         .collect();
 
-    let head_full_hash = resolve_head_full_hash(repo_dir);
+    let head_full_hash = meta.head_full_hash;
     let has_commits = !head_full_hash.is_empty() || working.head_oid.is_some();
     let head_hash = working
         .head_oid
@@ -1249,20 +1455,19 @@ fn build_repo_overview(
     let is_worktree = repo_dir.join(".git").is_file();
     let active_operation = detect_active_operation(repo_dir);
 
-    let tracker = load_optional_step_tracker(repo_dir);
     let step_context = tracker.and_then(|t| {
         if t.current_step_id.is_some() || t.current_segment_id.is_some() {
             Some(GitStepContextDto {
                 step_id: t.current_step_id,
-                segment_id: t.current_segment_id,
-                branch_name: t.current_branch,
+                segment_id: t.current_segment_id.clone(),
+                branch_name: t.current_branch.clone(),
             })
         } else {
             None
         }
     });
 
-    Ok(GitRepoOverviewDto {
+    GitRepoOverviewDto {
         repo_path: repo_root.to_string(),
         name,
         branch,
@@ -1283,7 +1488,7 @@ fn build_repo_overview(
         stashes,
         worktrees,
         step_context,
-    })
+    }
 }
 
 fn compute_repo_state(
@@ -1466,17 +1671,6 @@ fn map_ref_badge(r: GitRefBadge) -> GitRefBadgeDto {
         label: r.name,
         is_current: r.is_current,
     }
-}
-
-fn load_optional_step_tracker(root: &Path) -> Option<StepGitTrackerData> {
-    if !root.join(".agents").join("steps").is_dir() {
-        return None;
-    }
-    let ws = parse_steps_workspace(root);
-    if !ws.has_steps_dir {
-        return None;
-    }
-    Some(build_step_git_tracker(root, &ws))
 }
 
 fn map_step_badges(oid: &str, tracker: Option<&StepGitTrackerData>) -> Vec<GitCommitStepBadgeDto> {
@@ -1821,11 +2015,7 @@ mod tests {
         fs::create_dir_all(&non_git).unwrap();
         let plain_bundle = git_load_bundle(&GitLoadBundleReq {
             repo_path: non_git.to_string_lossy().to_string(),
-            ref_name: None,
-            search: None,
-            file_path: None,
-            history_limit: None,
-            watch_file_path: None,
+            ..Default::default()
         })
         .unwrap();
         assert!(!plain_bundle.is_git_repo);
@@ -1864,11 +2054,9 @@ mod tests {
 
         let bundle = git_load_bundle(&GitLoadBundleReq {
             repo_path: repo_str.clone(),
-            ref_name: None,
-            search: None,
-            file_path: None,
             history_limit: Some(50),
             watch_file_path: Some("说明.md".to_string()),
+            ..Default::default()
         })
         .unwrap();
         assert!(bundle.is_git_repo);
@@ -2016,5 +2204,117 @@ mod tests {
         })
         .unwrap();
         assert_eq!(cdiff.additions, 1);
+    }
+
+    #[test]
+    fn git_bundle_shared_cache_hits_across_instances_and_invalidates_on_stage_or_commit() {
+        let tmp = TempDir::new().unwrap();
+        let repo_dir = tmp.path().join("cached-repo");
+        let shared_dir = tmp.path().join("shared-cache-v1");
+        fs::create_dir_all(repo_dir.join(".agents").join("steps")).unwrap();
+        fs::write(
+            repo_dir.join(".agents/steps/学习目标实现步骤.md"),
+            "---\nschema: agy-steps/v1\nkind: roadmap\ntitle: 缓存测试项目\n---\n# 缓存测试项目\n",
+        )
+        .unwrap();
+        init_repo(&repo_dir);
+        let repo_str = repo_dir.to_string_lossy().to_string();
+
+        fs::write(repo_dir.join("main.rs"), "fn main() {}\n").unwrap();
+        git_stage(&GitStageReq {
+            repo_path: repo_str.clone(),
+            paths: Vec::new(),
+            all: true,
+        })
+        .unwrap();
+        git_commit(&GitCommitReq {
+            repo_path: repo_str.clone(),
+            message: "feat(1.1.1): init".to_string(),
+            amend: false,
+        })
+        .unwrap();
+
+        // 1. 实例 A（模拟 Tauri 客户端）冷采并落盘
+        let cache_a = SharedCache::in_dir(shared_dir.clone()).unwrap();
+        let fresh = git_load_bundle_with_cache(
+            &GitLoadBundleReq {
+                repo_path: repo_str.clone(),
+                ..Default::default()
+            },
+            Some(&cache_a),
+        )
+        .unwrap();
+        assert!(fresh.is_git_repo);
+        assert!(!fresh.cache_hit);
+        assert_eq!(fresh.cache_source.as_deref(), Some("fresh"));
+        assert_eq!(fresh.history.commits.len(), 1);
+
+        // 2. 实例 B（模拟 AGY 插件全新进程，仅读共享磁盘）直接命中且数据 100% 一致
+        let cache_b = SharedCache::in_dir(shared_dir).unwrap();
+        let hit = git_load_bundle_with_cache(
+            &GitLoadBundleReq {
+                repo_path: repo_str.clone(),
+                ..Default::default()
+            },
+            Some(&cache_b),
+        )
+        .unwrap();
+        assert!(hit.cache_hit);
+        assert_eq!(hit.cache_source.as_deref(), Some("disk"));
+        assert!(!hit.cache_stale);
+        assert_eq!(hit.history.commits.len(), fresh.history.commits.len());
+        assert_eq!(
+            hit.overview.as_ref().unwrap().head_full_hash,
+            fresh.overview.as_ref().unwrap().head_full_hash
+        );
+
+        // 3. 暂存新文件 -> prefer_cache 先秒出旧快照标 stale，normal 模式立即失效并反映新暂存计数
+        fs::write(repo_dir.join("extra.rs"), "pub fn extra() {}\n").unwrap();
+        git_stage(&GitStageReq {
+            repo_path: repo_str.clone(),
+            paths: vec!["extra.rs".to_string()],
+            all: false,
+        })
+        .unwrap();
+        let stale = git_load_bundle_with_cache(
+            &GitLoadBundleReq {
+                repo_path: repo_str.clone(),
+                cache_mode: Some("prefer_cache".to_string()),
+                ..Default::default()
+            },
+            Some(&cache_b),
+        )
+        .unwrap();
+        assert!(stale.cache_hit);
+        assert!(stale.cache_stale);
+
+        let after_stage = git_load_bundle_with_cache(
+            &GitLoadBundleReq {
+                repo_path: repo_str.clone(),
+                ..Default::default()
+            },
+            Some(&cache_b),
+        )
+        .unwrap();
+        assert!(!after_stage.cache_hit);
+        assert_eq!(after_stage.status.as_ref().unwrap().counts.staged, 1);
+
+        // 4. 提交后再次精准失效并返回最新 2 条提交历史
+        git_commit(&GitCommitReq {
+            repo_path: repo_str.clone(),
+            message: "feat(1.1.2): add extra".to_string(),
+            amend: false,
+        })
+        .unwrap();
+        let after_commit = git_load_bundle_with_cache(
+            &GitLoadBundleReq {
+                repo_path: repo_str,
+                ..Default::default()
+            },
+            Some(&cache_b),
+        )
+        .unwrap();
+        assert!(!after_commit.cache_hit);
+        assert_eq!(after_commit.history.commits.len(), 2);
     }
 }

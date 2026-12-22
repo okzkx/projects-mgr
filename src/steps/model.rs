@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+
 /// 步骤或分段状态
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum StepStatus {
     #[default]
     Planned,
@@ -45,7 +47,7 @@ impl StepStatus {
 }
 
 /// 步骤附属文档分类
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum StepDocKind {
     /// 施工计划（绝不混入笔记库）
     Plan,
@@ -94,7 +96,7 @@ impl StepDocKind {
 }
 
 /// 指向某个步骤/分段 Markdown 文档的引用
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepDocRef {
     pub title: String,
     /// 相对于项目根目录的 POSIX 路径（例如 `.agents/steps/1-.../施工计划：....md`）
@@ -106,7 +108,7 @@ pub struct StepDocRef {
 }
 
 /// `N.M.K` 小步任务行（从 `## 任务与记录` 表格解析）
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubTaskRow {
     pub id: String,
     pub plan: String,
@@ -115,7 +117,7 @@ pub struct SubTaskRow {
 }
 
 /// 中步骤 / 分段节点（`N.M`）
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SegmentNode {
     pub id: String,
     pub step_id: u32,
@@ -146,7 +148,7 @@ impl SegmentNode {
 }
 
 /// 大步骤节点（`N`）
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepNode {
     pub id: u32,
     pub title: String,
@@ -177,7 +179,7 @@ impl StepNode {
 }
 
 /// 待修复条目状态
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FixStatus {
     Open,
     Partial,
@@ -195,7 +197,7 @@ impl FixStatus {
 }
 
 /// 待修复清单单条缺陷记录
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixEntry {
     pub id: String,
     pub priority: String,
@@ -208,7 +210,7 @@ pub struct FixEntry {
 }
 
 /// 外置拓展需求条目
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtensionEntry {
     pub id: u32,
     pub title: String,
@@ -220,7 +222,7 @@ pub struct ExtensionEntry {
 }
 
 /// 已转正的外置拓展历史记录
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromotedExtension {
     pub id: String,
     pub title: String,
@@ -229,7 +231,7 @@ pub struct PromotedExtension {
 }
 
 /// 分类笔记库条目（绝不包含 `施工计划` 与 `N.M.K-*` 日志）
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteItem {
     pub title: String,
     pub rel_path: String,
@@ -243,7 +245,7 @@ pub struct NoteItem {
 }
 
 /// 完整解析后的单个项目开发步骤工作区数据
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StepsWorkspaceData {
     pub project_root: PathBuf,
     pub has_steps_dir: bool,

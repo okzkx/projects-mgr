@@ -6,10 +6,13 @@ use std::process::ExitCode;
 
 use projects_mgr::cli::{CliOptions, execute_cli_command, format_self_check_report};
 use projects_mgr::mcp::run_stdio_server;
-use projects_mgr::storage::resolve_app_data_dir;
+use projects_mgr::storage::{configure_process_shared_cache_dir, resolve_app_data_dir};
 
 fn main() -> ExitCode {
     let mut opts = CliOptions::parse_from(std::env::args());
+    if opts.cache_dir.is_some() {
+        configure_process_shared_cache_dir(opts.cache_dir.clone());
+    }
 
     if opts.show_version {
         println!("projects-mgr-mcp {}", env!("CARGO_PKG_VERSION"));

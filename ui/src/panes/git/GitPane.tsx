@@ -4,15 +4,23 @@ import type { ProjectsMgrTransport } from '../../transport/types';
 import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
   GitAutoCommitJobDto,
+  GitCacheLoadMode,
   GitCommitDetailDto,
   GitCommitFileDto,
   GitCommitSummaryDto,
+  GitLoadBundleDto,
   GitMergeChainExecuteReq,
   GitParsedDiffDto,
   GitRepoOverviewDto,
   GitWorkingFileDto,
   GitWorkingStatusDto,
 } from '../../types/git';
+import {
+  getCachedGitBundleSnapshot,
+  getCachedStepsSnapshot,
+  setCachedGitBundleSnapshot,
+  setCachedStepsSnapshot,
+} from '../../utils/topicSnapshotCache';
 import { BranchStashMenu } from './BranchStashMenu';
 import { ChangesView, type SelectedWorkingFile } from './ChangesView';
 import {
@@ -40,6 +48,7 @@ export interface GitFocusRequest {
 export interface GitPaneProps {
   projectPath: string;
   transport: ProjectsMgrTransport;
+  isActive?: boolean;
   projectChangeNonce: number;
   focusRequest?: GitFocusRequest | null;
   onGitMutated: () => void;
@@ -72,6 +81,7 @@ function pickFirstWorkingFile(
 export const GitPane: React.FC<GitPaneProps> = ({
   projectPath,
   transport,
+  isActive = true,
   projectChangeNonce,
   focusRequest,
   onGitMutated,
@@ -153,6 +163,10 @@ export const GitPane: React.FC<GitPaneProps> = ({
   const commitDiffReqIdRef = useRef(0);
   const debounceTimerRef = useRef<number | null>(null);
   const initialMountNonceRef = useRef(projectChangeNonce);
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
+  const pendingDirtyRef = useRef(false);
+  const bundleReqIdRef = useRef(0);
 
   pathRef.current = projectPath;
   selectedWorkingRef.current = selectedWorking;
@@ -332,6 +346,53 @@ export const GitPane: React.FC<GitPaneProps> = ({
     [loadWorkingDiff],
   );
 
+  const applyBundleSnapshot = useCallback(
+    (
+      repoPath: string,
+      bundle: GitLoadBundleDto,
+      opts?: { initial?: boolean; silent?: boolean; isDefaultView?: boolean },
+    ) => {
+      if (opts?.isDefaultView) {
+        setCachedGitBundleSnapshot(repoPath, bundle);
+      }
+      setIsGitRepo(bundle.isGitRepo);
+      setOverview(bundle.overview);
+      setStatus(bundle.status);
+      const nextCommits = bundle.history?.commits || [];
+      commitsRef.current = nextCommits;
+      setCommits(nextCommits);
+      setHasMoreCommits(Boolean(bundle.history?.hasMore));
+
+      if (!bundle.isGitRepo || !bundle.status) {
+        setSelectedWorking(null);
+        setWorkingDiff(null);
+        setSelectedHash(null);
+        setCommitDetail(null);
+        setSelectedCommitFile(null);
+        setCommitDiff(null);
+        return;
+      }
+
+      reconcileWorkingSelection(repoPath, bundle.status, {
+        silent: Boolean(opts?.silent),
+        resetSelection: Boolean(opts?.initial),
+      });
+
+      if (opts?.initial) {
+        setSubTab(bundle.status.counts.total > 0 ? 'changes' : 'history');
+        if (nextCommits[0]) {
+          void loadCommitDetail(repoPath, nextCommits[0].hash);
+        } else {
+          setSelectedHash(null);
+          setCommitDetail(null);
+        }
+      } else if (!selectedHashRef.current && nextCommits[0]) {
+        void loadCommitDetail(repoPath, nextCommits[0].hash);
+      }
+    },
+    [loadCommitDetail, reconcileWorkingSelection],
+  );
+
   const loadBundle = useCallback(
     async (
       repoPath: string,
@@ -341,19 +402,23 @@ export const GitPane: React.FC<GitPaneProps> = ({
         ref?: string;
         search?: string;
         filePath?: string;
+        cacheMode?: GitCacheLoadMode;
+        forceRefresh?: boolean;
       },
     ) => {
       if (!repoPath) return;
+      const reqId = ++bundleReqIdRef.current;
       if (opts?.initial) {
         setLoading(true);
         setLoadError(null);
-      } else if (!opts?.silent) {
+      } else {
         setRefreshing(true);
       }
       try {
         const effectiveRef = opts?.ref !== undefined ? opts.ref : refFilterRef.current;
         const effectiveSearch = opts?.search !== undefined ? opts.search : searchQueryRef.current;
         const effectiveFile = opts?.filePath !== undefined ? opts.filePath : fileFilterRef.current;
+        const isDefaultView = !effectiveRef && !effectiveSearch && !effectiveFile;
 
         const bundle = await transport.gitLoadBundle({
           repoPath,
@@ -362,56 +427,58 @@ export const GitPane: React.FC<GitPaneProps> = ({
           filePath: effectiveFile || null,
           historyLimit: Math.max(HISTORY_PAGE_SIZE, commitsRef.current.length),
           watchFilePath: selectedWorkingRef.current?.path ?? null,
+          cacheMode: opts?.cacheMode,
+          forceRefresh: opts?.forceRefresh,
         });
-        if (pathRef.current !== repoPath) return;
+        if (pathRef.current !== repoPath || reqId !== bundleReqIdRef.current) return;
 
-        setIsGitRepo(bundle.isGitRepo);
-        setOverview(bundle.overview);
-        setStatus(bundle.status);
-        const nextCommits = bundle.history?.commits || [];
-        commitsRef.current = nextCommits;
-        setCommits(nextCommits);
-        setHasMoreCommits(Boolean(bundle.history?.hasMore));
-
-        if (!bundle.isGitRepo || !bundle.status) {
-          setSelectedWorking(null);
-          setWorkingDiff(null);
-          setSelectedHash(null);
-          setCommitDetail(null);
-          setSelectedCommitFile(null);
-          setCommitDiff(null);
-          return;
-        }
-
-        reconcileWorkingSelection(repoPath, bundle.status, {
-          silent: Boolean(opts?.silent),
-          resetSelection: Boolean(opts?.initial),
+        applyBundleSnapshot(repoPath, bundle, {
+          initial: opts?.initial,
+          silent: opts?.silent,
+          isDefaultView,
         });
 
-        if (opts?.initial) {
-          setSubTab(bundle.status.counts.total > 0 ? 'changes' : 'history');
-          if (nextCommits[0]) {
-            void loadCommitDetail(repoPath, nextCommits[0].hash);
-          } else {
-            setSelectedHash(null);
-            setCommitDetail(null);
+        // SWR 静默校准：若 prefer_cache 返回的是旧缓存，立刻在后台拉取最新数据并保留当前选中项
+        if (opts?.cacheMode === 'prefer_cache' && bundle.cacheStale) {
+          setLoading(false);
+          setRefreshing(true);
+          try {
+            const fresh = await transport.gitLoadBundle({
+              repoPath,
+              refName: effectiveRef || null,
+              search: effectiveSearch || null,
+              filePath: effectiveFile || null,
+              historyLimit: Math.max(HISTORY_PAGE_SIZE, commitsRef.current.length),
+              watchFilePath: selectedWorkingRef.current?.path ?? null,
+              cacheMode: 'normal',
+            });
+            if (pathRef.current !== repoPath || reqId !== bundleReqIdRef.current) return;
+            applyBundleSnapshot(repoPath, fresh, {
+              initial: false,
+              silent: true,
+              isDefaultView,
+            });
+          } catch {
+            // 静默校准失败保留当前已展示快照
           }
-        } else if (!selectedHashRef.current && nextCommits[0]) {
-          void loadCommitDetail(repoPath, nextCommits[0].hash);
         }
       } catch (err) {
+        if (pathRef.current !== repoPath || reqId !== bundleReqIdRef.current) return;
         const msg = err instanceof Error ? err.message : String(err);
         if (opts?.initial) setLoadError(msg);
         else if (!opts?.silent) onToast(msg, { tone: 'error' });
       } finally {
-        if (opts?.initial) setLoading(false);
-        if (!opts?.silent) setRefreshing(false);
+        if (reqId === bundleReqIdRef.current) {
+          if (opts?.initial) setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [loadCommitDetail, onToast, reconcileWorkingSelection, transport],
+    [applyBundleSnapshot, onToast, transport],
   );
 
   useEffect(() => {
+    pendingDirtyRef.current = false;
     setRefFilter('');
     setSearchQuery('');
     setFileFilter('');
@@ -427,7 +494,33 @@ export const GitPane: React.FC<GitPaneProps> = ({
     setUncommittedTasks([]);
     prevAcStatusRef.current = null;
     commitsRef.current = [];
-    void loadBundle(projectPath, { initial: true, ref: '', search: '', filePath: '' });
+
+    const memSnap = getCachedGitBundleSnapshot(projectPath);
+    if (memSnap) {
+      applyBundleSnapshot(projectPath, memSnap, {
+        initial: true,
+        silent: true,
+        isDefaultView: true,
+      });
+      setLoading(false);
+      setLoadError(null);
+      void loadBundle(projectPath, {
+        initial: false,
+        silent: true,
+        ref: '',
+        search: '',
+        filePath: '',
+        cacheMode: 'normal',
+      });
+    } else {
+      void loadBundle(projectPath, {
+        initial: true,
+        ref: '',
+        search: '',
+        filePath: '',
+        cacheMode: 'prefer_cache',
+      });
+    }
     void transport
       .gitAutoCommitStatus(projectPath)
       .then((res) => {
@@ -437,7 +530,7 @@ export const GitPane: React.FC<GitPaneProps> = ({
         prevAcStatusRef.current = res.job?.status ?? null;
       })
       .catch(() => {});
-  }, [loadBundle, projectPath, transport]);
+  }, [applyBundleSnapshot, loadBundle, projectPath, transport]);
 
   // 运行中每 1.2 秒轮询一次纯 Rust AutoCommitRunner，结束时自动刷新 Git 与项目摘要
   useEffect(() => {
@@ -474,30 +567,39 @@ export const GitPane: React.FC<GitPaneProps> = ({
     };
   }, [autoCommitJob, loadBundle, onGitMutated, onToast, projectPath, transport]);
 
-  // 位于 step/N.M 分支时，懒加载该分段尚未提交的小步任务供本地变更快填
+  // 位于 step/N.M 分支时，优先复用前端/跨宿主共享的步骤快照提取未提交小步任务，不再重复全量扫描
   useEffect(() => {
     const segId = overview?.stepContext?.segmentId;
     if (!segId) {
       setUncommittedTasks([]);
       return;
     }
+    const extractTasks = (ws: { found: boolean; steps: Array<{ segments: Array<{ id: string; tasks: Array<{ id: string; plan: string; commits: unknown[] }> }> }> }) => {
+      if (!ws.found) return [];
+      for (const st of ws.steps) {
+        const seg = st.segments.find((s) => s.id === segId);
+        if (seg) {
+          return seg.tasks
+            .filter((t) => t.commits.length === 0)
+            .map((t) => ({ id: t.id, plan: t.plan }));
+        }
+      }
+      return [];
+    };
+
+    const cachedWs = getCachedStepsSnapshot(projectPath);
+    if (cachedWs) {
+      setUncommittedTasks(extractTasks(cachedWs));
+      return;
+    }
+
     let cancelled = false;
     void transport
-      .stepsLoadWorkspace({ repoPath: projectPath })
+      .stepsLoadWorkspace({ repoPath: projectPath, cacheMode: 'prefer_cache' })
       .then((ws) => {
-        if (cancelled || !ws.found) return;
-        for (const st of ws.steps) {
-          const seg = st.segments.find((s) => s.id === segId);
-          if (seg) {
-            setUncommittedTasks(
-              seg.tasks
-                .filter((t) => t.commits.length === 0)
-                .map((t) => ({ id: t.id, plan: t.plan })),
-            );
-            return;
-          }
-        }
-        setUncommittedTasks([]);
+        if (cancelled) return;
+        setCachedStepsSnapshot(projectPath, ws);
+        setUncommittedTasks(extractTasks(ws));
       })
       .catch(() => {});
     return () => {
@@ -505,15 +607,19 @@ export const GitPane: React.FC<GitPaneProps> = ({
     };
   }, [overview?.stepContext?.segmentId, projectPath, status?.counts.total, transport]);
 
-  // 响应 Rust 文件监听器推送（300ms 防抖静默刷新）
+  // 响应 Rust 文件监听器推送（隐藏态记脏防空转，切回可见时再静默校准）
   useEffect(() => {
     if (projectChangeNonce === initialMountNonceRef.current) return;
+    if (!isActiveRef.current) {
+      pendingDirtyRef.current = true;
+      return;
+    }
     if (debounceTimerRef.current !== null) {
       window.clearTimeout(debounceTimerRef.current);
     }
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null;
-      void loadBundle(pathRef.current, { silent: true });
+      void loadBundle(pathRef.current, { silent: true, cacheMode: 'normal' });
     }, 300);
     return () => {
       if (debounceTimerRef.current !== null) {
@@ -521,6 +627,13 @@ export const GitPane: React.FC<GitPaneProps> = ({
       }
     };
   }, [loadBundle, projectChangeNonce]);
+
+  useEffect(() => {
+    if (isActive && pendingDirtyRef.current) {
+      pendingDirtyRef.current = false;
+      void loadBundle(pathRef.current, { silent: true, cacheMode: 'normal' });
+    }
+  }, [isActive, loadBundle]);
 
   const handleApplyHistoryFilters = useCallback(
     async (next: { ref?: string; search?: string; filePath?: string }) => {
@@ -1208,8 +1321,13 @@ export const GitPane: React.FC<GitPaneProps> = ({
             type="button"
             className={`icon-btn refresh-btn ${refreshing ? 'is-spinning' : ''}`}
             disabled={refreshing || loading}
-            onClick={() => void loadBundle(projectPath)}
-            title="刷新 Git 状态与历史"
+            onClick={() =>
+              void loadBundle(projectPath, {
+                forceRefresh: true,
+                cacheMode: 'force_refresh',
+              })
+            }
+            title="穿透缓存刷新 Git 状态与历史并回写跨宿主共享缓存"
           >
             <IconRefresh size={13} />
           </button>

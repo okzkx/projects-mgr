@@ -1,5 +1,7 @@
 // Git 专题前后端纯 JSON 契约（与 src/service/git.rs 100% 对齐）
 
+export type GitCacheLoadMode = 'normal' | 'prefer_cache' | 'force_refresh';
+
 export interface GitLoadBundleReq {
   repoPath: string;
   refName?: string | null;
@@ -7,6 +9,8 @@ export interface GitLoadBundleReq {
   filePath?: string | null;
   historyLimit?: number | null;
   watchFilePath?: string | null;
+  cacheMode?: GitCacheLoadMode;
+  forceRefresh?: boolean;
 }
 
 export interface GitWorkingDiffReq {
@@ -327,6 +331,10 @@ export interface GitLoadBundleDto {
   status: GitWorkingStatusDto | null;
   history: GitCommitHistoryPageDto;
   repoState: GitRepoStateDto | null;
+  cacheHit?: boolean;
+  cacheSource?: string;
+  cachedAtMs?: number;
+  cacheStale?: boolean;
 }
 
 export interface GitFetchItemDto {
