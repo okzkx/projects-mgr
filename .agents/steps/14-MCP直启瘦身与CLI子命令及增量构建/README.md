@@ -4,8 +4,8 @@ kind: step
 id: 14
 title: MCP直启瘦身与CLI子命令及增量构建
 milestone: M14
-status: planned
-status_label: 已立案待开工
+status: in_progress
+status_label: 施工中
 summary: 砍掉 Antigravity 插件中常驻的 Node 包装进程改为直接拉起纯 Rust MCP 二进制，为双端二进制补齐实用 CLI 子命令，并落地按内容指纹判断改动的一键增量 Release 编译脚本
 updated_at: "2026-12-22"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 14：MCP 直启瘦身与 CLI 子命令及增量构建
 
-> 状态：**⬜ 已立案待开工（2026-12-22）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**🚧 施工中（2026-12-22）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 完整保留 Antigravity（AGY）内嵌可视化工作台与全部 MCP 工具能力，砍掉中间常驻的 Node.js 包装进程以直接降低内存占用，同时在纯 Rust 二进制中补齐可直接从终端调用的 CLI 子命令，并提供一套真正“只有改动才重新编译”的一键增量 Release 构建脚本；本步骤不破坏既有双宿解耦边界，也不改动任何 API Key / DPAPI 安全红线。
 
