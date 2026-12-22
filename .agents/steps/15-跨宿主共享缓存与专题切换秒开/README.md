@@ -4,8 +4,8 @@ kind: step
 id: 15
 title: 跨宿主共享缓存与专题切换秒开
 milestone: M15
-status: in_progress
-status_label: 施工中
+status: completed
+status_label: 全段收官
 summary: 在纯 Rust 核心库落地跨 Tauri 客户端、AGY 插件与 CLI 共用的磁盘+内存双层缓存与零子进程快速指纹，根治 Git/步骤/文件重复解析与切换卸载白屏，实现专题与项目切换秒开
 updated_at: "2026-12-22"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 15：跨宿主共享缓存与专题切换秒开
 
-> 状态：**🚧 施工中（2026-12-22，`15.1`～`15.3` 全部三段已收官合回 `step/15`，待整步验收合回 `main`）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**✅ 全段收官（2026-12-22）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 解决当前每次点击「开发步骤」「Git 管理」「文件管理」或在项目间来回切换都要白屏等待数秒的卡顿痛点：在纯 Rust 核心库中落地一套供 Tauri 桌面客户端、Antigravity（AGY）MCP 插件、双端 CLI 以及未来多宿主共同复用的本机共享磁盘缓存与零子进程快速指纹校验，彻底消除一次点开 Git 重复解析 3～4 次开发步骤与串行拉起十余个 `git` 子进程的浪费，并让前端切专题不再销毁重建、实现“先秒显缓存再静默校准”的顺滑体验；本步骤不引入外部数据库或后台常驻守护进程，也不碰任何密钥凭据。
 
@@ -43,7 +43,11 @@ docs:
 
 ## 结果
 
-尚未开工（2026-12-22 已立案）。
+已全段收官（`15.1`～`15.3`，共 3 段 9 小步，2026-12-22）：
+
+1. **纯 Rust 跨宿主共享缓存底座与零子进程指纹（`15.1`，`fe7d1aa`）**：在 `src/storage/cache.rs` 与 `src/storage/fingerprint.rs` 落地与 `--data-dir` 解耦的本机公共共享磁盘缓存（`%LOCALAPPDATA%\projects-mgr\shared-cache\v1`，免 `.bak` 原子替换、64 项目 / 64 MiB LRU 与损坏自愈）、零 `git.exe` 毫秒级 Git 双指纹（兼容 worktree 与外置 `.git`）及开发步骤确定性 SHA-256 指纹，并接入 `WorkspaceService` 冷启动共享摘要秒显与后台异步刷新。
+2. **三大专题后端消重与双层共享缓存接入（`15.2`，`a0c2d93`）**：新增 `src/service/cache_hub.rs` 统一管理进程内 L1 + 跨宿主磁盘 L2 缓存；拆分步骤文档与 Git 追踪按需重算；彻底消除 Git 初始包重复 3～4 次步骤追踪并以 `rayon::join` 并行化只读采集；接通 15 项 Git 写操作、文件操作与监听精准失效；打通文件树 Git 角标缓存、Tauri/MCP `pm_cache_stats`/`pm_cache_clear` 及 CLI 共享预热。
+3. **前端专题热保活、秒开 SWR 与跨宿主真机终验（`15.3`，`4193e35`）**：落地 `.pm-topic-host` 隐藏保活与 8 项目前端 LRU 快照；三大专题升级先秒显再后台静默校准（SWR）与手点强刷穿透；设置弹窗新增顶栏「共享缓存」独立页签；通过多宿主解耦审计（0 违规）、`tsc`、`cargo clippy`（0 警告）、`cargo test --workspace`（145/145 全绿）、`npm run build:release` 双端产物、Release 跨宿主实测（`pm_steps_load_workspace` **36ms**、`pm_git_load_bundle` **15ms**，较冷采提速 57～66 倍）以及桌面三视角真机截屏审图与 `WM_CLOSE ExitCode=0` 验收。
 
 ## 施工顺序
 
