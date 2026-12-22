@@ -286,16 +286,18 @@ impl WorkspaceService {
         self.inner.shared_cache.stats()
     }
 
-    /// 清空单个项目或全部跨宿主共享缓存，并同步失效进程内摘要热缓存
+    /// 清空单个项目或全部跨宿主共享缓存，并同步失效进程内摘要与专题热缓存
     pub fn clear_cache(&self, repo_path: Option<&str>) -> Result<SharedCacheStatsDto> {
         if let Some(raw) = repo_path.map(str::trim).filter(|s| !s.is_empty()) {
             let norm = normalize_project_path(raw);
             let _ = self.inner.shared_cache.clear_repo(&norm)?;
             self.inner.shared_cache.remove_summary(&norm);
             self.inner.engine.invalidate(&norm);
+            crate::service::cache_hub::invalidate_repo_memory_cache(&norm);
         } else {
             self.inner.shared_cache.clear_all()?;
             self.inner.engine.clear_cache();
+            crate::service::cache_hub::invalidate_all_memory_cache();
         }
         self.bump_revision();
         Ok(self.inner.shared_cache.stats())
@@ -510,6 +512,7 @@ impl WorkspaceService {
             let _ = self.inner.shared_cache.clear_repo(&snap.entry.path);
             self.inner.shared_cache.remove_summary(&snap.entry.path);
             self.inner.engine.invalidate(&snap.entry.path);
+            crate::service::cache_hub::invalidate_repo_memory_cache(&snap.entry.path);
             if let Ok(mut map) = self.inner.summaries.lock() {
                 map.remove(&key);
             }
@@ -784,6 +787,10 @@ impl WorkspaceService {
                         break;
                     };
                     inner.engine.invalidate(&changed_path);
+                    crate::service::cache_hub::invalidate_repo_git_caches(
+                        &changed_path,
+                        Some(&inner.shared_cache),
+                    );
                     let summary = inner.engine.probe_one(&changed_path, true);
                     let _ = inner
                         .shared_cache
