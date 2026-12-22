@@ -276,11 +276,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           setFilesFocus({ relPath: openTarget, line: null, nonce: focusSeqRef.current++ });
         }
         if (boot.startup.open_settings) {
+          const rawSetting = boot.startup.open_settings.toLowerCase();
           const requestedTab: SettingsModalTab =
-            boot.startup.open_settings.toLowerCase() === 'skills' ||
-            hostBridge.aiMode !== 'builtin'
-              ? 'skills'
-              : 'ai';
+            rawSetting === 'cache'
+              ? 'cache'
+              : rawSetting === 'skills' || hostBridge.aiMode !== 'builtin'
+                ? 'skills'
+                : 'ai';
           setSettingsTab(requestedTab);
           setSettingsOpen(true);
         }
