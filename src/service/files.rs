@@ -14,15 +14,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::files::{
     ContentSearchOptions, DEFAULT_MAX_CONTENT_MATCHES, FilePreviewKind, ProjectFileIndex,
-    SaveOutcome, assert_inside_root, collect_git_badge_map, create_workspace_entry,
-    fuzzy_search_files, list_directory, load_file_for_preview, parse_code_location_ref,
-    rename_workspace_entry, reveal_in_explorer, save_file_with_mtime_check,
-    search_workspace_content, to_rel_posix_path,
+    SaveOutcome, assert_inside_root, create_workspace_entry, fuzzy_search_files, list_directory,
+    load_file_for_preview, parse_code_location_ref, rename_workspace_entry, reveal_in_explorer,
+    save_file_with_mtime_check, search_workspace_content, to_rel_posix_path,
 };
 use crate::model::path_compare_key;
 use crate::navigation::{NavigationTarget, resolve_steps_target_from_rel_path};
+use crate::service::cache_hub::{
+    invalidate_repo_files_caches, load_files_git_badges_cached, load_steps_doc_cached,
+};
 use crate::service::steps::{encode_base64, image_mime_for_ext};
-use crate::steps::parse_steps_workspace;
+use crate::storage::compute_steps_fingerprint;
 
 const MAX_INLINE_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 const INDEX_CACHE_TTL: Duration = Duration::from_secs(15);
@@ -256,7 +258,7 @@ pub fn files_list_dir(req: &FilesListDirReq) -> Result<FilesListDirDto> {
         bail!("项目目录不存在或不可访问：{}", req.repo_path);
     }
     let nodes = list_directory(root, &req.rel_dir, req.show_hidden)?;
-    let badges = collect_git_badge_map(root);
+    let badges = load_files_git_badges_cached(root, false, None);
 
     let entries = nodes
         .into_iter()
@@ -288,7 +290,7 @@ pub fn files_get_git_badges(repo_path: &str) -> Result<FilesGitBadgesDto> {
     if !root.is_dir() {
         bail!("项目目录不存在或不可访问：{repo_path}");
     }
-    let map = collect_git_badge_map(root);
+    let map = load_files_git_badges_cached(root, false, None);
     let files = map
         .file_statuses
         .into_iter()
@@ -356,7 +358,8 @@ pub fn files_read_file(req: &FilesReadReq) -> Result<FilesReadDto> {
     };
 
     let steps_back_target = if loaded.rel_path.starts_with(".agents/steps/") {
-        let ws = parse_steps_workspace(root);
+        let steps_fp = compute_steps_fingerprint(root);
+        let (ws, _) = load_steps_doc_cached(root, &steps_fp, false, None);
         resolve_steps_target_from_rel_path(req.repo_path.trim(), &loaded.rel_path, &ws)
     } else {
         None
@@ -396,11 +399,14 @@ pub fn files_save_file(req: &FilesSaveReq) -> Result<FilesSaveOutcomeDto> {
         req.expected_mtime_ms,
         req.force_overwrite,
     )? {
-        SaveOutcome::Saved { new_mtime_ms } => Ok(FilesSaveOutcomeDto {
-            status: "saved".to_string(),
-            new_mtime_ms: Some(new_mtime_ms),
-            disk_mtime_ms: None,
-        }),
+        SaveOutcome::Saved { new_mtime_ms } => {
+            invalidate_repo_files_caches(&req.repo_path, Some(&req.rel_path), None);
+            Ok(FilesSaveOutcomeDto {
+                status: "saved".to_string(),
+                new_mtime_ms: Some(new_mtime_ms),
+                disk_mtime_ms: None,
+            })
+        }
         SaveOutcome::Conflict { disk_mtime_ms } => Ok(FilesSaveOutcomeDto {
             status: "conflict".to_string(),
             new_mtime_ms: None,
@@ -417,6 +423,8 @@ pub fn files_create_entry(req: &FilesCreateReq) -> Result<FilesEntryDto> {
     }
     let created = create_workspace_entry(root, &req.parent_rel_dir, &req.name, req.is_dir)?;
     invalidate_file_index_cache(root);
+    let created_rel = to_rel_posix_path(root, &created).ok();
+    invalidate_repo_files_caches(&req.repo_path, created_rel.as_deref(), None);
     entry_dto_from_abs(root, &created, req.is_dir)
 }
 
@@ -428,6 +436,7 @@ pub fn files_rename_entry(req: &FilesRenameReq) -> Result<FilesEntryDto> {
     }
     let renamed = rename_workspace_entry(root, &req.rel_path, &req.new_name)?;
     invalidate_file_index_cache(root);
+    invalidate_repo_files_caches(&req.repo_path, Some(&req.rel_path), None);
     let is_dir = renamed.is_dir();
     entry_dto_from_abs(root, &renamed, is_dir)
 }
