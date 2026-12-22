@@ -40,6 +40,7 @@ export interface GitFocusRequest {
 export interface GitPaneProps {
   projectPath: string;
   transport: ProjectsMgrTransport;
+  isActive?: boolean;
   projectChangeNonce: number;
   focusRequest?: GitFocusRequest | null;
   onGitMutated: () => void;

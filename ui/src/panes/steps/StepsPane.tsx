@@ -33,6 +33,7 @@ export interface StepsFocusRequest {
 export interface StepsPaneProps {
   projectPath: string;
   transport: ProjectsMgrTransport;
+  isActive?: boolean;
   projectChangeNonce: number;
   focusRequest?: StepsFocusRequest | null;
   onJumpToGitCommit?: (oid: string) => void;

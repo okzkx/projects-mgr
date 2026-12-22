@@ -32,6 +32,7 @@ export interface FileFocusRequest {
 export interface FilesPaneProps {
   projectPath: string;
   transport: ProjectsMgrTransport;
+  isActive?: boolean;
   projectChangeNonce: number;
   compactMode?: boolean;
   focusRequest?: FileFocusRequest | null;
