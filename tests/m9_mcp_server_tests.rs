@@ -358,3 +358,72 @@ fn m9_end_to_end_stdio_mcp_server_handshake_resources_and_three_topics() {
     let status = child.wait().expect("等待 MCP 子进程退出失败");
     assert!(status.success(), "MCP 子进程应以退出码 0 优雅退出: {status}");
 }
+
+#[test]
+fn m14_projects_mgr_mcp_binary_supports_cli_subcommands_and_json_output() {
+    let tmp = TempDir::new().unwrap();
+    let state_dir = tmp.path().join("cli-bin-state");
+    let repo_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_str = repo_dir.to_string_lossy().to_string();
+    let bin = env!("CARGO_BIN_EXE_projects-mgr-mcp");
+
+    // 1. help
+    let help = Command::new(bin).arg("help").output().expect("运行 help 失败");
+    assert!(help.status.success());
+    let help_stdout = String::from_utf8(help.stdout).unwrap();
+    assert!(help_stdout.contains("list"));
+    assert!(help_stdout.contains("summary"));
+    assert!(help_stdout.contains("--mcp"));
+
+    // 2. list --json（空隔离目录返回 0 个项目，合法 JSON）
+    let list_empty = Command::new(bin)
+        .args(["list", "--json", &format!("--state-dir={}", state_dir.display())])
+        .output()
+        .expect("运行 list --json 失败");
+    assert!(list_empty.status.success());
+    let list_val: Value =
+        serde_json::from_slice(&list_empty.stdout).expect("list --json 应返回合法 JSON");
+    assert_eq!(list_val["count"], 0);
+
+    // 3. summary <repo> --json
+    let summary = Command::new(bin)
+        .args(["summary", &repo_str, "--json"])
+        .output()
+        .expect("运行 summary --json 失败");
+    assert!(summary.status.success());
+    let summary_val: Value =
+        serde_json::from_slice(&summary.stdout).expect("summary --json 应返回合法 JSON");
+    assert_eq!(summary_val["exists"], true);
+    assert_eq!(summary_val["summary"]["git"]["is_repo"], true);
+    assert_eq!(summary_val["summary"]["steps"]["has_steps_dir"], true);
+
+    // 4. steps <repo> --json
+    let steps = Command::new(bin)
+        .args(["steps", &repo_str, "--json"])
+        .output()
+        .expect("运行 steps --json 失败");
+    assert!(steps.status.success());
+    let steps_val: Value =
+        serde_json::from_slice(&steps.stdout).expect("steps --json 应返回合法 JSON");
+    assert_eq!(steps_val["found"], true);
+    assert!(steps_val["stats"]["totalSteps"].as_u64().unwrap() >= 14);
+
+    // 5. git <repo> --json
+    let git = Command::new(bin)
+        .args(["git", &repo_str, "--json"])
+        .output()
+        .expect("运行 git --json 失败");
+    assert!(git.status.success());
+    let git_val: Value =
+        serde_json::from_slice(&git.stdout).expect("git --json 应返回合法 JSON");
+    assert_eq!(git_val["isRepo"], true);
+    assert!(git_val["working"]["counts"].is_object());
+
+    // 6. 不存在的目录返回非 0 退出码
+    let missing_dir = tmp.path().join("definitely_does_not_exist_14");
+    let bad = Command::new(bin)
+        .args(["summary", &missing_dir.to_string_lossy()])
+        .output()
+        .expect("运行不存在目录 summary 失败");
+    assert!(!bad.status.success(), "不存在目录应返回非 0 退出码");
+}

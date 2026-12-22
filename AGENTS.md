@@ -17,7 +17,7 @@
 
 - **开发步骤路径单一约定**：本软件运行时只识别 `<项目根>/.agents/steps`，不回退扫描其他历史步骤路径；本工程自身全部步骤文档也统一落在 `.agents/steps/`。
 - **多宿主解耦红线**：纯 Rust 核心根包（`src/`，含 `src/mcp/` 无头 stdio MCP Server）严禁出现 `tauri::` 或 GPUI 依赖；前端 `ui/src/` 仅允许 `ui/src/transport/tauriTransport.ts` 与 `ui/src/host/tauriHostBridge.ts` 导入 `@tauri-apps/`，仅允许 `ui/src/transport/mcpAppTransport.ts`、`ui/src/host/agyHostBridge.ts` 与 `ui/src/agy-main.tsx` 导入 `@modelcontextprotocol/ext-apps`；组件样式严格限定在 `.pm-root` 命名空间内（桌面整页样式仅放 `ui/src/desktop-host.css`）。
-- **AGY 插件形态约定**：根目录提供 `plugin.json`、`mcp_config.json`（经 `scripts/launch-mcp.mjs` 启动编译后的 `projects-mgr-mcp`）、`assets/logo.svg`、`skills/projects-mgr/SKILL.md` 与 `hooks.json` / `hooks/track-workspace.mjs`；通过 `scripts/link-agy-plugin.ps1` 构建并幂等链接进 `~/.gemini/config/plugins.json`（严禁手改 `~/.gemini/config/config.json` 或将 `target/`、`dist/` 产物提交进 Git）。
+- **AGY 插件形态约定**：根目录提供 `plugin.json`、`mcp_config.json`（直接拉起编译后的纯 Rust 无头二进制 `./target/release/projects-mgr-mcp.exe`，不经过常驻 Node 包装进程）、`assets/logo.svg`、`skills/projects-mgr/SKILL.md` 与 `hooks.json` / `hooks/track-workspace.mjs`；通过 `scripts/build-release.ps1`（`npm run build:release`）按内容指纹一键增量构建双端产物（含运行中 `.exe` 锁 `.old` 避让），并通过 `scripts/link-agy-plugin.ps1` 增量构建并幂等链接进 `~/.gemini/config/plugins.json`（严禁手改 `~/.gemini/config/config.json` 或将 `target/`、`dist/` 产物提交进 Git）。
 - **两级分支与文档粒度**：大步骤 `N` 与分段 `N.M` 建目录与独立文档（`N-中文名/`、`N.M-中文名/`），小步骤 `N.M.K` 不单独建文档或子目录，其任务摘要记在所属 `N.M` 文档、改动细节写入 `step/<N.M>` 分支上的 `type(<N.M.K>): 摘要` 提交正文。
 - **全程大白话**：路线图、步骤/段 README、施工计划、登记处以及 Git 提交说明都用普通人一眼能看懂的大白话写清楚，不堆砌术语或代码符号墙。
 - **安全与隐私红线**：严禁把任何 API Key、凭据、会话临时产物或 Harness 运行态（缓存、数据库、日志）写入本仓库。

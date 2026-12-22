@@ -4,8 +4,8 @@ kind: step
 id: 14
 title: MCP直启瘦身与CLI子命令及增量构建
 milestone: M14
-status: planned
-status_label: 已立案待开工
+status: completed
+status_label: 全段收官
 summary: 砍掉 Antigravity 插件中常驻的 Node 包装进程改为直接拉起纯 Rust MCP 二进制，为双端二进制补齐实用 CLI 子命令，并落地按内容指纹判断改动的一键增量 Release 编译脚本
 updated_at: "2026-12-22"
 docs:
@@ -16,7 +16,7 @@ docs:
 
 # 步骤 14：MCP 直启瘦身与 CLI 子命令及增量构建
 
-> 状态：**⬜ 已立案待开工（2026-12-22）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
+> 状态：**✅ 全段收官（2026-12-22）** ｜ 对应[执行路线图](../学习目标实现步骤.md)
 
 完整保留 Antigravity（AGY）内嵌可视化工作台与全部 MCP 工具能力，砍掉中间常驻的 Node.js 包装进程以直接降低内存占用，同时在纯 Rust 二进制中补齐可直接从终端调用的 CLI 子命令，并提供一套真正“只有改动才重新编译”的一键增量 Release 构建脚本；本步骤不破坏既有双宿解耦边界，也不改动任何 API Key / DPAPI 安全红线。
 
@@ -41,14 +41,14 @@ docs:
 
 ## 结果
 
-尚未开工（2026-12-22 已立案）。
+全段收官（2026-12-22）：步骤 14 全部 2 个分段（`14.1`～`14.2`，6 个小步）均已收官验收。`mcp_config.json` 已切至直启纯 Rust 二进制 `./target/release/projects-mgr-mcp.exe` 并删除冗余常驻 `scripts/launch-mcp.mjs`，完整保留 Antigravity 内嵌可视化面板与 76 项工具；纯 Rust 根库及双端二进制已补齐 `list`/`summary`/`steps`/`git`/`probe`/`help` 与 `--json` 只读 CLI 子命令；`scripts/build-release.ps1`（`npm run build:release`）与 `scripts/link-agy-plugin.ps1` 已落地四产线 SHA-256 内容指纹一键增量构建（零改动 `0.28s` 全跳过，运行中 `.exe` 自动改名 `.old` 无痛避让）。全仓 `tsc`、Clippy 零警告、134 项测试、双端 Release CLI 实跑、直启 MCP 握手及 `GetAllPlugins` 实时发现全部通过。
 
 ## 施工顺序
 
 | 段 | 文件夹 | 计划做什么 | 实际结果 | 状态 |
 |---|---|---|---|---|
-| 14.1 | [14.1-MCP直启去Node壳与CLI子命令补齐](14.1-MCP直启去Node壳与CLI子命令补齐/README.md) | 纯 Rust 补齐 `list`/`summary`/`steps`/`git`/`probe` CLI 子命令接入双端二进制，并将 `mcp_config.json` 改为直启 `projects-mgr-mcp.exe` 砍掉常驻 Node 壳 | 尚未开工 | ⬜ 待开工 |
-| 14.2 | [14.2-一键增量编译构建脚本与全量回归终验](14.2-一键增量编译构建脚本与全量回归终验/README.md) | 落地按内容指纹判改动的 `scripts/build-release.ps1`（含 Windows 锁文件 `.old` 避让）与 `link-agy-plugin.ps1` 复用，并完成全量回归与双宿终验 | 尚未开工 | ⬜ 待开工 |
+| 14.1 | [14.1-MCP直启去Node壳与CLI子命令补齐](14.1-MCP直启去Node壳与CLI子命令补齐/README.md) | 纯 Rust 补齐 `list`/`summary`/`steps`/`git`/`probe` CLI 子命令接入双端二进制，并将 `mcp_config.json` 改为直启 `projects-mgr-mcp.exe` 砍掉常驻 Node 壳 | 已落地六大只读 CLI 子命令并切至直启纯 Rust MCP 二进制，移除常驻 Node 壳，Clippy 零警告、134 项测试与直启握手全绿 | ✅ 收官 |
+| 14.2 | [14.2-一键增量编译构建脚本与全量回归终验](14.2-一键增量编译构建脚本与全量回归终验/README.md) | 落地按内容指纹判改动的 `scripts/build-release.ps1`（含 Windows 锁文件 `.old` 避让）与 `link-agy-plugin.ps1` 复用，并完成全量回归与双宿终验 | 已落地四产线增量构建（零改动 0.28s 跳过、锁文件无痛 `.old` 避让）与 `link-agy-plugin.ps1` 复用，全仓 134 项测试与双端 Release 实跑全绿 | ✅ 收官 |
 
 ## 详细材料
 

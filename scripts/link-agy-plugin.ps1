@@ -1,7 +1,8 @@
 ﻿[CmdletBinding()]
 param(
   [switch]$SkipBuild,
-  [switch]$CheckOnly
+  [switch]$CheckOnly,
+  [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,23 +18,14 @@ function Normalize-PathKey([string]$p) {
 
 Write-Host "[projects-mgr] 仓库目录：$repoRoot"
 
-# 1. 构建双端前端（含单文件 dist/agy-app.html）与纯 Rust 无头 MCP 二进制
+# 1. 增量构建 AGY 单文件前端（dist/agy-app.html）与纯 Rust 无头 MCP 二进制（无改动自动跳过）
 if (-not $SkipBuild -and -not $CheckOnly) {
-  Push-Location $repoRoot
-  try {
-    Write-Host "[projects-mgr] 正在构建前端（npm run build:all）..."
-    npm run build:all
-    if ($LASTEXITCODE -ne 0) {
-      throw "npm run build:all 失败（exit=$LASTEXITCODE）"
-    }
-
-    Write-Host "[projects-mgr] 正在构建纯 Rust 无头 MCP Server（cargo build --release --bin projects-mgr-mcp）..."
-    cargo build --release --bin projects-mgr-mcp
-    if ($LASTEXITCODE -ne 0) {
-      throw "cargo build --release --bin projects-mgr-mcp 失败（exit=$LASTEXITCODE）"
-    }
-  } finally {
-    Pop-Location
+  $incScript = Join-Path $PSScriptRoot 'build-release.ps1'
+  Write-Host "[projects-mgr] 正在增量构建 AGY 插件产物（agy, mcp）..."
+  $LASTEXITCODE = 0
+  & $incScript -Target @('agy', 'mcp') -Force:$Force
+  if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+    throw "增量构建 scripts/build-release.ps1 失败（exit=$LASTEXITCODE）"
   }
 }
 

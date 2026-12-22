@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "projects-mgr": {
-      "command": "node",
+      "command": "./target/release/projects-mgr-mcp.exe",
       "args": [
-        "${PLUGIN_ROOT}/scripts/launch-mcp.mjs",
+        "--mcp",
         "--plugin-root=${PLUGIN_ROOT}",
         "--data_dir=${PLUGIN_DATA}"
       ]
