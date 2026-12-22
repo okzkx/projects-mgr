@@ -47,6 +47,8 @@ pub struct CliOptions {
     pub target_dir: Option<PathBuf>,
     pub initial_topic: Option<ActiveTopic>,
     pub state_dir: Option<PathBuf>,
+    #[serde(default)]
+    pub cache_dir: Option<PathBuf>,
     pub open_file: Option<String>,
     pub search_query: Option<String>,
     pub git_tab: Option<String>,
@@ -171,6 +173,22 @@ impl CliOptions {
                 let norm = normalize_project_path(val);
                 if !norm.is_empty() {
                     opts.state_dir = Some(PathBuf::from(norm));
+                }
+            } else if arg == "--cache-dir" || arg == "--cache_dir" {
+                if let Some(val) = items.get(idx + 1) {
+                    let norm = normalize_project_path(val);
+                    if !norm.is_empty() {
+                        opts.cache_dir = Some(PathBuf::from(norm));
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg
+                .strip_prefix("--cache-dir=")
+                .or_else(|| arg.strip_prefix("--cache_dir="))
+            {
+                let norm = normalize_project_path(val);
+                if !norm.is_empty() {
+                    opts.cache_dir = Some(PathBuf::from(norm));
                 }
             } else if arg == "--open-file" {
                 if let Some(val) = items.get(idx + 1) {
