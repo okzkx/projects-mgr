@@ -2,6 +2,7 @@
 
 pub mod atomic;
 pub mod cache;
+pub mod fingerprint;
 pub mod importer;
 pub mod registry;
 pub mod scanner;
@@ -11,6 +12,10 @@ pub use cache::{
     CACHE_FORMAT_VERSION, CacheEnvelope, CachedSummariesEnvelope, DEFAULT_MAX_CACHE_BYTES,
     DEFAULT_MAX_CACHED_REPOS, SHARED_CACHE_ENV_VAR, SharedCache, SharedCacheStatsDto,
     configure_process_shared_cache_dir, default_shared_cache, resolve_shared_cache_dir,
+};
+pub use fingerprint::{
+    GitFastFingerprint, compute_git_fast_fingerprint, compute_steps_dir_sha256_u64,
+    compute_steps_fingerprint, resolve_git_dirs,
 };
 
 pub use importer::{
