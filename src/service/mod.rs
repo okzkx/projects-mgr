@@ -2,6 +2,7 @@
 
 pub mod ai;
 pub mod auto_commit;
+pub mod cache_hub;
 pub mod files;
 pub mod git;
 pub mod navigation;

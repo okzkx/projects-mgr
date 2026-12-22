@@ -534,6 +534,7 @@ pub fn execute_cli_command(
             }
             let ws = steps_load_workspace(&StepsWorkspaceReq {
                 repo_path: target.clone(),
+                ..Default::default()
             })?;
             if opts.json_output {
                 return Ok(serde_json::to_string_pretty(&ws)?);

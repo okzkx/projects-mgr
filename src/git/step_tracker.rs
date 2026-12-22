@@ -5,6 +5,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use crate::git::branches::list_branches;
 use crate::git::runner::{is_git_repo, run_git_text};
 use crate::steps::StepsWorkspaceData;
@@ -17,7 +19,7 @@ pub enum MergeTarget {
 }
 
 /// 步骤或分段关联的 Git 分支与合入状态
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct StepBranchLink {
     pub branch_name: Option<String>,
     pub is_current: bool,
@@ -29,7 +31,7 @@ pub struct StepBranchLink {
 }
 
 /// 单个 `N.M.K` 小步任务对应的 Git 提交记录
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskCommitLink {
     pub oid: String,
     pub short_oid: String,
@@ -39,7 +41,7 @@ pub struct TaskCommitLink {
 }
 
 /// Git 提交图谱与详情页上可点击跳回开发步骤的暖色徽章
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CommitStepBadge {
     StepMerge {
         step_id: u32,
@@ -90,7 +92,7 @@ impl CommitStepBadge {
 }
 
 /// 单个项目的步骤↔Git 完整关联追踪快照
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StepGitTrackerData {
     pub is_git_repo: bool,
     pub current_branch: Option<String>,
