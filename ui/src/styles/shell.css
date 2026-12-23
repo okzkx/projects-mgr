@@ -702,10 +702,13 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 280px;
+  max-width: 320px;
+  overflow: hidden;
 }
 
 .pm-root .pm-active-name {
+  min-width: 0;
+  flex: 0 1 auto;
   font-weight: 600;
   color: var(--fg-primary);
   overflow: hidden;
@@ -2249,10 +2252,16 @@
   animation: pm-spin 0.9s linear infinite;
 }
 
-/* 窄屏 Aux Pane（420px–780px）及桌面 130% 缩放紧凑适配：防顶栏溢出与单列卡片收敛 */
-@media (max-width: 1480px) {
+/* 窄屏 Aux Pane（420px–780px）及桌面 130% 缩放紧凑适配：防顶栏溢出、保障左侧项目名与拖拽留白 */
+@media (max-width: 1640px) {
   .pm-root .pm-topbar.has-win-controls.has-active-project .pm-brand,
   .pm-root .pm-topbar.has-win-controls.has-active-project .pm-crumb-sep {
+    display: none;
+  }
+}
+
+@media (max-width: 1460px) {
+  .pm-root .pm-topbar.has-win-controls .pm-topbar-pill {
     display: none;
   }
 }

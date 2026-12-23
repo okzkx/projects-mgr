@@ -188,18 +188,27 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {activeProject.name}
               </span>
               {activeSummary?.git.is_repo && activeSummary.git.branch && (
-                <span className="pm-pill pm-mono" title="当前 Git 分支">
+                <span
+                  className="pm-pill pm-mono pm-topbar-pill pm-topbar-pill-branch"
+                  title="当前 Git 分支"
+                >
                   <IconBranch size={11} />
                   {activeSummary.git.branch}
                 </span>
               )}
               {dirtyCount > 0 && (
-                <span className="pm-pill is-dirty pm-mono" title="未提交变更文件数">
+                <span
+                  className="pm-pill is-dirty pm-mono pm-topbar-pill pm-topbar-pill-dirty"
+                  title="未提交变更文件数"
+                >
                   {dirtyCount} 改
                 </span>
               )}
               {activeSummary?.steps.has_steps_dir && (
-                <span className="pm-pill is-accent pm-mono" title="开发步骤已完成段 / 总段数">
+                <span
+                  className="pm-pill is-accent pm-mono pm-topbar-pill pm-topbar-pill-steps"
+                  title="开发步骤已完成段 / 总段数"
+                >
                   {activeSummary.steps.completed_segments}/{activeSummary.steps.total_segments}段
                 </span>
               )}
