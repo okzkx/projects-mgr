@@ -587,6 +587,69 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* 桌面端无边框自定义集成标题栏：最右侧窗口按钮贴紧窗边，空白区域支持拖拽与双击最大化 */
+.pm-root .pm-topbar.has-win-controls {
+  gap: 8px;
+  padding: 0 0 0 8px;
+}
+
+.pm-root .pm-topbar.has-win-controls .pm-topbar-right {
+  gap: 5px;
+}
+
+.pm-root .pm-topbar.has-win-controls .pm-topic-tab {
+  padding: 0 8px;
+}
+
+.pm-root .pm-topbar.has-win-controls .pm-btn {
+  padding: 0 8px;
+}
+
+.pm-root .pm-win-controls {
+  flex: none;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: stretch;
+  margin-left: 2px;
+  padding-left: 2px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.pm-root .pm-win-btn {
+  width: 36px;
+  min-height: 36px;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.pm-root .pm-win-btn:hover {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+
+.pm-root .pm-win-btn:active {
+  background: color-mix(in srgb, var(--fg-primary) 11%, transparent);
+}
+
+.pm-root .pm-win-btn.is-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+
+.pm-root .pm-win-btn.is-close:active {
+  background: #a92316;
+  color: #ffffff;
+}
+
 .pm-root .pm-topbar-left,
 .pm-root .pm-topbar-center,
 .pm-root .pm-topbar-right {
@@ -2186,18 +2249,26 @@
   animation: pm-spin 0.9s linear infinite;
 }
 
-/* 窄屏 Aux Pane（420px–780px）响应式适配：防顶栏溢出与单列卡片收敛 */
+/* 窄屏 Aux Pane（420px–780px）及桌面 130% 缩放紧凑适配：防顶栏溢出与单列卡片收敛 */
+@media (max-width: 1480px) {
+  .pm-root .pm-topbar.has-win-controls.has-active-project .pm-brand,
+  .pm-root .pm-topbar.has-win-controls.has-active-project .pm-crumb-sep {
+    display: none;
+  }
+}
+
 @media (max-width: 1360px) {
   .pm-root .pm-topbar {
     gap: 6px;
     padding: 0 8px;
   }
 
-  .pm-root .pm-brand {
-    display: none;
+  .pm-root .pm-topbar.has-win-controls {
+    padding: 0 0 0 8px;
   }
 
-  .pm-root .pm-crumb-sep {
+  .pm-root .pm-topbar.has-active-project .pm-brand,
+  .pm-root .pm-topbar.has-active-project .pm-crumb-sep {
     display: none;
   }
 
@@ -2223,10 +2294,32 @@
     padding: 5px 8px;
   }
 
+  .pm-root .pm-topbar.has-win-controls {
+    padding: 0 0 5px 8px;
+  }
+
   .pm-root .pm-topbar-left,
   .pm-root .pm-topbar-right {
     flex: 0 1 auto;
     flex-wrap: wrap;
+  }
+
+  .pm-root .pm-topbar.has-win-controls .pm-topbar-left {
+    order: 1;
+    flex: 1 1 auto;
+    padding-top: 4px;
+  }
+
+  .pm-root .pm-topbar.has-win-controls .pm-topbar-right {
+    order: 2;
+    padding-top: 4px;
+  }
+
+  .pm-root .pm-topbar.has-win-controls .pm-win-controls {
+    order: 2;
+    align-self: flex-start;
+    height: 36px;
+    margin-left: 2px;
   }
 
   .pm-root .pm-topbar-center {
@@ -2234,6 +2327,10 @@
     width: 100%;
     justify-content: flex-start;
     overflow-x: auto;
+  }
+
+  .pm-root .pm-topbar.has-win-controls .pm-topbar-center {
+    padding-right: 8px;
   }
 
   .pm-root .pm-active-crumb {

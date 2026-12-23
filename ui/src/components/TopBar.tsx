@@ -19,6 +19,10 @@ import {
   IconRefresh,
   IconSidebar,
   IconSteps,
+  IconWinClose,
+  IconWinMaximize,
+  IconWinMinimize,
+  IconWinRestore,
 } from './Icons';
 
 interface TopBarProps {
@@ -50,6 +54,11 @@ interface TopBarProps {
   showAiChatToggle?: boolean;
   chatDrawerOpen?: boolean;
   onToggleChatDrawer?: () => void;
+  showWindowControls?: boolean;
+  windowMaximized?: boolean;
+  onMinimizeWindow?: () => void;
+  onToggleMaximizeWindow?: () => void;
+  onCloseWindow?: () => void;
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
@@ -87,6 +96,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   showAiChatToggle = false,
   chatDrawerOpen = false,
   onToggleChatDrawer,
+  showWindowControls = false,
+  windowMaximized = false,
+  onMinimizeWindow,
+  onToggleMaximizeWindow,
+  onCloseWindow,
 }) => {
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const zoomWrapRef = useRef<HTMLDivElement | null>(null);
@@ -119,8 +133,15 @@ export const TopBar: React.FC<TopBarProps> = ({
       activeSummary.git.conflicts
     : 0;
 
+  const dragRegionOff = showWindowControls ? 'false' : undefined;
+
   return (
-    <header className="pm-topbar">
+    <header
+      className={`pm-topbar ${showWindowControls ? 'has-win-controls' : ''} ${
+        activeProject ? 'has-active-project' : ''
+      }`}
+      data-tauri-drag-region={showWindowControls ? 'deep' : undefined}
+    >
       <div className="pm-topbar-left">
         <button
           type="button"
@@ -188,7 +209,11 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <nav className="pm-topbar-center" aria-label="工作台专题切换">
-        <div className="pm-topic-tabs" role="tablist">
+        <div
+          className="pm-topic-tabs"
+          role="tablist"
+          data-tauri-drag-region={dragRegionOff}
+        >
           <button
             type="button"
             role="tab"
@@ -256,7 +281,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
 
         {showZoomControl && onChangeZoom && (
-          <div className="pm-zoom-wrap" ref={zoomWrapRef}>
+          <div
+            className="pm-zoom-wrap"
+            ref={zoomWrapRef}
+            data-tauri-drag-region={dragRegionOff}
+          >
             <div className="pm-zoom-capsule" role="group" aria-label="界面缩放比例">
               <button
                 type="button"
@@ -323,7 +352,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
 
         {showThemeSwitch && (
-          <div className="pm-theme-switch" role="radiogroup" aria-label="切换主题">
+          <div
+            className="pm-theme-switch"
+            role="radiogroup"
+            aria-label="切换主题"
+            data-tauri-drag-region={dragRegionOff}
+          >
             {THEME_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
@@ -381,6 +415,43 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span>添加项目</span>
         </button>
       </div>
+
+      {showWindowControls && (
+        <div
+          className="pm-win-controls"
+          role="group"
+          aria-label="窗口控制"
+          data-tauri-drag-region="false"
+        >
+          <button
+            type="button"
+            className="pm-win-btn"
+            onClick={onMinimizeWindow}
+            title="最小化"
+            aria-label="最小化窗口"
+          >
+            <IconWinMinimize size={12} />
+          </button>
+          <button
+            type="button"
+            className="pm-win-btn"
+            onClick={onToggleMaximizeWindow}
+            title={windowMaximized ? '向下还原' : '最大化'}
+            aria-label={windowMaximized ? '向下还原窗口' : '最大化窗口'}
+          >
+            {windowMaximized ? <IconWinRestore size={12} /> : <IconWinMaximize size={12} />}
+          </button>
+          <button
+            type="button"
+            className="pm-win-btn is-close"
+            onClick={onCloseWindow}
+            title="关闭"
+            aria-label="关闭窗口"
+          >
+            <IconWinClose size={12} />
+          </button>
+        </div>
+      )}
     </header>
   );
 };

@@ -154,3 +154,69 @@ export const IconPush: React.FC<IconProps> = ({ size = 13, className }) => (
     <path d="M3.25 13.5h9.5" />
   </svg>
 );
+
+export const IconWinMinimize: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.15}
+    strokeLinecap="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <line x1="2" y1="6" x2="10" y2="6" />
+  </svg>
+);
+
+export const IconWinMaximize: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.15}
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="2.1" y="2.1" width="7.8" height="7.8" rx="1.1" />
+  </svg>
+);
+
+export const IconWinRestore: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.15}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="2" y="3.8" width="6.2" height="6.2" rx="0.9" />
+    <path d="M4.1 3.8V2.8a0.8 0.8 0 0 1 0.8-0.8h4.3a0.8 0.8 0 0 1 0.8 0.8v4.3a0.8 0.8 0 0 1-0.8 0.8H8.2" />
+  </svg>
+);
+
+export const IconWinClose: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 12 12"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.2}
+    strokeLinecap="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
+  </svg>
+);
