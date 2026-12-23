@@ -29,6 +29,11 @@ export interface HostBridge {
   pickDirectory(title?: string, defaultPath?: string): Promise<string | null>;
   setWindowTitle(title: string): Promise<void>;
   setUiZoom?(zoom: number): Promise<number>;
+  minimizeWindow?(): Promise<void>;
+  toggleMaximizeWindow?(): Promise<boolean>;
+  closeWindow?(): Promise<void>;
+  isWindowMaximized?(): Promise<boolean>;
+  subscribeWindowMaximized?(cb: (maximized: boolean) => void): () => void;
   dispatchHostPrompt?(payload: HostPromptDispatchPayload): Promise<void>;
   openHostFile?(absPath: string): Promise<boolean>;
   getHostThemeVariables?(): Record<string, string>;
