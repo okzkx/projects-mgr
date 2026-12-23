@@ -496,13 +496,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
 }
 
 .pm-root .pane-git .commit-toggles {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .pm-root .pane-git .amend-toggle {
@@ -513,6 +516,8 @@
   color: var(--fg-secondary);
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pm-root .pane-git .amend-toggle input {
@@ -569,9 +574,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   padding: 6px 8px 4px;
   cursor: pointer;
   user-select: none;
+}
+
+.pm-root .pane-git .group-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .pm-root .pane-git .group-title {
@@ -610,10 +623,17 @@
   cursor: pointer;
   padding: 2px 5px;
   border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pm-root .pane-git .group-action:hover:not(:disabled) {
   background: var(--accent-soft);
+}
+
+.pm-root .pane-git .group-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .pm-root .pane-git .file-row {
@@ -2196,6 +2216,11 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+.pm-root .pane-git .commit-bar-actions .btn {
+  padding: 0 8px;
 }
 
 .pm-root .pane-git .btn-ai-commit {
