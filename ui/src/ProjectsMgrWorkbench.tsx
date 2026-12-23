@@ -36,7 +36,6 @@ import {
   clampUiZoom,
   pathCompareKey,
   type ActiveTopic,
-  type LegacyImportPreview,
   type ProjectSummary,
   type ThemeId,
   type UiLayoutState,
@@ -98,7 +97,6 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [legacyPreview, setLegacyPreview] = useState<LegacyImportPreview | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
   const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
@@ -237,7 +235,6 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       .then((boot) => {
         if (!active) return;
         setWorkspace(boot.workspace);
-        setLegacyPreview(boot.legacy_preview);
         const resolvedProject =
           initialProject ??
           boot.ui_state.last_selected_project ??
@@ -826,25 +823,6 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     },
     [persistUiPatch, pushToast, transport],
   );
-
-  const handleAddedBatch = useCallback(
-    async (paths: string[]) => {
-      const res = await transport.addProjectsBatch(paths);
-      setWorkspace(res.workspace);
-      setLastUpdatedAt(Date.now());
-      pushToast(`已批量加入 ${res.added_count} 个本地项目`);
-    },
-    [pushToast, transport],
-  );
-
-  const handleImportedLegacy = useCallback(async () => {
-    const res = await transport.importLegacyPlugins();
-    setWorkspace(res.workspace);
-    setLastUpdatedAt(Date.now());
-    pushToast(
-      `旧插件导入完成：新增 ${res.report.imported_count} 个，去重跳过 ${res.report.skipped_duplicate} 个`,
-    );
-  }, [pushToast, transport]);
 
   const handleChangeTheme = useCallback(
     (theme: ThemeId) => {
@@ -1587,13 +1565,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
       <AddProjectModal
         open={addModalOpen}
-        transport={transport}
         hostBridge={hostBridge}
-        initialLegacyPreview={legacyPreview}
         onClose={() => setAddModalOpen(false)}
         onAddedSingle={handleAddedSingle}
-        onAddedBatch={handleAddedBatch}
-        onImportedLegacy={handleImportedLegacy}
       />
 
       <PaletteModal

@@ -2057,7 +2057,7 @@
   max-width: 420px;
 }
 
-/* 模态弹窗（添加 / 扫描 / 导入旧插件） */
+/* 模态弹窗 */
 .pm-root .pm-modal-backdrop {
   position: absolute;
   inset: 0;
@@ -2095,30 +2095,6 @@
   font-weight: 600;
 }
 
-.pm-root .pm-modal-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 8px 14px 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.pm-root .pm-modal-tab {
-  padding: 6px 10px 8px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.pm-root .pm-modal-tab.is-active {
-  color: var(--accent);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
-}
-
 .pm-root .pm-modal-body {
   padding: 14px;
   overflow-y: auto;
@@ -2147,36 +2123,6 @@
 
 .pm-root .pm-text-input:focus {
   border-color: var(--accent);
-}
-
-.pm-root .pm-scan-list {
-  max-height: 240px;
-  overflow-y: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.pm-root .pm-scan-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.pm-root .pm-scan-row:hover {
-  background: var(--bg-hover);
-}
-
-.pm-root .pm-scan-row.is-added {
-  opacity: 0.65;
-  cursor: default;
 }
 
 .pm-root .pm-inline-error {

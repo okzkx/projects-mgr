@@ -412,7 +412,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             type="button"
             className="pm-icon-btn pm-ps-icon-btn"
             onClick={onOpenAddModal}
-            title="添加项目、批量扫描或导入旧插件"
+            title="添加本地项目"
           >
             <IconPlus size={13} />
           </button>
@@ -617,7 +617,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
           <div className="pm-sb-empty">
             <div className="pm-sb-empty-title">还没有加入任何本地项目</div>
             <div className="pm-sb-empty-desc">
-              点击上方 + 添加本地工程路径、扫描父目录两层批量加入，或一键只读导入旧插件清单。
+              点击上方 + 输入或选择本地工程文件夹路径，即可加入监控。
             </div>
             <button type="button" className="pm-btn pm-btn-primary" onClick={onOpenAddModal}>
               <IconPlus size={12} />

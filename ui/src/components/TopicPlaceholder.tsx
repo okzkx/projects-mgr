@@ -48,7 +48,7 @@ export const TopicPlaceholder: React.FC<TopicPlaceholderProps> = ({
           <div>
             <button type="button" className="pm-btn pm-btn-primary" onClick={onOpenAddModal}>
               <IconPlus size={13} />
-              <span>添加或扫描本地项目</span>
+              <span>添加本地项目</span>
             </button>
           </div>
         </div>

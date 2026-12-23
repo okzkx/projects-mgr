@@ -318,14 +318,13 @@ impl WorkspaceService {
     pub fn get_bootstrap(&self) -> Result<BootstrapDto> {
         let ui_state = self.inner.ui_store.load();
         let workspace = self.list_projects()?;
-        let legacy_preview = preview_legacy_plugins();
         Ok(BootstrapDto {
             version: env!("CARGO_PKG_VERSION").to_string(),
             data_dir: self.inner.data_dir.display().to_string(),
             startup: self.inner.startup.clone(),
             ui_state,
             workspace,
-            legacy_preview,
+            legacy_preview: LegacyImportPreview::default(),
         })
     }
 

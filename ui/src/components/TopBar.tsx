@@ -375,7 +375,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="pm-btn"
           onClick={onOpenAddModal}
-          title="添加项目、扫描父目录或导入旧插件清单"
+          title="添加本地项目"
         >
           <IconPlus size={12} />
           <span>添加项目</span>
