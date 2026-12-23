@@ -62,7 +62,7 @@ pub fn parse_fixes_markdown(raw: &str) -> Vec<FixEntry> {
         }
 
         let id = cells[0].trim_matches('`').trim().to_string();
-        if id.is_empty() {
+        if id.is_empty() || is_placeholder_fix_id(&id) {
             continue;
         }
 
@@ -123,6 +123,24 @@ pub fn parse_fixes_markdown(raw: &str) -> Vec<FixEntry> {
             .then_with(|| a.id.cmp(&b.id))
     });
     entries
+}
+
+fn is_placeholder_fix_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed
+        .chars()
+        .all(|c| matches!(c, '-' | '—' | '–' | '―' | '/' | '\\' | '·' | ' ' | '　'))
+    {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "无" | "暂无" | "暂无条目" | "none" | "n/a" | "na" | "null" | "nil"
+    )
 }
 
 fn classify_fix_status(raw: &str, fallback: FixStatus) -> FixStatus {
@@ -186,6 +204,19 @@ mod tests {
     fn parses_empty_and_populated_seven_col_fixes_registry() {
         let empty = "## 未修复\n\n（暂无条目）\n## 已关闭\n\n（无）\n";
         assert!(parse_fixes_markdown(empty).is_empty());
+
+        let placeholder_rows = "\
+## 未修复
+| 编号 | 优先级 | 分类 | 状态 | 问题与现象 | 落点 | 方向与结论 |
+|---|---|---|---|---|---|---|
+| — | — | — | — | 暂无未修复登记项 | — | — |
+
+## 部分闭环
+| 编号 | 优先级 | 分类 | 状态 | 问题与现象 | 落点 | 方向与结论 |
+|---|---|---|---|---|---|---|
+| — | — | — | — | 暂无部分闭环项 | — | — |
+";
+        assert!(parse_fixes_markdown(placeholder_rows).is_empty());
 
         let md = "\
 ## 已关闭

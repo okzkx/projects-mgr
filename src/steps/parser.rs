@@ -40,11 +40,8 @@ pub fn parse_steps_workspace_core(project_root: &Path) -> StepsWorkspaceData {
         ..Default::default()
     };
 
-    // 1. 解析路线图正本
-    let roadmap_file = ROADMAP_CANDIDATES
-        .iter()
-        .map(|name| steps_dir.join(name))
-        .find(|p| p.is_file());
+    // 1. 解析路线图正本（优先规范候选名，其次扫描根目录 `kind: roadmap`）
+    let roadmap_file = find_roadmap_file(&steps_dir);
 
     let mut roadmap_fm = FrontmatterData::default();
     if let Some(rm_path) = roadmap_file {
@@ -135,24 +132,9 @@ fn parse_step_directory(
         .map(|(_, rest)| rest)
         .unwrap_or(dir_name)
         .to_string();
-    let title = fm
-        .get("title")
-        .map(ToOwned::to_owned)
-        .or_else(|| extract_first_h1(&body))
-        .unwrap_or(fallback_title);
+    let title = resolve_readme_title(&fm, &body, &fallback_title);
     let milestone = fm.get("milestone").map(ToOwned::to_owned);
-    let raw_status = fm.get("status").unwrap_or("");
-    let raw_label = fm
-        .get("status_label")
-        .map(ToOwned::to_owned)
-        .or_else(|| extract_quote_status(&body))
-        .unwrap_or_default();
-    let status = StepStatus::from_raw(raw_status, &raw_label);
-    let status_label = if raw_label.is_empty() {
-        status.label_cn().to_string()
-    } else {
-        raw_label
-    };
+    let (status, status_label) = resolve_readme_status(&fm, &body);
     let summary = fm.get("summary").unwrap_or("").to_string();
     let updated_at = fm
         .get("updated_at")
@@ -308,23 +290,8 @@ fn parse_segment_directory(
         .map(|(_, rest)| rest)
         .unwrap_or(seg_dir_name)
         .to_string();
-    let title = fm
-        .get("title")
-        .map(ToOwned::to_owned)
-        .or_else(|| extract_first_h1(&body))
-        .unwrap_or(fallback_title);
-    let raw_status = fm.get("status").unwrap_or("");
-    let raw_label = fm
-        .get("status_label")
-        .map(ToOwned::to_owned)
-        .or_else(|| extract_quote_status(&body))
-        .unwrap_or_default();
-    let status = StepStatus::from_raw(raw_status, &raw_label);
-    let status_label = if raw_label.is_empty() {
-        status.label_cn().to_string()
-    } else {
-        raw_label
-    };
+    let title = resolve_readme_title(&fm, &body, &fallback_title);
+    let (status, status_label) = resolve_readme_status(&fm, &body);
     let summary = fm.get("summary").unwrap_or("").to_string();
     let plan_md = extract_h2_section(&body, "计划");
     let result_md = extract_h2_section(&body, "结果");
@@ -534,13 +501,72 @@ pub fn extract_h2_section(md: &str, heading_keyword: &str) -> String {
     buf.join("\n").trim().to_string()
 }
 
-fn extract_first_h1(md: &str) -> Option<String> {
+/// 查找 `.agents/steps` 下的路线图正本文件（按规范候选名优先，否则扫描根目录 `kind: roadmap`）
+pub(crate) fn find_roadmap_file(steps_dir: &Path) -> Option<PathBuf> {
+    if let Some(found) = ROADMAP_CANDIDATES
+        .iter()
+        .map(|name| steps_dir.join(name))
+        .find(|p| p.is_file())
+    {
+        return Some(found);
+    }
+
+    let entries = fs::read_dir(steps_dir).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+            && let Ok(content) = fs::read_to_string(&path)
+        {
+            let (fm, _) = split_and_parse_frontmatter(&content);
+            if fm.get("kind") == Some("roadmap") {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// 统一按 Frontmatter 优先、正文首 H1 其次、回退标题兜底提取步骤/分段标题
+pub(crate) fn resolve_readme_title(fm: &FrontmatterData, body: &str, fallback: &str) -> String {
+    fm.get("title")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| extract_first_h1(body))
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+/// 统一按 Frontmatter `status` / `status_label` 优先、正文 `> 状态：...` 引用行兜底解析状态（左右监控与详情 100% 同源）
+pub(crate) fn resolve_readme_status(fm: &FrontmatterData, body: &str) -> (StepStatus, String) {
+    let raw_status = fm.get("status").unwrap_or("");
+    let raw_label = fm
+        .get("status_label")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| extract_quote_status(body))
+        .unwrap_or_default();
+    let status = StepStatus::from_raw(raw_status, &raw_label);
+    let status_label = if raw_label.is_empty() {
+        status.label_cn().to_string()
+    } else {
+        raw_label
+    };
+    (status, status_label)
+}
+
+pub(crate) fn extract_first_h1(md: &str) -> Option<String> {
     md.lines()
         .map(str::trim)
         .find_map(|l| l.strip_prefix("# ").map(|t| t.trim().to_string()))
+        .filter(|s| !s.is_empty())
 }
 
-fn extract_quote_status(md: &str) -> Option<String> {
+pub(crate) fn extract_quote_status(md: &str) -> Option<String> {
     md.lines().map(str::trim).find_map(|l| {
         if l.starts_with('>') && l.contains("状态") {
             Some(l.to_string())
@@ -550,7 +576,7 @@ fn extract_quote_status(md: &str) -> Option<String> {
     })
 }
 
-fn parse_step_dir_number(dir_name: &str) -> Option<u32> {
+pub(crate) fn parse_step_dir_number(dir_name: &str) -> Option<u32> {
     let (prefix, _) = dir_name.split_once('-')?;
     if prefix.is_empty() || !prefix.chars().all(|c| c.is_ascii_digit()) {
         return None;
@@ -558,7 +584,7 @@ fn parse_step_dir_number(dir_name: &str) -> Option<u32> {
     prefix.parse::<u32>().ok()
 }
 
-fn parse_segment_dir_id(dir_name: &str) -> Option<(u32, u32, String)> {
+pub(crate) fn parse_segment_dir_id(dir_name: &str) -> Option<(u32, u32, String)> {
     let (prefix, _) = dir_name.split_once('-')?;
     let (maj_s, min_s) = prefix.split_once('.')?;
     if maj_s.is_empty()

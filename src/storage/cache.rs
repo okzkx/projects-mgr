@@ -18,8 +18,8 @@ use crate::model::{ProjectSummary, normalize_project_path, path_compare_key};
 use crate::storage::APP_DATA_DIR_NAME;
 use crate::storage::atomic::atomic_write_json_no_backup;
 
-/// 当前共享缓存结构版本号；不匹配时自动视作未命中并就地重建
-pub const CACHE_FORMAT_VERSION: u32 = 1;
+/// 当前共享缓存结构版本号；不匹配时自动视作未命中并原地删除旧文件重建
+pub const CACHE_FORMAT_VERSION: u32 = 2;
 
 /// 共享缓存根目录环境变量覆盖名
 pub const SHARED_CACHE_ENV_VAR: &str = "PROJECTS_MGR_CACHE_DIR";
@@ -99,7 +99,7 @@ pub fn resolve_shared_cache_dir(explicit_override: Option<&Path>) -> Result<Path
             .context("无法定位系统本地应用数据目录")?
             .join(APP_DATA_DIR_NAME)
             .join("shared-cache")
-            .join(format!("v{CACHE_FORMAT_VERSION}"))
+            .join("v1")
     };
 
     fs::create_dir_all(&dir)

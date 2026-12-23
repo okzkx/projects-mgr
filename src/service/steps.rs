@@ -644,10 +644,12 @@ pub fn steps_load_workspace_with_cache(
         }
     });
 
-    let progress_pct = if total_segments == 0 {
-        0
-    } else {
+    let progress_pct = if total_segments > 0 {
         ((completed_segments as f64 / total_segments as f64) * 100.0).round() as u32
+    } else if !steps_dto.is_empty() {
+        ((completed_steps as f64 / steps_dto.len() as f64) * 100.0).round() as u32
+    } else {
+        0
     };
 
     let stats = StepsStatsDto {
