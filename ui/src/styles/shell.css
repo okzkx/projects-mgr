@@ -360,11 +360,18 @@
   border-radius: 99px;
   background: var(--bg-elevated);
   overflow: hidden;
+  display: flex;
+  gap: 1px;
 }
 
 .pm-root .pm-ov-bar-fill {
   height: 100%;
   background: var(--st-done);
+}
+
+.pm-root .pm-ov-bar-active {
+  height: 100%;
+  background: var(--st-active);
 }
 
 .pm-root .pm-ov-no-steps {
@@ -1522,22 +1529,23 @@
   border-radius: 99px;
   background: color-mix(in srgb, var(--fg-muted) 20%, transparent);
   overflow: hidden;
+  display: flex;
+  gap: 1px;
   flex-shrink: 0;
 }
 
-.pm-root .pm-pc-progress-fill {
+.pm-root .pm-pc-progress-seg {
   display: block;
   height: 100%;
-  border-radius: 99px;
-  background: var(--st-planned);
+  transition: width 0.25s ease;
 }
 
-.pm-root .pm-pc-progress-fill.is-in_progress {
-  background: var(--st-active);
-}
-
-.pm-root .pm-pc-progress-fill.is-completed {
+.pm-root .pm-pc-progress-seg.is-done {
   background: var(--st-done);
+}
+
+.pm-root .pm-pc-progress-seg.is-active {
+  background: var(--st-active);
 }
 
 .pm-root .pm-pc-pct {
