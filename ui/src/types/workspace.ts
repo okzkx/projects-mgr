@@ -186,6 +186,14 @@ export interface ProjectUpdatedEvent {
   state_signature: StateSignatureDto;
 }
 
+export interface SharedCacheStatsDto {
+  cacheDir: string;
+  repoCount: number;
+  entryCount: number;
+  totalBytes: number;
+  hasSummariesCache: boolean;
+}
+
 export function pathCompareKey(raw: string | null | undefined): string {
   if (!raw) return '';
   let norm = raw.trim().replace(/\//g, '\\');

@@ -475,24 +475,6 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                 />
                 <span>Push</span>
               </label>
-              {onRunAiWorkflow && (
-                <button
-                  type="button"
-                  className="group-action"
-                  disabled={busy || staged.length === 0}
-                  onClick={() =>
-                    onRunAiWorkflow({
-                      kind: 'git_commit_msg',
-                      stepContext:
-                        stepContext?.segmentId ??
-                        (stepContext?.stepId ? `步骤 ${stepContext.stepId}` : null),
-                    })
-                  }
-                  title="仅读取已暂存 Diff 生成规范中文提交语，自动回填输入框不自动提交"
-                >
-                  生成提交语
-                </button>
-              )}
             </div>
             <div className="commit-bar-actions">
               {onStartAutoCommit && (totalDirty > 0 || autoCommitJob?.status === 'running') && (
@@ -607,17 +589,38 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                     <span className="count-pill">{staged.length}</span>
                   </span>
                   {staged.length > 0 && (
-                    <button
-                      type="button"
-                      className="group-action"
-                      disabled={busy}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void onUnstage([], true);
-                      }}
-                    >
-                      全部取消
-                    </button>
+                    <div className="group-header-actions">
+                      {onRunAiWorkflow && (
+                        <button
+                          type="button"
+                          className="group-action"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRunAiWorkflow({
+                              kind: 'git_commit_msg',
+                              stepContext:
+                                stepContext?.segmentId ??
+                                (stepContext?.stepId ? `步骤 ${stepContext.stepId}` : null),
+                            });
+                          }}
+                          title="仅读取已暂存 Diff 生成规范中文提交语，自动回填输入框不自动提交"
+                        >
+                          生成提交语
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="group-action"
+                        disabled={busy}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void onUnstage([], true);
+                        }}
+                      >
+                        全部取消
+                      </button>
+                    </div>
                   )}
                 </div>
                 {!collapsed.staged && renderSectionContent('staged', staged, stagedTree)}

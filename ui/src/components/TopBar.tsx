@@ -19,6 +19,10 @@ import {
   IconRefresh,
   IconSidebar,
   IconSteps,
+  IconWinClose,
+  IconWinMaximize,
+  IconWinMinimize,
+  IconWinRestore,
 } from './Icons';
 
 interface TopBarProps {
@@ -50,6 +54,11 @@ interface TopBarProps {
   showAiChatToggle?: boolean;
   chatDrawerOpen?: boolean;
   onToggleChatDrawer?: () => void;
+  showWindowControls?: boolean;
+  windowMaximized?: boolean;
+  onMinimizeWindow?: () => void;
+  onToggleMaximizeWindow?: () => void;
+  onCloseWindow?: () => void;
 }
 
 const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
@@ -87,6 +96,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   showAiChatToggle = false,
   chatDrawerOpen = false,
   onToggleChatDrawer,
+  showWindowControls = false,
+  windowMaximized = false,
+  onMinimizeWindow,
+  onToggleMaximizeWindow,
+  onCloseWindow,
 }) => {
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const zoomWrapRef = useRef<HTMLDivElement | null>(null);
@@ -119,8 +133,15 @@ export const TopBar: React.FC<TopBarProps> = ({
       activeSummary.git.conflicts
     : 0;
 
+  const dragRegionOff = showWindowControls ? 'false' : undefined;
+
   return (
-    <header className="pm-topbar">
+    <header
+      className={`pm-topbar ${showWindowControls ? 'has-win-controls' : ''} ${
+        activeProject ? 'has-active-project' : ''
+      }`}
+      data-tauri-drag-region={showWindowControls ? 'deep' : undefined}
+    >
       <div className="pm-topbar-left">
         <button
           type="button"
@@ -167,18 +188,27 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {activeProject.name}
               </span>
               {activeSummary?.git.is_repo && activeSummary.git.branch && (
-                <span className="pm-pill pm-mono" title="当前 Git 分支">
+                <span
+                  className="pm-pill pm-mono pm-topbar-pill pm-topbar-pill-branch"
+                  title="当前 Git 分支"
+                >
                   <IconBranch size={11} />
                   {activeSummary.git.branch}
                 </span>
               )}
               {dirtyCount > 0 && (
-                <span className="pm-pill is-dirty pm-mono" title="未提交变更文件数">
+                <span
+                  className="pm-pill is-dirty pm-mono pm-topbar-pill pm-topbar-pill-dirty"
+                  title="未提交变更文件数"
+                >
                   {dirtyCount} 改
                 </span>
               )}
               {activeSummary?.steps.has_steps_dir && (
-                <span className="pm-pill is-accent pm-mono" title="开发步骤已完成段 / 总段数">
+                <span
+                  className="pm-pill is-accent pm-mono pm-topbar-pill pm-topbar-pill-steps"
+                  title="开发步骤已完成段 / 总段数"
+                >
                   {activeSummary.steps.completed_segments}/{activeSummary.steps.total_segments}段
                 </span>
               )}
@@ -188,7 +218,11 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <nav className="pm-topbar-center" aria-label="工作台专题切换">
-        <div className="pm-topic-tabs" role="tablist">
+        <div
+          className="pm-topic-tabs"
+          role="tablist"
+          data-tauri-drag-region={dragRegionOff}
+        >
           <button
             type="button"
             role="tab"
@@ -269,7 +303,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         {showZoomControl && onChangeZoom && (
-          <div className="pm-zoom-wrap" ref={zoomWrapRef}>
+          <div
+            className="pm-zoom-wrap"
+            ref={zoomWrapRef}
+            data-tauri-drag-region={dragRegionOff}
+          >
             <div className="pm-zoom-capsule" role="group" aria-label="界面缩放比例">
               <button
                 type="button"
@@ -336,7 +374,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
 
         {showThemeSwitch && (
-          <div className="pm-theme-switch" role="radiogroup" aria-label="切换主题">
+          <div
+            className="pm-theme-switch"
+            role="radiogroup"
+            aria-label="切换主题"
+            data-tauri-drag-region={dragRegionOff}
+          >
             {THEME_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
@@ -388,12 +431,49 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="pm-btn"
           onClick={onOpenAddModal}
-          title="添加项目、扫描父目录或导入旧插件清单"
+          title="添加本地项目"
         >
           <IconPlus size={12} />
           <span>添加项目</span>
         </button>
       </div>
+
+      {showWindowControls && (
+        <div
+          className="pm-win-controls"
+          role="group"
+          aria-label="窗口控制"
+          data-tauri-drag-region="false"
+        >
+          <button
+            type="button"
+            className="pm-win-btn"
+            onClick={onMinimizeWindow}
+            title="最小化"
+            aria-label="最小化窗口"
+          >
+            <IconWinMinimize size={12} />
+          </button>
+          <button
+            type="button"
+            className="pm-win-btn"
+            onClick={onToggleMaximizeWindow}
+            title={windowMaximized ? '向下还原' : '最大化'}
+            aria-label={windowMaximized ? '向下还原窗口' : '最大化窗口'}
+          >
+            {windowMaximized ? <IconWinRestore size={12} /> : <IconWinMaximize size={12} />}
+          </button>
+          <button
+            type="button"
+            className="pm-win-btn is-close"
+            onClick={onCloseWindow}
+            title="关闭"
+            aria-label="关闭窗口"
+          >
+            <IconWinClose size={12} />
+          </button>
+        </div>
+      )}
     </header>
   );
 };

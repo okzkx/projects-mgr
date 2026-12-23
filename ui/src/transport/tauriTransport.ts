@@ -103,6 +103,7 @@ import type {
   ProjectUpdatedEvent,
   RemoveProjectResultDto,
   ScannedProjectCandidate,
+  SharedCacheStatsDto,
   StateSignatureDto,
   UiLayoutState,
   WorkspaceSnapshotDto,
@@ -181,6 +182,14 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   saveUiState(uiState: UiLayoutState): Promise<UiLayoutState> {
     return invoke<UiLayoutState>('workspace_save_ui_state', { uiState });
+  }
+
+  getCacheStats(): Promise<SharedCacheStatsDto> {
+    return invoke<SharedCacheStatsDto>('pm_cache_stats');
+  }
+
+  clearCache(repoPath?: string | null): Promise<SharedCacheStatsDto> {
+    return invoke<SharedCacheStatsDto>('pm_cache_clear', { repoPath: repoPath ?? null });
   }
 
   subscribeProjectUpdates(handler: (event: ProjectUpdatedEvent) => void): () => void {

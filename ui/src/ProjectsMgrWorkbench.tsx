@@ -36,7 +36,6 @@ import {
   clampUiZoom,
   pathCompareKey,
   type ActiveTopic,
-  type LegacyImportPreview,
   type ProjectSummary,
   type ThemeId,
   type UiLayoutState,
@@ -98,15 +97,20 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [legacyPreview, setLegacyPreview] = useState<LegacyImportPreview | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
   const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
   const [filesRefreshNonce, setFilesRefreshNonce] = useState(0);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [mountedTopics, setMountedTopics] = useState<Record<ActiveTopic, boolean>>({
+    steps: false,
+    git: false,
+    files: false,
+  });
   const [hostCssVars, setHostCssVars] = useState<Record<string, string>>(
     () => hostBridge.getHostThemeVariables?.() ?? {},
   );
+  const [windowMaximized, setWindowMaximized] = useState(false);
 
   // 统一导航栈与跨专题定位状态
   const [navState, setNavState] = useState<NavStateDto>({
@@ -224,6 +228,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     };
   }, [hostBridge]);
 
+  // 订阅桌面端窗口最大化/还原状态，保持顶栏窗口图标实时同步
+  useEffect(() => {
+    if (!hostBridge.canControlWindow || !hostBridge.subscribeWindowMaximized) return;
+    return hostBridge.subscribeWindowMaximized((maximized) => {
+      setWindowMaximized(maximized);
+    });
+  }, [hostBridge]);
+
   // 首次引导加载 + 订阅后端防抖文件监听推送
   useEffect(() => {
     let active = true;
@@ -232,7 +244,6 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       .then((boot) => {
         if (!active) return;
         setWorkspace(boot.workspace);
-        setLegacyPreview(boot.legacy_preview);
         const resolvedProject =
           initialProject ??
           boot.ui_state.last_selected_project ??
@@ -271,11 +282,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           setFilesFocus({ relPath: openTarget, line: null, nonce: focusSeqRef.current++ });
         }
         if (boot.startup.open_settings) {
+          const rawSetting = boot.startup.open_settings.toLowerCase();
           const requestedTab: SettingsModalTab =
-            boot.startup.open_settings.toLowerCase() === 'skills' ||
-            hostBridge.aiMode !== 'builtin'
-              ? 'skills'
-              : 'ai';
+            rawSetting === 'cache'
+              ? 'cache'
+              : rawSetting === 'skills' || hostBridge.aiMode !== 'builtin'
+                ? 'skills'
+                : 'ai';
           setSettingsTab(requestedTab);
           setSettingsOpen(true);
         }
@@ -820,25 +833,6 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [persistUiPatch, pushToast, transport],
   );
 
-  const handleAddedBatch = useCallback(
-    async (paths: string[]) => {
-      const res = await transport.addProjectsBatch(paths);
-      setWorkspace(res.workspace);
-      setLastUpdatedAt(Date.now());
-      pushToast(`已批量加入 ${res.added_count} 个本地项目`);
-    },
-    [pushToast, transport],
-  );
-
-  const handleImportedLegacy = useCallback(async () => {
-    const res = await transport.importLegacyPlugins();
-    setWorkspace(res.workspace);
-    setLastUpdatedAt(Date.now());
-    pushToast(
-      `旧插件导入完成：新增 ${res.report.imported_count} 个，去重跳过 ${res.report.skipped_duplicate} 个`,
-    );
-  }, [pushToast, transport]);
-
   const handleChangeTheme = useCallback(
     (theme: ThemeId) => {
       if (!hostBridge.canToggleTheme) return;
@@ -1193,134 +1187,157 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const attachContextHandler = aiActionsEnabled ? handleAttachAiContext : undefined;
   const openHostFileHandler = hostBridge.openHostFile ? handleOpenHostFile : undefined;
 
+  // 按需挂载已访问专题并在切换后保持挂载（零卸载零白屏）
+  useEffect(() => {
+    if (!activeProject || overviewOpen) return;
+    const topic = uiState.active_topic;
+    setMountedTopics((prev) => (prev[topic] ? prev : { ...prev, [topic]: true }));
+  }, [activeProject, overviewOpen, uiState.active_topic]);
+
   const renderPrimaryTopicPane = () => {
     if (!activeProject) return null;
-    if (uiState.active_topic === 'steps') {
-      return (
-        <StepsPane
-          projectPath={activeProject.path}
-          transport={transport}
-          projectChangeNonce={stepsRefreshNonce}
-          focusRequest={stepsFocus}
-          onJumpToGitBranch={(branch) =>
-            applyNavigationTarget({
-              kind: 'git_commit',
-              project_path: activeProject.path,
-              oid: null,
-              branch_filter: branch,
-              file_filter: null,
-            })
-          }
-          onJumpToGitCommit={(oid) =>
-            applyNavigationTarget({
-              kind: 'git_commit',
-              project_path: activeProject.path,
-              oid,
-              branch_filter: null,
-              file_filter: null,
-            })
-          }
-          onJumpToFile={(relPath, line, openInSplit) =>
-            applyNavigationTarget({
-              kind: 'file_location',
-              project_path: activeProject.path,
-              rel_path: relPath,
-              line: line ?? null,
-              open_in_split: Boolean(openInSplit),
-            })
-          }
-          onRunAiWorkflow={workflowHandler}
-          onAttachAiContext={attachContextHandler}
-          onToast={pushToast}
-        />
-      );
-    }
-    if (uiState.active_topic === 'git') {
-      return (
-        <GitPane
-          projectPath={activeProject.path}
-          transport={transport}
-          projectChangeNonce={gitRefreshNonce}
-          focusRequest={gitFocus}
-          onGitMutated={() => handleRefreshOne(activeProject.path)}
-          onRefreshAllProjects={handleRefreshAll}
-          onJumpToStep={(stepId, segmentId, taskId) =>
-            applyNavigationTarget({
-              kind: 'step_segment',
-              project_path: activeProject.path,
-              step_id: stepId,
-              segment_id: segmentId ?? null,
-              highlight_task: taskId ?? null,
-            })
-          }
-          onJumpToFile={(relPath, openInSplit) =>
-            applyNavigationTarget({
-              kind: 'file_location',
-              project_path: activeProject.path,
-              rel_path: relPath,
-              line: null,
-              open_in_split: Boolean(openInSplit),
-            })
-          }
-          aiCommitDraft={aiCommitDraft}
-          onRunAiWorkflow={workflowHandler}
-          onAttachAiContext={attachContextHandler}
-          canSendHostMessage={Boolean(hostBridge.canSendMessage)}
-          onSendHostPrompt={
-            hostBridge.canSendMessage && hostBridge.dispatchHostPrompt
-              ? async (title, prompt) => {
-                  await hostBridge.dispatchHostPrompt!({
-                    title,
-                    prompt,
-                    projectPath: activeProject.path,
-                    mode: 'message',
-                  });
-                }
-              : undefined
-          }
-          onToast={pushToast}
-        />
-      );
-    }
+    const showSteps = mountedTopics.steps || uiState.active_topic === 'steps';
+    const showGit = mountedTopics.git || uiState.active_topic === 'git';
+    const showFiles = mountedTopics.files || uiState.active_topic === 'files';
+    const stepsVisible = !overviewOpen && uiState.active_topic === 'steps';
+    const gitVisible = !overviewOpen && uiState.active_topic === 'git';
+    const filesVisible = !overviewOpen && uiState.active_topic === 'files';
+
     return (
-      <FilesPane
-        projectPath={activeProject.path}
-        transport={transport}
-        projectChangeNonce={filesRefreshNonce}
-        focusRequest={filesFocus}
-        quickOpenNonce={quickOpenNonce}
-        contentSearchNonce={contentSearchNonce}
-        onNavigateSteps={(target) => applyNavigationTarget(target)}
-        onNavigateGitFileHistory={(relPath) =>
-          applyNavigationTarget({
-            kind: 'git_commit',
-            project_path: activeProject.path,
-            oid: null,
-            branch_filter: null,
-            file_filter: relPath,
-          })
-        }
-        onNavigateGitChangeFile={(relPath) =>
-          applyNavigationTarget({
-            kind: 'git_change_file',
-            project_path: activeProject.path,
-            rel_path: relPath,
-          })
-        }
-        onOpenInSplit={(relPath, line) =>
-          applyNavigationTarget({
-            kind: 'file_location',
-            project_path: activeProject.path,
-            rel_path: relPath,
-            line: line ?? null,
-            open_in_split: true,
-          })
-        }
-        onOpenHostFile={openHostFileHandler}
-        onFileSaved={() => handleRefreshOne(activeProject.path)}
-        onAttachAiContext={attachContextHandler}
-        onToast={pushToast}
-      />
+      <>
+        {showSteps && (
+          <div className={`pm-topic-host ${stepsVisible ? '' : 'is-hidden'}`}>
+            <StepsPane
+              projectPath={activeProject.path}
+              transport={transport}
+              isActive={stepsVisible}
+              projectChangeNonce={stepsRefreshNonce}
+              focusRequest={stepsFocus}
+              onJumpToGitBranch={(branch) =>
+                applyNavigationTarget({
+                  kind: 'git_commit',
+                  project_path: activeProject.path,
+                  oid: null,
+                  branch_filter: branch,
+                  file_filter: null,
+                })
+              }
+              onJumpToGitCommit={(oid) =>
+                applyNavigationTarget({
+                  kind: 'git_commit',
+                  project_path: activeProject.path,
+                  oid,
+                  branch_filter: null,
+                  file_filter: null,
+                })
+              }
+              onJumpToFile={(relPath, line, openInSplit) =>
+                applyNavigationTarget({
+                  kind: 'file_location',
+                  project_path: activeProject.path,
+                  rel_path: relPath,
+                  line: line ?? null,
+                  open_in_split: Boolean(openInSplit),
+                })
+              }
+              onRunAiWorkflow={workflowHandler}
+              onAttachAiContext={attachContextHandler}
+              onToast={pushToast}
+            />
+          </div>
+        )}
+        {showGit && (
+          <div className={`pm-topic-host ${gitVisible ? '' : 'is-hidden'}`}>
+            <GitPane
+              projectPath={activeProject.path}
+              transport={transport}
+              isActive={gitVisible}
+              projectChangeNonce={gitRefreshNonce}
+              focusRequest={gitFocus}
+              onGitMutated={() => handleRefreshOne(activeProject.path)}
+              onRefreshAllProjects={handleRefreshAll}
+              onJumpToStep={(stepId, segmentId, taskId) =>
+                applyNavigationTarget({
+                  kind: 'step_segment',
+                  project_path: activeProject.path,
+                  step_id: stepId,
+                  segment_id: segmentId ?? null,
+                  highlight_task: taskId ?? null,
+                })
+              }
+              onJumpToFile={(relPath, openInSplit) =>
+                applyNavigationTarget({
+                  kind: 'file_location',
+                  project_path: activeProject.path,
+                  rel_path: relPath,
+                  line: null,
+                  open_in_split: Boolean(openInSplit),
+                })
+              }
+              aiCommitDraft={aiCommitDraft}
+              onRunAiWorkflow={workflowHandler}
+              onAttachAiContext={attachContextHandler}
+              canSendHostMessage={Boolean(hostBridge.canSendMessage)}
+              onSendHostPrompt={
+                hostBridge.canSendMessage && hostBridge.dispatchHostPrompt
+                  ? async (title, prompt) => {
+                      await hostBridge.dispatchHostPrompt!({
+                        title,
+                        prompt,
+                        projectPath: activeProject.path,
+                        mode: 'message',
+                      });
+                    }
+                  : undefined
+              }
+              onToast={pushToast}
+            />
+          </div>
+        )}
+        {showFiles && (
+          <div className={`pm-topic-host ${filesVisible ? '' : 'is-hidden'}`}>
+            <FilesPane
+              projectPath={activeProject.path}
+              transport={transport}
+              isActive={filesVisible}
+              projectChangeNonce={filesRefreshNonce}
+              focusRequest={filesFocus}
+              quickOpenNonce={quickOpenNonce}
+              contentSearchNonce={contentSearchNonce}
+              onNavigateSteps={(target) => applyNavigationTarget(target)}
+              onNavigateGitFileHistory={(relPath) =>
+                applyNavigationTarget({
+                  kind: 'git_commit',
+                  project_path: activeProject.path,
+                  oid: null,
+                  branch_filter: null,
+                  file_filter: relPath,
+                })
+              }
+              onNavigateGitChangeFile={(relPath) =>
+                applyNavigationTarget({
+                  kind: 'git_change_file',
+                  project_path: activeProject.path,
+                  rel_path: relPath,
+                })
+              }
+              onOpenInSplit={(relPath, line) =>
+                applyNavigationTarget({
+                  kind: 'file_location',
+                  project_path: activeProject.path,
+                  rel_path: relPath,
+                  line: line ?? null,
+                  open_in_split: true,
+                })
+              }
+              onOpenHostFile={openHostFileHandler}
+              onFileSaved={() => handleRefreshOne(activeProject.path)}
+              onAttachAiContext={attachContextHandler}
+              onToast={pushToast}
+            />
+          </div>
+        )}
+      </>
     );
   };
 
@@ -1387,6 +1404,19 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onToggleChatDrawer={() =>
           persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true)
         }
+        showWindowControls={hostBridge.canControlWindow}
+        windowMaximized={windowMaximized}
+        onMinimizeWindow={() => {
+          void hostBridge.minimizeWindow?.();
+        }}
+        onToggleMaximizeWindow={() => {
+          void hostBridge.toggleMaximizeWindow?.().then((next) => {
+            setWindowMaximized(next);
+          });
+        }}
+        onCloseWindow={() => {
+          void hostBridge.closeWindow?.();
+        }}
       />
 
       <div className="pm-body">
@@ -1557,13 +1587,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
       <AddProjectModal
         open={addModalOpen}
-        transport={transport}
         hostBridge={hostBridge}
-        initialLegacyPreview={legacyPreview}
         onClose={() => setAddModalOpen(false)}
         onAddedSingle={handleAddedSingle}
-        onAddedBatch={handleAddedBatch}
-        onImportedLegacy={handleImportedLegacy}
       />
 
       <PaletteModal

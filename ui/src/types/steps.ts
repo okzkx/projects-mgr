@@ -1,5 +1,9 @@
+export type CacheLoadMode = 'normal' | 'prefer_cache' | 'force_refresh';
+
 export interface StepsWorkspaceReq {
   repoPath: string;
+  forceRefresh?: boolean;
+  cacheMode?: CacheLoadMode;
 }
 
 export interface StepsDocReadReq {
@@ -198,6 +202,10 @@ export interface StepsWorkspaceDto {
   promotedExtensions: StepsPromotedExtDto[];
   notes: StepsNoteDto[];
   gitContext: StepsGitContextDto;
+  cacheHit?: boolean;
+  cacheSource?: string;
+  cachedAtMs?: number;
+  cacheStale?: boolean;
 }
 
 export interface StepsTocHeadingDto {

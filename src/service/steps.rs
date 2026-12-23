@@ -12,19 +12,28 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{assert_inside_root, to_rel_posix_path};
-use crate::git::{StepBranchLink, build_step_git_tracker};
-use crate::steps::frontmatter::split_and_parse_frontmatter;
-use crate::steps::{
-    FixStatus, StepDocKind, StepStatus, compute_steps_dir_signature, parse_steps_workspace,
+use crate::git::StepBranchLink;
+use crate::service::cache_hub::{
+    CacheHitSource, load_step_git_tracker_cached, load_steps_doc_cached,
+    read_steps_workspace_cached, write_steps_workspace_cached,
 };
+use crate::steps::frontmatter::split_and_parse_frontmatter;
+use crate::steps::{FixStatus, StepDocKind, StepStatus};
+use crate::storage::{SharedCache, compute_git_fast_fingerprint, compute_steps_fingerprint};
 
 const MAX_DOC_BYTES: usize = 512 * 1024;
 const MAX_ASSET_BYTES: usize = 8 * 1024 * 1024;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StepsWorkspaceReq {
     pub repo_path: String,
+    /// 可选：为 `true` 时穿透双层缓存强制重新解析并回写共享磁盘（向后兼容，缺省 `false`）
+    #[serde(default)]
+    pub force_refresh: Option<bool>,
+    /// 可选缓存模式：`normal`（默认，按指纹校验命中）/ `prefer_cache`（优先秒出共享缓存，必要时标记 `cacheStale`）/ `force_refresh`
+    #[serde(default)]
+    pub cache_mode: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -253,6 +262,18 @@ pub struct StepsWorkspaceDto {
     pub promoted_extensions: Vec<StepsPromotedExtDto>,
     pub notes: Vec<StepsNoteDto>,
     pub git_context: StepsGitContextDto,
+    /// 是否命中双层缓存（进程内或跨宿主共享磁盘）
+    #[serde(default)]
+    pub cache_hit: bool,
+    /// 数据来源：`memory` / `disk` / `fresh`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_source: Option<String>,
+    /// 缓存采样毫秒时间戳
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_at_ms: Option<i64>,
+    /// 仅在 `prefer_cache` 模式下返回了指纹已变化的旧快照时为 `true`，提示前端后台静默校准
+    #[serde(default)]
+    pub cache_stale: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -277,16 +298,78 @@ pub struct StepsDocReadDto {
     pub toc: Vec<StepsTocHeadingDto>,
 }
 
-/// 加载单个项目的严格 `.agents/steps` 开发步骤完整快照（含只读 Git 分支与小步提交摘要）。
+/// 加载单个项目的严格 `.agents/steps` 开发步骤完整快照（接入进程内 + 跨宿主共享磁盘双层缓存，拆分文档解析与 Git 追踪按需重算）。
 pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto> {
+    steps_load_workspace_with_cache(req, None)
+}
+
+/// 可指定共享缓存实例的加载入口（供单测完全隔离测试或自定义缓存目录）
+pub fn steps_load_workspace_with_cache(
+    req: &StepsWorkspaceReq,
+    disk_override: Option<&SharedCache>,
+) -> Result<StepsWorkspaceDto> {
     let root = Path::new(req.repo_path.trim());
     if !root.is_dir() {
         bail!("项目目录不存在或不可访问：{}", req.repo_path);
     }
 
-    let ws = parse_steps_workspace(root);
     let root_path_str = root.to_string_lossy().to_string();
+    let steps_dir = root.join(".agents").join("steps");
+    if !steps_dir.is_dir() {
+        return Ok(StepsWorkspaceDto {
+            found: false,
+            root_path: root_path_str,
+            steps_root_rel: ".agents/steps".to_string(),
+            roadmap_rel_path: None,
+            fixes_rel_path: None,
+            extensions_rel_path: None,
+            title: String::new(),
+            subtitle: String::new(),
+            updated_at: None,
+            current_step: None,
+            next_segment: None,
+            signature: String::new(),
+            stats: StepsStatsDto::default(),
+            steps: Vec::new(),
+            fixes: Vec::new(),
+            extensions: Vec::new(),
+            promoted_extensions: Vec::new(),
+            notes: Vec::new(),
+            git_context: StepsGitContextDto::default(),
+            cache_hit: false,
+            cache_source: Some(CacheHitSource::Fresh.as_str().to_string()),
+            cached_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+            cache_stale: false,
+        });
+    }
 
+    let mode = req
+        .cache_mode
+        .as_deref()
+        .unwrap_or("normal")
+        .trim()
+        .to_ascii_lowercase();
+    let force_refresh = req.force_refresh.unwrap_or(false) || mode == "force_refresh";
+    let prefer_cache = !force_refresh && mode == "prefer_cache";
+
+    // 零子进程毫秒级双指纹：分别跟踪文档树与 Git 历史/分支变化
+    let steps_fp = compute_steps_fingerprint(root);
+    let git_fp = compute_git_fast_fingerprint(root);
+    let combined_fp = format!("{steps_fp}:{}", git_fp.history_fp);
+
+    if !force_refresh
+        && let Some((mut cached_dto, source, cached_at_ms, is_stale)) =
+            read_steps_workspace_cached(&root_path_str, &combined_fp, prefer_cache, disk_override)
+    {
+        cached_dto.cache_hit = true;
+        cached_dto.cache_source = Some(source.as_str().to_string());
+        cached_dto.cached_at_ms = Some(cached_at_ms);
+        cached_dto.cache_stale = is_stale;
+        return Ok(cached_dto);
+    }
+
+    // 拆分文档解析与 Git 追踪：只改代码不改文档时直接复用文档缓存，只改文档不提交时按需重算
+    let (ws, _) = load_steps_doc_cached(root, &steps_fp, force_refresh, disk_override);
     if !ws.has_steps_dir {
         return Ok(StepsWorkspaceDto {
             found: false,
@@ -308,10 +391,21 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
             promoted_extensions: Vec::new(),
             notes: Vec::new(),
             git_context: StepsGitContextDto::default(),
+            cache_hit: false,
+            cache_source: Some(CacheHitSource::Fresh.as_str().to_string()),
+            cached_at_ms: Some(chrono::Utc::now().timestamp_millis()),
+            cache_stale: false,
         });
     }
 
-    let tracker = build_step_git_tracker(root, &ws);
+    let (tracker, _) = load_step_git_tracker_cached(
+        root,
+        &ws,
+        &steps_fp,
+        &git_fp.history_fp,
+        force_refresh,
+        disk_override,
+    );
 
     let mut completed_steps = 0usize;
     let mut in_progress_steps = 0usize;
@@ -550,10 +644,12 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
         }
     });
 
-    let progress_pct = if total_segments == 0 {
-        0
-    } else {
+    let progress_pct = if total_segments > 0 {
         ((completed_segments as f64 / total_segments as f64) * 100.0).round() as u32
+    } else if !steps_dto.is_empty() {
+        ((completed_steps as f64 / steps_dto.len() as f64) * 100.0).round() as u32
+    } else {
+        0
     };
 
     let stats = StepsStatsDto {
@@ -576,9 +672,9 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
         next_focus,
     };
 
-    Ok(StepsWorkspaceDto {
+    let mut dto = StepsWorkspaceDto {
         found: true,
-        root_path: root_path_str,
+        root_path: root_path_str.clone(),
         steps_root_rel: ".agents/steps".to_string(),
         roadmap_rel_path: ws.roadmap_rel_path,
         fixes_rel_path: ws.fixes_rel_path,
@@ -588,7 +684,7 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
         updated_at: ws.updated_at,
         current_step: ws.current_step,
         next_segment: ws.next_segment,
-        signature: format!("{:016x}", ws.signature),
+        signature: combined_fp.clone(),
         stats,
         steps: steps_dto,
         fixes: fixes_dto,
@@ -601,10 +697,24 @@ pub fn steps_load_workspace(req: &StepsWorkspaceReq) -> Result<StepsWorkspaceDto
             current_step_id: tracker.current_step_id,
             current_segment_id: tracker.current_segment_id,
         },
-    })
+        cache_hit: false,
+        cache_source: Some(CacheHitSource::Fresh.as_str().to_string()),
+        cached_at_ms: None,
+        cache_stale: false,
+    };
+
+    let saved_at_ms = write_steps_workspace_cached(
+        &root_path_str,
+        &combined_fp,
+        &steps_fp,
+        &dto,
+        disk_override,
+    );
+    dto.cached_at_ms = Some(saved_at_ms);
+    Ok(dto)
 }
 
-/// 轻量探针：检查严格 `.agents/steps` 目录是否存在并计算目录指纹（供前端防抖刷新与未来 AGY/DSH 轮询复用）。
+/// 轻量探针：检查严格 `.agents/steps` 目录是否存在并合成「步骤文档 SHA-256 + Git 历史快速指纹」（零子进程，兼顾文档与新提交感知）。
 pub fn steps_get_signature(repo_path: &str) -> Result<StepsSignatureDto> {
     let root = Path::new(repo_path.trim());
     if !root.is_dir() {
@@ -619,10 +729,11 @@ pub fn steps_get_signature(repo_path: &str) -> Result<StepsSignatureDto> {
             checked_at,
         });
     }
-    let sig = compute_steps_dir_signature(&steps_dir);
+    let steps_fp = compute_steps_fingerprint(root);
+    let git_fp = compute_git_fast_fingerprint(root);
     Ok(StepsSignatureDto {
         found: true,
-        signature: format!("{sig:016x}"),
+        signature: format!("{steps_fp}:{}", git_fp.history_fp),
         checked_at,
     })
 }
@@ -1053,6 +1164,7 @@ mod tests {
         let repo_path = root.to_string_lossy().to_string();
         let ws = steps_load_workspace(&StepsWorkspaceReq {
             repo_path: repo_path.clone(),
+            ..Default::default()
         })
         .unwrap();
         assert!(!ws.found);
@@ -1068,6 +1180,7 @@ mod tests {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let ws = steps_load_workspace(&StepsWorkspaceReq {
             repo_path: root.to_string_lossy().to_string(),
+            ..Default::default()
         })
         .unwrap();
 
@@ -1160,7 +1273,118 @@ mod tests {
         let sig_after = steps_get_signature(&repo_path).unwrap();
         assert_ne!(sig_before.signature, sig_after.signature);
 
-        let ws_after = steps_load_workspace(&StepsWorkspaceReq { repo_path }).unwrap();
+        let ws_after = steps_load_workspace(&StepsWorkspaceReq {
+            repo_path,
+            ..Default::default()
+        })
+        .unwrap();
         assert_eq!(ws_after.title, "测试路线图已更新");
+    }
+
+    #[test]
+    fn steps_dual_layer_shared_cache_hits_across_instances_and_invalidates_on_edit_or_commit() {
+        use std::process::Command;
+
+        fn run_git(dir: &Path, args: &[&str]) {
+            let mut cmd = Command::new("git");
+            cmd.args(args).current_dir(dir);
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            assert!(cmd.status().unwrap().success(), "git {:?} 失败", args);
+        }
+
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("demo-repo");
+        let shared_dir = tmp.path().join("shared-cache-v1");
+        let steps_dir = repo.join(".agents").join("steps");
+        fs::create_dir_all(&steps_dir).unwrap();
+
+        let roadmap = steps_dir.join("学习目标实现步骤.md");
+        fs::write(
+            &roadmap,
+            "---\nschema: agy-steps/v1\nkind: roadmap\ntitle: 初版路线图\n---\n# 初版路线图\n",
+        )
+        .unwrap();
+
+        run_git(&repo, &["init", "-b", "main"]);
+        run_git(&repo, &["config", "user.email", "test@example.com"]);
+        run_git(&repo, &["config", "user.name", "Tester"]);
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-m", "feat(1.1.1): init roadmap"]);
+
+        let repo_str = repo.to_string_lossy().to_string();
+
+        // 1. 模拟桌面端冷加载写入共享磁盘缓存
+        let cache_a = SharedCache::in_dir(shared_dir.clone()).unwrap();
+        let fresh = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str.clone(),
+                ..Default::default()
+            },
+            Some(&cache_a),
+        )
+        .unwrap();
+        assert!(fresh.found);
+        assert!(!fresh.cache_hit);
+        assert_eq!(fresh.cache_source.as_deref(), Some("fresh"));
+        assert_eq!(fresh.title, "初版路线图");
+
+        // 2. 模拟 AGY 插件冷进程（全新 SharedCache 实例，无内存缓存）直接命中共享磁盘，且核心内容 100% 一致
+        let cache_b = SharedCache::in_dir(shared_dir).unwrap();
+        let hit = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str.clone(),
+                ..Default::default()
+            },
+            Some(&cache_b),
+        )
+        .unwrap();
+        assert!(hit.cache_hit);
+        assert_eq!(hit.cache_source.as_deref(), Some("disk"));
+        assert_eq!(hit.title, fresh.title);
+        assert_eq!(hit.signature, fresh.signature);
+        assert_eq!(hit.steps.len(), fresh.steps.len());
+
+        // 3. 修改步骤文档：prefer_cache 返回旧快照并标 cache_stale=true；normal 模式精准失效重算
+        fs::write(
+            &roadmap,
+            "---\nschema: agy-steps/v1\nkind: roadmap\ntitle: 文档改版路线图\n---\n# 文档改版路线图\n新增长文本\n",
+        )
+        .unwrap();
+        let stale_preview = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str.clone(),
+                cache_mode: Some("prefer_cache".to_string()),
+                ..Default::default()
+            },
+            Some(&cache_b),
+        )
+        .unwrap();
+        assert!(stale_preview.cache_hit);
+        assert!(stale_preview.cache_stale);
+        assert_eq!(stale_preview.title, "初版路线图");
+
+        let refreshed = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str.clone(),
+                ..Default::default()
+            },
+            Some(&cache_b),
+        )
+        .unwrap();
+        assert!(!refreshed.cache_hit);
+        assert!(!refreshed.cache_stale);
+        assert_eq!(refreshed.title, "文档改版路线图");
+
+        // 4. 新 Git 提交应改变 steps_get_signature 并触发重新追踪
+        let sig_before_commit = steps_get_signature(&repo_str).unwrap().signature;
+        fs::write(repo.join("code.txt"), "hello\n").unwrap();
+        run_git(&repo, &["add", "code.txt"]);
+        run_git(&repo, &["commit", "-m", "feat(1.1.2): add code"]);
+        let sig_after_commit = steps_get_signature(&repo_str).unwrap().signature;
+        assert_ne!(sig_before_commit, sig_after_commit);
     }
 }

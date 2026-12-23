@@ -358,3 +358,237 @@ fn m9_end_to_end_stdio_mcp_server_handshake_resources_and_three_topics() {
     let status = child.wait().expect("等待 MCP 子进程退出失败");
     assert!(status.success(), "MCP 子进程应以退出码 0 优雅退出: {status}");
 }
+
+#[test]
+fn m14_projects_mgr_mcp_binary_supports_cli_subcommands_and_json_output() {
+    let tmp = TempDir::new().unwrap();
+    let state_dir = tmp.path().join("cli-bin-state");
+    let repo_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_str = repo_dir.to_string_lossy().to_string();
+    let bin = env!("CARGO_BIN_EXE_projects-mgr-mcp");
+
+    // 1. help
+    let help = Command::new(bin).arg("help").output().expect("运行 help 失败");
+    assert!(help.status.success());
+    let help_stdout = String::from_utf8(help.stdout).unwrap();
+    assert!(help_stdout.contains("list"));
+    assert!(help_stdout.contains("summary"));
+    assert!(help_stdout.contains("--mcp"));
+
+    // 2. list --json（空隔离目录返回 0 个项目，合法 JSON）
+    let list_empty = Command::new(bin)
+        .args(["list", "--json", &format!("--state-dir={}", state_dir.display())])
+        .output()
+        .expect("运行 list --json 失败");
+    assert!(list_empty.status.success());
+    let list_val: Value =
+        serde_json::from_slice(&list_empty.stdout).expect("list --json 应返回合法 JSON");
+    assert_eq!(list_val["count"], 0);
+
+    // 3. summary <repo> --json
+    let summary = Command::new(bin)
+        .args(["summary", &repo_str, "--json"])
+        .output()
+        .expect("运行 summary --json 失败");
+    assert!(summary.status.success());
+    let summary_val: Value =
+        serde_json::from_slice(&summary.stdout).expect("summary --json 应返回合法 JSON");
+    assert_eq!(summary_val["exists"], true);
+    assert_eq!(summary_val["summary"]["git"]["is_repo"], true);
+    assert_eq!(summary_val["summary"]["steps"]["has_steps_dir"], true);
+
+    // 4. steps <repo> --json
+    let steps = Command::new(bin)
+        .args(["steps", &repo_str, "--json"])
+        .output()
+        .expect("运行 steps --json 失败");
+    assert!(steps.status.success());
+    let steps_val: Value =
+        serde_json::from_slice(&steps.stdout).expect("steps --json 应返回合法 JSON");
+    assert_eq!(steps_val["found"], true);
+    assert!(steps_val["stats"]["totalSteps"].as_u64().unwrap() >= 14);
+
+    // 5. git <repo> --json
+    let git = Command::new(bin)
+        .args(["git", &repo_str, "--json"])
+        .output()
+        .expect("运行 git --json 失败");
+    assert!(git.status.success());
+    let git_val: Value =
+        serde_json::from_slice(&git.stdout).expect("git --json 应返回合法 JSON");
+    assert_eq!(git_val["isRepo"], true);
+    assert!(git_val["working"]["counts"].is_object());
+
+    // 6. 不存在的目录返回非 0 退出码
+    let missing_dir = tmp.path().join("definitely_does_not_exist_14");
+    let bad = Command::new(bin)
+        .args(["summary", &missing_dir.to_string_lossy()])
+        .output()
+        .expect("运行不存在目录 summary 失败");
+    assert!(!bad.status.success(), "不存在目录应返回非 0 退出码");
+}
+
+#[test]
+fn m15_cli_and_mcp_cross_process_share_disk_cache_and_manage_stats() {
+    let tmp = TempDir::new().unwrap();
+    let mcp_data_dir = tmp.path().join("agy-mcp-data");
+    let shared_cache_dir = tmp.path().join("shared-cache-v1");
+    let fake_html = tmp.path().join("agy-app.html");
+    fs::write(&fake_html, "<!doctype html><html><body></body></html>").unwrap();
+
+    let repo_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_str = repo_dir.to_string_lossy().to_string();
+    let bin = env!("CARGO_BIN_EXE_projects-mgr-mcp");
+    let cache_arg = format!("--cache-dir={}", shared_cache_dir.display());
+
+    // 1. 子进程 A（模拟 CLI / 桌面端）冷采 steps 与 git 并写入跨宿主共享磁盘缓存
+    let t_cold_steps = std::time::Instant::now();
+    let out_steps_cold = Command::new(bin)
+        .args(["steps", &repo_str, "--json", &cache_arg])
+        .output()
+        .expect("冷采 steps 失败");
+    let cold_steps_ms = t_cold_steps.elapsed().as_millis();
+    assert!(out_steps_cold.status.success());
+    let steps_cold: Value = serde_json::from_slice(&out_steps_cold.stdout).unwrap();
+    assert_eq!(steps_cold["found"], true);
+    assert_eq!(steps_cold["cacheHit"], false);
+
+    let t_cold_git = std::time::Instant::now();
+    let out_git_cold = Command::new(bin)
+        .args(["git", &repo_str, "--json", &cache_arg])
+        .output()
+        .expect("冷采 git 失败");
+    let cold_git_ms = t_cold_git.elapsed().as_millis();
+    assert!(out_git_cold.status.success());
+    let git_cold: Value = serde_json::from_slice(&out_git_cold.stdout).unwrap();
+    assert_eq!(git_cold["isRepo"], true);
+    assert_eq!(git_cold["cacheHit"], false);
+
+    // 2. 子进程 B（全新进程）再次 CLI steps 应直接命中跨宿主共享磁盘
+    let t_warm_steps = std::time::Instant::now();
+    let out_steps_warm = Command::new(bin)
+        .args(["steps", &repo_str, "--json", &cache_arg])
+        .output()
+        .expect("热采 steps 失败");
+    let warm_steps_ms = t_warm_steps.elapsed().as_millis();
+    assert!(out_steps_warm.status.success());
+    let steps_warm: Value = serde_json::from_slice(&out_steps_warm.stdout).unwrap();
+    assert_eq!(steps_warm["cacheHit"], true);
+    assert_eq!(steps_warm["cacheSource"], "disk");
+    assert_eq!(steps_warm["signature"], steps_cold["signature"]);
+    assert_eq!(steps_warm["stats"], steps_cold["stats"]);
+    eprintln!(
+        "[M15 跨进程缓存基准] steps 冷采={}ms -> 磁盘热命中={}ms; git 冷采={}ms",
+        cold_steps_ms, warm_steps_ms, cold_git_ms
+    );
+
+    // 3. 子进程 C（模拟 AGY MCP Server，使用独立 --data_dir 但共享同一缓存目录）调用 MCP 工具命中磁盘缓存
+    let mut child = Command::new(bin)
+        .arg(format!("--data_dir={}", mcp_data_dir.display()))
+        .arg(&cache_arg)
+        .env("PROJECTS_MGR_APP_HTML", &fake_html)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("启动 MCP 子进程失败");
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+
+    let _ = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "m15-test", "version": "0.1.0" }
+            }
+        }),
+    );
+
+    let t_mcp_steps = std::time::Instant::now();
+    let mcp_steps_resp = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "pm_steps_load_workspace",
+                "arguments": { "repoPath": repo_str }
+            }
+        }),
+    );
+    let mcp_steps_ms = t_mcp_steps.elapsed().as_millis();
+    let mcp_steps_payload: Value =
+        serde_json::from_str(mcp_steps_resp["result"]["content"][0]["text"].as_str().unwrap())
+            .unwrap();
+    assert_eq!(mcp_steps_payload["cacheHit"], true);
+    assert_eq!(mcp_steps_payload["cacheSource"], "disk");
+
+    let t_mcp_git = std::time::Instant::now();
+    let mcp_git_resp = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "pm_git_load_bundle",
+                "arguments": { "repoPath": repo_str }
+            }
+        }),
+    );
+    let mcp_git_ms = t_mcp_git.elapsed().as_millis();
+    let mcp_git_payload: Value =
+        serde_json::from_str(mcp_git_resp["result"]["content"][0]["text"].as_str().unwrap())
+            .unwrap();
+    assert_eq!(mcp_git_payload["cacheHit"], true);
+    assert_eq!(mcp_git_payload["cacheSource"], "disk");
+    eprintln!(
+        "[M15 AGY MCP 跨宿主热命中] pm_steps_load_workspace={}ms, pm_git_load_bundle={}ms",
+        mcp_steps_ms, mcp_git_ms
+    );
+
+    // 4. pm_cache_stats 与 pm_cache_clear 验证
+    let stats_resp = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": { "name": "pm_cache_stats", "arguments": {} }
+        }),
+    );
+    let stats_val: Value =
+        serde_json::from_str(stats_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(stats_val["repoCount"].as_u64().unwrap() >= 1);
+    assert!(stats_val["totalBytes"].as_u64().unwrap() > 0);
+
+    let clear_resp = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": { "name": "pm_cache_clear", "arguments": {} }
+        }),
+    );
+    let cleared_val: Value =
+        serde_json::from_str(clear_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(cleared_val["repoCount"], 0);
+    assert_eq!(cleared_val["entryCount"], 0);
+
+    drop(stdin);
+    let status = child.wait().unwrap();
+    assert!(status.success());
+}

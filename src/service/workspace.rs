@@ -18,9 +18,9 @@ use crate::model::{
 use crate::navigation::{NavigationHistory, NavigationTarget};
 use crate::monitor::{DEFAULT_DEBOUNCE_WINDOW, MonitorEngine, ProjectWatcher, WatchEvent};
 use crate::storage::{
-    LegacyImportPreview, LegacyImportReport, ProjectStore, UiLayoutState, UiStateStore,
-    import_from_legacy_plugins, preview_legacy_plugins, resolve_app_data_dir,
-    scan_parent_directory,
+    LegacyImportPreview, LegacyImportReport, ProjectStore, SharedCache, SharedCacheStatsDto,
+    UiLayoutState, UiStateStore, import_from_legacy_plugins, preview_legacy_plugins,
+    resolve_app_data_dir, scan_parent_directory,
 };
 
 /// 轻量状态指纹（供 AGY MCP App / HTTP 轮询与前端增量校验）
@@ -100,6 +100,7 @@ pub type ServiceEventListener = Arc<dyn Fn(ServiceEvent) + Send + Sync>;
 
 struct ServiceInner {
     data_dir: PathBuf,
+    shared_cache: SharedCache,
     startup: CliOptions,
     store: Mutex<ProjectStore>,
     ui_store: UiStateStore,
@@ -156,17 +157,40 @@ impl WorkspaceService {
             .or_else(|| store.last_project().map(ToOwned::to_owned))
             .or_else(|| initial_paths.first().cloned());
 
+        let shared_cache = SharedCache::open(opts.cache_dir.as_deref()).or_else(|err| {
+            logging::warn(
+                "storage",
+                format!("打开跨宿主公共缓存目录失败，回退至数据目录子路径: {err}"),
+            );
+            SharedCache::in_dir(data_dir.join("shared-cache").join("v1"))
+        })?;
+
         let engine = MonitorEngine::new();
-        let initial_summaries = engine.probe_batch(&initial_paths, false);
+        let disk_summaries = shared_cache.read_summaries();
         let mut summary_map = HashMap::new();
-        for s in initial_summaries {
-            summary_map.insert(path_compare_key(&s.path), s);
+        for p in &initial_paths {
+            let key = path_compare_key(p);
+            if let Some(hit) = disk_summaries.get(&key) {
+                summary_map.insert(key, hit.clone());
+            }
+        }
+
+        let need_bg_startup_refresh = !initial_paths.is_empty() && !summary_map.is_empty();
+        if !initial_paths.is_empty() && summary_map.is_empty() {
+            // 首次全新冷启动无任何共享缓存时同步探测并落盘，确保初次打开与单测立即可得完整摘要
+            let initial_summaries = engine.probe_batch(&initial_paths, false);
+            let _ = shared_cache.merge_write_summaries(&initial_summaries);
+            let _ = shared_cache.enforce_lru_limits();
+            for s in initial_summaries {
+                summary_map.insert(path_compare_key(&s.path), s);
+            }
         }
 
         let auto_commit = Arc::new(crate::service::AutoCommitRunner::new(data_dir.clone()));
 
         let inner = Arc::new(ServiceInner {
             data_dir,
+            shared_cache,
             startup: opts,
             store: Mutex::new(store),
             ui_store,
@@ -186,13 +210,18 @@ impl WorkspaceService {
             inner: Arc::clone(&inner),
         };
         service.start_watcher(&initial_paths, active_path.as_deref());
+        if need_bg_startup_refresh {
+            service.spawn_startup_background_refresh(initial_paths);
+        }
         Ok(service)
     }
 
-    /// 供单元测试快速构建隔离数据目录的纯服务实例
+    /// 供单元测试快速构建隔离数据目录（同时自动隔离共享缓存目录）的纯服务实例
     pub fn new_in_dir(data_dir: PathBuf) -> Result<Self> {
+        let cache_dir = data_dir.join("shared-cache").join("v1");
         let opts = CliOptions {
             state_dir: Some(data_dir),
+            cache_dir: Some(cache_dir),
             ..Default::default()
         };
         Self::new(opts)
@@ -247,6 +276,33 @@ impl WorkspaceService {
         &self.inner.data_dir
     }
 
+    /// 获取当前工作台使用的本机跨宿主共享磁盘缓存实例
+    pub fn shared_cache(&self) -> &SharedCache {
+        &self.inner.shared_cache
+    }
+
+    /// 统计跨宿主共享缓存当前目录、项目数、条目数与总占用体积
+    pub fn cache_stats(&self) -> SharedCacheStatsDto {
+        self.inner.shared_cache.stats()
+    }
+
+    /// 清空单个项目或全部跨宿主共享缓存，并同步失效进程内摘要与专题热缓存
+    pub fn clear_cache(&self, repo_path: Option<&str>) -> Result<SharedCacheStatsDto> {
+        if let Some(raw) = repo_path.map(str::trim).filter(|s| !s.is_empty()) {
+            let norm = normalize_project_path(raw);
+            let _ = self.inner.shared_cache.clear_repo(&norm)?;
+            self.inner.shared_cache.remove_summary(&norm);
+            self.inner.engine.invalidate(&norm);
+            crate::service::cache_hub::invalidate_repo_memory_cache(&norm);
+        } else {
+            self.inner.shared_cache.clear_all()?;
+            self.inner.engine.clear_cache();
+            crate::service::cache_hub::invalidate_all_memory_cache();
+        }
+        self.bump_revision();
+        Ok(self.inner.shared_cache.stats())
+    }
+
     pub fn startup_options(&self) -> &CliOptions {
         &self.inner.startup
     }
@@ -262,14 +318,13 @@ impl WorkspaceService {
     pub fn get_bootstrap(&self) -> Result<BootstrapDto> {
         let ui_state = self.inner.ui_store.load();
         let workspace = self.list_projects()?;
-        let legacy_preview = preview_legacy_plugins();
         Ok(BootstrapDto {
             version: env!("CARGO_PKG_VERSION").to_string(),
             data_dir: self.inner.data_dir.display().to_string(),
             startup: self.inner.startup.clone(),
             ui_state,
             workspace,
-            legacy_preview,
+            legacy_preview: LegacyImportPreview::default(),
         })
     }
 
@@ -325,6 +380,8 @@ impl WorkspaceService {
             guard.projects().iter().map(|p| p.path.clone()).collect()
         };
         let batch = self.inner.engine.probe_batch(&paths, force);
+        let _ = self.inner.shared_cache.merge_write_summaries(&batch);
+        let _ = self.inner.shared_cache.enforce_lru_limits();
         if let Ok(mut map) = self.inner.summaries.lock() {
             map.clear();
             for s in batch {
@@ -344,6 +401,10 @@ impl WorkspaceService {
             bail!("项目路径不能为空");
         }
         let summary = self.inner.engine.probe_one(&norm, force);
+        let _ = self
+            .inner
+            .shared_cache
+            .merge_write_summaries(std::slice::from_ref(&summary));
         let key = path_compare_key(&summary.path);
         if let Ok(mut map) = self.inner.summaries.lock() {
             map.insert(key.clone(), summary.clone());
@@ -369,6 +430,10 @@ impl WorkspaceService {
         };
 
         let summary = self.inner.engine.probe_one(&entry.path, true);
+        let _ = self
+            .inner
+            .shared_cache
+            .merge_write_summaries(std::slice::from_ref(&summary));
         if let Ok(mut map) = self.inner.summaries.lock() {
             map.insert(path_compare_key(&entry.path), summary);
         }
@@ -411,6 +476,7 @@ impl WorkspaceService {
         };
 
         let probed = self.inner.engine.probe_batch(&all_paths, false);
+        let _ = self.inner.shared_cache.merge_write_summaries(&probed);
         if let Ok(mut map) = self.inner.summaries.lock() {
             for s in probed {
                 map.insert(path_compare_key(&s.path), s);
@@ -442,6 +508,10 @@ impl WorkspaceService {
         let removed = snapshot.is_some();
         if let Some(snap) = snapshot {
             let key = path_compare_key(&snap.entry.path);
+            let _ = self.inner.shared_cache.clear_repo(&snap.entry.path);
+            self.inner.shared_cache.remove_summary(&snap.entry.path);
+            self.inner.engine.invalidate(&snap.entry.path);
+            crate::service::cache_hub::invalidate_repo_memory_cache(&snap.entry.path);
             if let Ok(mut map) = self.inner.summaries.lock() {
                 map.remove(&key);
             }
@@ -486,6 +556,10 @@ impl WorkspaceService {
         };
 
         let summary = self.inner.engine.probe_one(&restored_path, true);
+        let _ = self
+            .inner
+            .shared_cache
+            .merge_write_summaries(std::slice::from_ref(&summary));
         if let Ok(mut map) = self.inner.summaries.lock() {
             map.insert(path_compare_key(&restored_path), summary);
         }
@@ -591,6 +665,7 @@ impl WorkspaceService {
         };
 
         let probed = self.inner.engine.probe_batch(&all_paths, false);
+        let _ = self.inner.shared_cache.merge_write_summaries(&probed);
         if let Ok(mut map) = self.inner.summaries.lock() {
             for s in probed {
                 map.insert(path_compare_key(&s.path), s);
@@ -711,7 +786,14 @@ impl WorkspaceService {
                         break;
                     };
                     inner.engine.invalidate(&changed_path);
+                    crate::service::cache_hub::invalidate_repo_git_caches(
+                        &changed_path,
+                        Some(&inner.shared_cache),
+                    );
                     let summary = inner.engine.probe_one(&changed_path, true);
+                    let _ = inner
+                        .shared_cache
+                        .merge_write_summaries(std::slice::from_ref(&summary));
                     let key = path_compare_key(&summary.path);
                     if let Ok(mut map) = inner.summaries.lock() {
                         map.insert(key.clone(), summary.clone());
@@ -746,6 +828,57 @@ impl WorkspaceService {
             }
             watcher.set_watched_projects(all_paths);
         }
+    }
+
+    /// 冷启动命中共享磁盘摘要后，在后台线程异步全量刷新并回写共享磁盘，零阻塞主界面首屏渲染
+    fn spawn_startup_background_refresh(&self, initial_paths: Vec<String>) {
+        let inner_weak = Arc::downgrade(&self.inner);
+        let _ = thread::Builder::new()
+            .name("projects-mgr-startup-probe".to_string())
+            .spawn(move || {
+                let Some(inner) = inner_weak.upgrade() else {
+                    return;
+                };
+                let refreshed = inner.engine.probe_batch(&initial_paths, false);
+                let _ = inner.shared_cache.merge_write_summaries(&refreshed);
+                let _ = inner.shared_cache.enforce_lru_limits();
+
+                let mut changed_items: Vec<ProjectSummary> = Vec::new();
+                if let Ok(mut map) = inner.summaries.lock() {
+                    for fresh in refreshed {
+                        let key = path_compare_key(&fresh.path);
+                        let same_core = map.get(&key).is_some_and(|prev| {
+                            prev.exists == fresh.exists
+                                && prev.git == fresh.git
+                                && prev.steps == fresh.steps
+                        });
+                        map.insert(key, fresh.clone());
+                        if !same_core {
+                            changed_items.push(fresh);
+                        }
+                    }
+                }
+
+                if changed_items.is_empty() {
+                    return;
+                }
+                let rev = inner.revision.fetch_add(1, Ordering::SeqCst) + 1;
+                let listener = inner.listener.lock().ok().and_then(|g| g.clone());
+                if let Some(cb) = listener {
+                    for summary in changed_items {
+                        let sig = StateSignatureDto {
+                            revision: rev,
+                            signature: format!("r{rev}-bg-refresh"),
+                            dirty_projects: vec![summary.path.clone()],
+                        };
+                        cb(ServiceEvent::ProjectUpdated {
+                            path: summary.path.clone(),
+                            summary: Box::new(summary),
+                            state_signature: sig,
+                        });
+                    }
+                }
+            });
     }
 }
 
@@ -811,5 +944,61 @@ mod tests {
         let saved = svc.save_ui_state(ui).unwrap();
         assert_eq!(saved.theme_id, ThemeId::WarmBeige);
         assert_eq!(svc.get_ui_state().sidebar_width, 330.0);
+    }
+
+    #[test]
+    fn cold_start_shares_disk_summaries_across_hosts_and_clears_on_remove() {
+        let tmp = TempDir::new().unwrap();
+        let tauri_data_dir = tmp.path().join("tauri_data");
+        let agy_data_dir = tmp.path().join("agy_data");
+        let shared_cache_dir = tmp.path().join("shared_cache_v1");
+
+        let repo_a = tmp.path().join("alpha");
+        fs::create_dir_all(repo_a.join(".agents").join("steps")).unwrap();
+        let repo_str = repo_a.to_string_lossy().to_string();
+
+        // 1. 实例 A（模拟 Tauri 客户端）添加项目并自动将摘要写入跨宿主共享缓存
+        let svc_tauri = WorkspaceService::new(CliOptions {
+            state_dir: Some(tauri_data_dir),
+            cache_dir: Some(shared_cache_dir.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+        svc_tauri.add_project(&repo_str).unwrap();
+        svc_tauri
+            .shared_cache()
+            .write_repo_entry(&repo_str, "steps_doc", "fp-1", None, &"sample")
+            .unwrap();
+        let stats_before = svc_tauri.cache_stats();
+        assert!(stats_before.has_summaries_cache);
+        assert_eq!(stats_before.repo_count, 1);
+
+        // 2. 实例 B（模拟 AGY 插件，不同 --data-dir 但共享同一缓存目录）预先有同一项目清册
+        let mut agy_store = ProjectStore::open_in_dir(agy_data_dir.clone()).unwrap();
+        agy_store.add_project(&repo_str).unwrap();
+        drop(agy_store);
+
+        let svc_agy = WorkspaceService::new(CliOptions {
+            state_dir: Some(agy_data_dir),
+            cache_dir: Some(shared_cache_dir),
+            ..Default::default()
+        })
+        .unwrap();
+        let snap = svc_agy.list_projects().unwrap();
+        let key = path_compare_key(&repo_str);
+        let hit = snap
+            .summaries
+            .get(&key)
+            .expect("跨宿主冷启动应立即从共享磁盘摘要命中项目状态");
+        assert!(hit.exists);
+        assert!(hit.steps.has_steps_dir);
+
+        // 3. 移除项目同步清理该项目缓存分片；手动清空全部缓存生效
+        svc_tauri.remove_project(&repo_str).unwrap();
+        assert_eq!(svc_tauri.cache_stats().repo_count, 0);
+
+        let cleared = svc_agy.clear_cache(None).unwrap();
+        assert_eq!(cleared.repo_count, 0);
+        assert!(!cleared.has_summaries_cache);
     }
 }

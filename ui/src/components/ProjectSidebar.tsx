@@ -161,7 +161,9 @@ function resolveCardHealth(s: ProjectSummary | undefined): CardHealth {
   if (!s.exists) return 'missing';
   if (s.steps.has_steps_dir) {
     if (isStepsInProgress(s)) return 'in_progress';
-    if (s.steps.total_steps > 0 && s.steps.completed_steps >= s.steps.total_steps) {
+    const allSegsDone =
+      s.steps.total_segments === 0 || s.steps.completed_segments >= s.steps.total_segments;
+    if (s.steps.total_steps > 0 && s.steps.completed_steps >= s.steps.total_steps && allSegsDone) {
       return 'completed';
     }
     if (s.steps.total_steps > 0) return 'planned';
@@ -410,7 +412,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             type="button"
             className="pm-icon-btn pm-ps-icon-btn"
             onClick={onOpenAddModal}
-            title="添加项目、批量扫描或导入旧插件"
+            title="添加本地项目"
           >
             <IconPlus size={13} />
           </button>
@@ -615,7 +617,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
           <div className="pm-sb-empty">
             <div className="pm-sb-empty-title">还没有加入任何本地项目</div>
             <div className="pm-sb-empty-desc">
-              点击上方 + 添加本地工程路径、扫描父目录两层批量加入，或一键只读导入旧插件清单。
+              点击上方 + 输入或选择本地工程文件夹路径，即可加入监控。
             </div>
             <button type="button" className="pm-btn pm-btn-primary" onClick={onOpenAddModal}>
               <IconPlus size={12} />
@@ -647,17 +649,32 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               const health = resolveCardHealth(sum);
               const dirty = totalDirty(sum);
 
-              const progressPct =
-                sum && sum.steps.has_steps_dir && sum.steps.total_segments > 0
-                  ? Math.round((sum.steps.completed_segments / sum.steps.total_segments) * 100)
-                  : sum && sum.steps.has_steps_dir && sum.steps.total_steps > 0
-                    ? Math.round((sum.steps.completed_steps / sum.steps.total_steps) * 100)
-                    : 0;
+              const hasSegs = Boolean(sum?.steps.has_steps_dir && sum.steps.total_segments > 0);
+              const hasSteps = Boolean(sum?.steps.has_steps_dir && sum.steps.total_steps > 0);
+              const doneRatio = hasSegs
+                ? Math.min(100, (sum!.steps.completed_segments / sum!.steps.total_segments) * 100)
+                : hasSteps
+                  ? Math.min(100, (sum!.steps.completed_steps / sum!.steps.total_steps) * 100)
+                  : 0;
+              const activeRatio = hasSegs
+                ? Math.min(
+                    100 - doneRatio,
+                    ((sum!.steps.in_progress_segments ?? 0) / sum!.steps.total_segments) * 100,
+                  )
+                : hasSteps
+                  ? Math.min(
+                      100 - doneRatio,
+                      ((sum!.steps.in_progress_steps ?? 0) / sum!.steps.total_steps) * 100,
+                    )
+                  : 0;
+              const progressPct = Math.round(doneRatio);
 
               const isAllStepsDone =
                 Boolean(sum?.steps.has_steps_dir) &&
                 (sum?.steps.total_steps ?? 0) > 0 &&
-                sum!.steps.completed_steps >= sum!.steps.total_steps;
+                sum!.steps.completed_steps >= sum!.steps.total_steps &&
+                (sum!.steps.total_segments === 0 ||
+                  sum!.steps.completed_segments >= sum!.steps.total_segments);
 
               const plannedSteps = sum
                 ? Math.max(
@@ -797,14 +814,24 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                       <>
                         <span
                           className="pm-pc-progress-track"
-                          title={`分段进度 ${sum.steps.completed_segments}/${sum.steps.total_segments} (${progressPct}%)`}
+                          title={
+                            sum.steps.total_segments > 0
+                              ? `分段进度 ${sum.steps.completed_segments}/${sum.steps.total_segments} (${progressPct}%)`
+                              : `步骤进度 ${sum.steps.completed_steps}/${sum.steps.total_steps} (${progressPct}%)`
+                          }
                         >
-                          <span
-                            className={`pm-pc-progress-fill is-${health}`}
-                            style={{
-                              width: `${Math.max(progressPct, sum.steps.total_steps > 0 ? 4 : 0)}%`,
-                            }}
-                          />
+                          {doneRatio > 0 && (
+                            <span
+                              className="pm-pc-progress-seg is-done"
+                              style={{ width: `${doneRatio}%` }}
+                            />
+                          )}
+                          {activeRatio > 0 && (
+                            <span
+                              className="pm-pc-progress-seg is-active"
+                              style={{ width: `${activeRatio}%` }}
+                            />
+                          )}
                         </span>
                         <span className="pm-pc-pct pm-mono">{progressPct}%</span>
                         {sum.steps.open_fixes > 0 && (

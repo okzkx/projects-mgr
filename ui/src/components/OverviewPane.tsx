@@ -324,7 +324,23 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
               const hasSteps = Boolean(s?.steps.has_steps_dir);
               const totalSeg = s?.steps.total_segments ?? 0;
               const doneSeg = s?.steps.completed_segments ?? 0;
-              const pct = totalSeg > 0 ? Math.round((doneSeg / totalSeg) * 100) : 0;
+              const activeSeg = s?.steps.in_progress_segments ?? 0;
+              const totalStep = s?.steps.total_steps ?? 0;
+              const doneStep = s?.steps.completed_steps ?? 0;
+              const activeStep = s?.steps.in_progress_steps ?? 0;
+              const doneRatio =
+                totalSeg > 0
+                  ? Math.min(100, (doneSeg / totalSeg) * 100)
+                  : totalStep > 0
+                    ? Math.min(100, (doneStep / totalStep) * 100)
+                    : 0;
+              const activeRatio =
+                totalSeg > 0
+                  ? Math.min(100 - doneRatio, (activeSeg / totalSeg) * 100)
+                  : totalStep > 0
+                    ? Math.min(100 - doneRatio, (activeStep / totalStep) * 100)
+                    : 0;
+              const pct = Math.round(doneRatio);
 
               return (
                 <article key={proj.path} className="pm-ov-card">
@@ -392,7 +408,12 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
                         )}
                       </div>
                       <div className="pm-ov-bar">
-                        <div className="pm-ov-bar-fill" style={{ width: `${pct}%` }} />
+                        {doneRatio > 0 && (
+                          <div className="pm-ov-bar-fill" style={{ width: `${doneRatio}%` }} />
+                        )}
+                        {activeRatio > 0 && (
+                          <div className="pm-ov-bar-active" style={{ width: `${activeRatio}%` }} />
+                        )}
                       </div>
                     </div>
                   ) : (

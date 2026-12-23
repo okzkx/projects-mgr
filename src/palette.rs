@@ -193,8 +193,8 @@ pub fn build_command_palette_entries(
     });
     raw.push(PaletteEntry {
         category: "项目管理".to_string(),
-        title: "添加或批量扫描本地项目".to_string(),
-        subtitle: "支持单目录添加、父目录两层扫描与导入旧插件清单".to_string(),
+        title: "添加本地项目".to_string(),
+        subtitle: "输入或选择本地工程文件夹路径加入监控".to_string(),
         shortcut: None,
         action: PaletteAction::OpenAddProject,
     });

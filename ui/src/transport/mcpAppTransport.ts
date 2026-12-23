@@ -103,6 +103,7 @@ import {
   type ProjectUpdatedEvent,
   type RemoveProjectResultDto,
   type ScannedProjectCandidate,
+  type SharedCacheStatsDto,
   type StateSignatureDto,
   type UiLayoutState,
   type WorkspaceSnapshotDto,
@@ -225,6 +226,16 @@ export class McpAppTransport implements ProjectsMgrTransport {
 
   saveUiState(uiState: UiLayoutState): Promise<UiLayoutState> {
     return this.callTool<UiLayoutState>('pm_workspace_save_ui_state', { uiState });
+  }
+
+  getCacheStats(): Promise<SharedCacheStatsDto> {
+    return this.callTool<SharedCacheStatsDto>('pm_cache_stats');
+  }
+
+  clearCache(repoPath?: string | null): Promise<SharedCacheStatsDto> {
+    return this.callTool<SharedCacheStatsDto>('pm_cache_clear', {
+      repoPath: repoPath ?? null,
+    });
   }
 
   /**
