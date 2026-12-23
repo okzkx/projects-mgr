@@ -49,4 +49,78 @@ export class TauriHostBridge implements HostBridge {
       return zoom;
     }
   }
+
+  async minimizeWindow(): Promise<void> {
+    try {
+      await getCurrentWindow().minimize();
+    } catch {
+      // 忽略测试环境无原生窗体时的异常
+    }
+  }
+
+  async toggleMaximizeWindow(): Promise<boolean> {
+    try {
+      const win = getCurrentWindow();
+      await win.toggleMaximize();
+      return await win.isMaximized();
+    } catch {
+      return false;
+    }
+  }
+
+  async closeWindow(): Promise<void> {
+    try {
+      await getCurrentWindow().close();
+    } catch {
+      try {
+        await invoke('force_close_window');
+      } catch {
+        // 忽略测试环境无原生窗体时的异常
+      }
+    }
+  }
+
+  async isWindowMaximized(): Promise<boolean> {
+    try {
+      return await getCurrentWindow().isMaximized();
+    } catch {
+      return false;
+    }
+  }
+
+  subscribeWindowMaximized(cb: (maximized: boolean) => void): () => void {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    let lastState: boolean | null = null;
+
+    const syncState = async () => {
+      try {
+        const maximized = await getCurrentWindow().isMaximized();
+        if (disposed || maximized === lastState) return;
+        lastState = maximized;
+        cb(maximized);
+      } catch {
+        // 忽略测试环境无原生窗体时的异常
+      }
+    };
+
+    void syncState();
+    void getCurrentWindow()
+      .onResized(() => {
+        void syncState();
+      })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }
 }

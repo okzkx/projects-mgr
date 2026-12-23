@@ -110,6 +110,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [hostCssVars, setHostCssVars] = useState<Record<string, string>>(
     () => hostBridge.getHostThemeVariables?.() ?? {},
   );
+  const [windowMaximized, setWindowMaximized] = useState(false);
 
   // 统一导航栈与跨专题定位状态
   const [navState, setNavState] = useState<NavStateDto>({
@@ -225,6 +226,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       unsubVars?.();
       unsubMode?.();
     };
+  }, [hostBridge]);
+
+  // 订阅桌面端窗口最大化/还原状态，保持顶栏窗口图标实时同步
+  useEffect(() => {
+    if (!hostBridge.canControlWindow || !hostBridge.subscribeWindowMaximized) return;
+    return hostBridge.subscribeWindowMaximized((maximized) => {
+      setWindowMaximized(maximized);
+    });
   }, [hostBridge]);
 
   // 首次引导加载 + 订阅后端防抖文件监听推送
@@ -1395,6 +1404,19 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onToggleChatDrawer={() =>
           persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true)
         }
+        showWindowControls={hostBridge.canControlWindow}
+        windowMaximized={windowMaximized}
+        onMinimizeWindow={() => {
+          void hostBridge.minimizeWindow?.();
+        }}
+        onToggleMaximizeWindow={() => {
+          void hostBridge.toggleMaximizeWindow?.().then((next) => {
+            setWindowMaximized(next);
+          });
+        }}
+        onCloseWindow={() => {
+          void hostBridge.closeWindow?.();
+        }}
       />
 
       <div className="pm-body">
