@@ -155,6 +155,52 @@ export const IconPush: React.FC<IconProps> = ({ size = 13, className }) => (
   </svg>
 );
 
+export const IconSettings: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="8" cy="8" r="2.3" />
+    <path d="M8 1.9v1.5M8 12.6v1.5M1.9 8h1.5M12.6 8h1.5M3.7 3.7l1.1 1.1M11.2 11.2l1.1 1.1M12.3 3.7l-1.1 1.1M4.8 11.2l-1.1 1.1" />
+  </svg>
+);
+
+export const IconPalette: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M8 2.2a5.8 5.8 0 1 0 0 11.6h.9a1.4 1.4 0 0 0 1-2.4 1.3 1.3 0 0 1 .9-2.2h1.3A1.9 1.9 0 0 0 14 7.3 5.5 5.5 0 0 0 8 2.2z" />
+    <circle cx="5.2" cy="6.6" r="0.6" fill="currentColor" stroke="none" />
+    <circle cx="7.8" cy="4.9" r="0.6" fill="currentColor" stroke="none" />
+    <circle cx="10.5" cy="6.2" r="0.6" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconSliders: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M2.5 4.2h11M2.5 8h11M2.5 11.8h11" />
+    <circle cx="5.5" cy="4.2" r="1.4" fill="var(--bg-rail, #fff)" />
+    <circle cx="10.5" cy="8" r="1.4" fill="var(--bg-rail, #fff)" />
+    <circle cx="6.8" cy="11.8" r="1.4" fill="var(--bg-rail, #fff)" />
+  </svg>
+);
+
+export const IconCpu: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.2" />
+    <path d="M6.4 2v2.2M9.6 2v2.2M6.4 11.8V14M9.6 11.8V14M2 6.4h2.2M2 9.6h2.2M11.8 6.4H14M11.8 9.6H14" />
+  </svg>
+);
+
+export const IconSpark: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M8 2.2 9.5 6.5 13.8 8 9.5 9.5 8 13.8 6.5 9.5 2.2 8 6.5 6.5Z" />
+  </svg>
+);
+
+export const IconDatabase: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <ellipse cx="8" cy="4.2" rx="4.8" ry="1.8" />
+    <path d="M3.2 4.2v7.6c0 1 2.15 1.8 4.8 1.8s4.8-.8 4.8-1.8V4.2" />
+    <path d="M3.2 8c0 1 2.15 1.8 4.8 1.8s4.8-.8 4.8-1.8" />
+  </svg>
+);
+
 export const IconWinMinimize: React.FC<IconProps> = ({ size = 12, className }) => (
   <svg
     width={size}
