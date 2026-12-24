@@ -116,7 +116,7 @@ fn handle_request(
             json!({
                 "resources": [{
                     "uri": APP_RESOURCE_URI,
-                    "name": "项目管理工作台 UI",
+                    "name": "开发平台工作台 UI",
                     "description": "Self-contained interactive multi-project workbench (Steps / Git / Files / Skills) for Antigravity MCP Apps.",
                     "mimeType": APP_RESOURCE_MIME,
                     "_meta": {

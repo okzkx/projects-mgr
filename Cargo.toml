@@ -6,7 +6,7 @@ resolver = "2"
 name = "projects-mgr"
 version = "0.1.0"
 edition = "2024"
-description = "基于 Rust + Tauri v2 的本地多项目管理桌面工作台纯 Rust 业务核心库"
+description = "基于 Rust + Tauri v2 的开发平台（projects-mgr）纯 Rust 业务核心库"
 
 [dependencies]
 anyhow = "1"

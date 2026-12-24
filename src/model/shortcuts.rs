@@ -141,6 +141,13 @@ pub const SHORTCUT_REGISTRY: &[ShortcutEntry] = &[
         category: "视图与缩放",
     },
     ShortcutEntry {
+        id: "open_settings",
+        binding: "ctrl-,",
+        display_keys: "Ctrl+,",
+        label: "打开统一设置面板",
+        category: "帮助与系统",
+    },
+    ShortcutEntry {
         id: "shortcuts_help",
         binding: "ctrl-/",
         display_keys: "Ctrl+/",
@@ -192,6 +199,7 @@ mod tests {
         assert_eq!(shortcut_hint("zoom_reset"), Some("Ctrl+0"));
         assert_eq!(shortcut_hint("zoom_in"), Some("Ctrl+="));
         assert_eq!(shortcut_hint("toggle_chat"), Some("Ctrl+J"));
+        assert_eq!(shortcut_hint("open_settings"), Some("Ctrl+,"));
         assert_eq!(shortcut_hint("shortcuts_help"), Some("Ctrl+/"));
     }
 }

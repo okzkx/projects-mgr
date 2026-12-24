@@ -1,4 +1,4 @@
-//! projects-mgr（项目管理器）纯 Rust 核心库入口：零界面框架耦合，服务于 Tauri 桌面壳及未来多宿主插件。
+//! projects-mgr（开发平台）纯 Rust 核心库入口：零界面框架耦合，服务于 Tauri 桌面壳及未来多宿主插件。
 
 pub mod ai;
 pub mod cli;

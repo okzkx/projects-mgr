@@ -1,6 +1,6 @@
 # projects-mgr — Agent 行为总纲
 
-> 基于 Rust + Tauri v2 + React/Vite（支持浅色 / 深色 / 米黄羊皮纸三套主题）的本地多项目管理工作台，同时以**独立 Tauri 桌面软件**与 **Antigravity（AGY）MCP App 插件**双形态运行并 100% 共享同一套纯 Rust 核心与 React 界面，整合开发步骤（严格只认 `.agents/steps`）、Git 管理、文件管理与预览三大专题以及大模型 CLI / API Key 协同与 `.agents` 技能中心能力。早期 GPUI 版本已归档在本地 `archive/gpui` 分支。
+> 基于 Rust + Tauri v2 + React/Vite（支持浅色 / 深色 / 米黄羊皮纸三套主题）的本地多项目开发平台工作台，同时以**独立 Tauri 桌面软件**与 **Antigravity（AGY）MCP App 插件**双形态运行并 100% 共享同一套纯 Rust 核心与 React 界面，整合开发步骤（严格只认 `.agents/steps`）、Git 管理、文件管理与预览三大专题以及大模型 CLI / API Key 协同与 `.agents` 技能中心能力。早期 GPUI 版本已归档在本地 `archive/gpui` 分支。
 
 本文件是 Agent 在本工程内协作的最高优先级约定；细则沉淀到 `.agents/` 对应目录，不在本文件展开。
 
