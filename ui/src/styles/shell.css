@@ -756,6 +756,23 @@
   font-weight: 600;
 }
 
+/* 预留激活态 600 字重宽度，避免切换专题/总览时标签产生 1-2px 横向微抖 */
+.pm-root .pm-topic-tab-label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pm-root .pm-topic-tab-label::after {
+  content: attr(data-label);
+  font-weight: 600;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+
 /* 通用按钮与胶囊 */
 .pm-root .pm-icon-btn {
   width: 26px;
