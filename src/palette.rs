@@ -200,9 +200,10 @@ pub fn build_command_palette_entries(
     });
     raw.push(PaletteEntry {
         category: "设置与 AI".to_string(),
-        title: "打开模型、API 与技能设置中心".to_string(),
-        subtitle: "配置本地 CLI、HTTP API Key 及管理 .agents/skills".to_string(),
-        shortcut: None,
+        title: "打开统一设置面板（外观、平台、模型与技能）".to_string(),
+        subtitle: "集中调节主题、原生缩放、工作台与平台设置、模型 API、.agents 技能与共享缓存"
+            .to_string(),
+        shortcut: shortcut_hint("open_settings"),
         action: PaletteAction::OpenSettings,
     });
     raw.push(PaletteEntry {
