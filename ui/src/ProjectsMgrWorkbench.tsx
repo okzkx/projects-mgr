@@ -13,9 +13,9 @@ import { OverviewPane } from './components/OverviewPane';
 import { PaletteModal, type PaletteMode } from './components/PaletteModal';
 import { ProjectSidebar } from './components/ProjectSidebar';
 import {
-  SettingsSkillsModal,
+  SettingsModal,
   type SettingsModalTab,
-} from './components/SettingsSkillsModal';
+} from './components/SettingsModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { StatusBar } from './components/StatusBar';
 import { ToastBar, type ToastItem } from './components/ToastBar';
@@ -138,9 +138,15 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [pullingAll, setPullingAll] = useState(false);
   const [pushingAll, setPushingAll] = useState(false);
 
-  // AI 设置、技能中心与流式工作流状态
+  // 统一设置面板、技能中心与流式工作流状态
+  const defaultSettingsTab: SettingsModalTab =
+    hostBridge.canToggleTheme || hostBridge.canZoomUi ? 'appearance' : 'platform';
+  const [appMeta, setAppMeta] = useState<{ version: string; dataDir: string }>({
+    version: '0.1.0',
+    dataDir: '',
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('ai');
+  const [settingsTab, setSettingsTab] = useState<SettingsModalTab>(defaultSettingsTab);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [activeWorkflowRun, setActiveWorkflowRun] = useState<ActiveWorkflowRunState | null>(null);
   const [lastWorkflowReq, setLastWorkflowReq] = useState<AiStartWorkflowReq | null>(null);
@@ -244,6 +250,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       .then((boot) => {
         if (!active) return;
         setWorkspace(boot.workspace);
+        setAppMeta({ version: boot.version, dataDir: boot.data_dir });
         const resolvedProject =
           initialProject ??
           boot.ui_state.last_selected_project ??
@@ -286,9 +293,17 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           const requestedTab: SettingsModalTab =
             rawSetting === 'cache'
               ? 'cache'
-              : rawSetting === 'skills' || hostBridge.aiMode !== 'builtin'
+              : rawSetting === 'skills'
                 ? 'skills'
-                : 'ai';
+                : rawSetting === 'platform' || rawSetting === 'workbench'
+                  ? 'platform'
+                  : rawSetting === 'ai'
+                    ? hostBridge.aiMode === 'builtin'
+                      ? 'ai'
+                      : 'platform'
+                    : rawSetting === 'appearance' || rawSetting === 'general' || rawSetting === 'theme'
+                      ? 'appearance'
+                      : defaultSettingsTab;
           setSettingsTab(requestedTab);
           setSettingsOpen(true);
         }
@@ -409,10 +424,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   // 同步原生窗体标题（独立桌面模式生效，插件宿主可静默忽略）
   useEffect(() => {
     if (!hostBridge.canControlWindow) return;
-    const title =
-      activeProject && activeProject.name.toLowerCase() !== 'projects-mgr'
-        ? `${activeProject.name} · projects-mgr`
-        : 'projects-mgr · 项目管理器';
+    const title = activeProject ? `${activeProject.name} · 开发平台` : '开发平台';
     void hostBridge.setWindowTitle(title);
   }, [activeProject, hostBridge]);
 
@@ -609,6 +621,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           e.preventDefault();
           setPaletteMode('commands');
           setPaletteOpen(true);
+        } else if (!e.shiftKey && (e.key === ',' || e.code === 'Comma')) {
+          e.preventDefault();
+          setSettingsOpen((openNow) => {
+            if (!openNow) {
+              setSettingsTab(defaultSettingsTab);
+            }
+            return !openNow;
+          });
         } else if (!e.shiftKey && k === 'b') {
           e.preventDefault();
           persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true);
@@ -692,6 +712,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   }, [
     activeProject,
     applyNavigationTarget,
+    defaultSettingsTab,
     handleChangeZoom,
     handleGoBack,
     handleGoForward,
@@ -1092,7 +1113,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           }
           break;
         case 'open_settings':
-          setSettingsTab(hostBridge.aiMode === 'builtin' ? 'ai' : 'skills');
+          setSettingsTab(defaultSettingsTab);
           setSettingsOpen(true);
           break;
         case 'toggle_chat_drawer':
@@ -1119,6 +1140,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [
       activeProject,
       applyNavigationTarget,
+      defaultSettingsTab,
       handleChangeTheme,
       handleChangeZoom,
       handleFetchAllRepos,
@@ -1354,7 +1376,6 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         activeSummary={activeSummary}
         activeTopic={uiState.active_topic}
         overviewOpen={overviewOpen}
-        themeId={uiState.theme_id}
         refreshing={refreshing}
         canGoBack={navState.canBack}
         canGoForward={navState.canForward}
@@ -1384,19 +1405,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             applyNavigationTarget({ kind: 'overview' });
           }
         }}
-        showThemeSwitch={hostBridge.canToggleTheme}
-        onChangeTheme={handleChangeTheme}
-        showZoomControl={hostBridge.canZoomUi}
-        uiZoom={clampUiZoom(uiState.ui_zoom)}
-        onChangeZoom={handleChangeZoom}
         onRefreshAll={handleRefreshAll}
         onOpenAddModal={() => setAddModalOpen(true)}
         onOpenPalette={(mode) => {
           setPaletteMode(mode);
           setPaletteOpen(true);
         }}
-        onOpenSettings={(tab) => {
-          setSettingsTab(hostBridge.aiMode === 'builtin' ? tab : 'skills');
+        onOpenSettings={() => {
+          setSettingsTab(defaultSettingsTab);
           setSettingsOpen(true);
         }}
         showAiChatToggle={hostBridge.aiMode === 'builtin'}
@@ -1580,9 +1596,15 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         activeSummary={activeSummary}
         totalProjects={workspace?.projects.length ?? 0}
         themeId={uiState.theme_id}
+        uiZoom={clampUiZoom(uiState.ui_zoom)}
+        canZoomUi={hostBridge.canZoomUi}
         hostKind={hostBridge.hostKind}
         lastUpdatedAt={lastUpdatedAt}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenSettings={(tab) => {
+          setSettingsTab(tab);
+          setSettingsOpen(true);
+        }}
       />
 
       <AddProjectModal
@@ -1602,12 +1624,33 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onExecuteAction={handleExecutePaletteAction}
       />
 
-      <SettingsSkillsModal
+      <SettingsModal
         open={settingsOpen}
         initialTab={settingsTab}
         activeProjectPath={activeProject?.path ?? null}
         transport={transport}
         hostBridge={hostBridge}
+        themeId={uiState.theme_id}
+        onChangeTheme={handleChangeTheme}
+        uiZoom={clampUiZoom(uiState.ui_zoom)}
+        onChangeZoom={handleChangeZoom}
+        sidebarCollapsed={uiState.sidebar_collapsed}
+        onToggleSidebar={() =>
+          persistUiPatch({ sidebar_collapsed: !uiStateRef.current.sidebar_collapsed }, true)
+        }
+        sidebarWidth={uiState.sidebar_width}
+        onChangeSidebarWidth={(w) => persistUiPatch({ sidebar_width: w }, true)}
+        sidebarSort={uiState.sidebar_sort ?? 'default'}
+        onChangeSidebarSort={(nextSort) => persistUiPatch({ sidebar_sort: nextSort }, true)}
+        splitOpen={splitOpen}
+        onToggleSplit={() => setSplitOpen((v) => !v)}
+        chatDrawerOpen={uiState.chat_drawer_open}
+        onToggleChatDrawer={() =>
+          persistUiPatch({ chat_drawer_open: !uiStateRef.current.chat_drawer_open }, true)
+        }
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        appVersion={appMeta.version}
+        dataDir={appMeta.dataDir}
         onClose={() => setSettingsOpen(false)}
         onToast={pushToast}
       />
