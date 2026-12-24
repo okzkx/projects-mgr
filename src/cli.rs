@@ -109,12 +109,12 @@ impl CliOptions {
                     opts.open_settings = Some(val.trim().to_string());
                     idx += 1;
                 } else {
-                    opts.open_settings = Some("ai".to_string());
+                    opts.open_settings = Some("appearance".to_string());
                 }
             } else if let Some(val) = arg.strip_prefix("--open-settings=") {
                 let clean = val.trim().to_string();
                 opts.open_settings = Some(if clean.is_empty() {
-                    "ai".to_string()
+                    "appearance".to_string()
                 } else {
                     clean
                 });
@@ -350,7 +350,7 @@ pub fn attach_parent_console_if_needed() {
 /// 生成帮助文本
 pub fn format_cli_help(bin_name: &str) -> String {
     format!(
-        "projects-mgr {version} — 本地多项目管理工作台 CLI 与无头 MCP 服务\n\
+        "开发平台 (projects-mgr {version}) — 本地多项目开发平台 CLI 与无头 MCP 服务\n\
 \n\
 用法：\n\
   {bin_name} <子命令> [路径] [选项]\n\
@@ -873,6 +873,19 @@ mod tests {
 
         let help_opts = CliOptions::parse_from(["projects-mgr-mcp", "-h"]);
         assert_eq!(help_opts.command, Some(CliCommand::Help));
+
+        let settings_default = CliOptions::parse_from(["projects-mgr", "--open-settings"]);
+        assert_eq!(
+            settings_default.open_settings,
+            Some("appearance".to_string())
+        );
+
+        let settings_platform =
+            CliOptions::parse_from(["projects-mgr", "--open-settings=platform"]);
+        assert_eq!(
+            settings_platform.open_settings,
+            Some("platform".to_string())
+        );
     }
 
     #[test]

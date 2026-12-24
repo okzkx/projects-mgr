@@ -16,7 +16,7 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "CompanyName", "projects-mgr"
-            VALUE "FileDescription", "projects-mgr - 本地多项目管理桌面工作台"
+            VALUE "FileDescription", "开发平台 (projects-mgr) - 本地多项目开发平台桌面工作台"
             VALUE "FileVersion", "0.1.0.0"
             VALUE "InternalName", "projects-mgr"
             VALUE "OriginalFilename", "projects-mgr.exe"

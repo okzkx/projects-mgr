@@ -1,22 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  DEFAULT_UI_ZOOM,
-  MAX_UI_ZOOM,
-  MIN_UI_ZOOM,
-  UI_ZOOM_PRESETS,
-  UI_ZOOM_STEP,
-  clampUiZoom,
-  type ActiveTopic,
-  type ProjectEntry,
-  type ProjectSummary,
-  type ThemeId,
-} from '../types/workspace';
+import React from 'react';
+import type { ActiveTopic, ProjectEntry, ProjectSummary } from '../types/workspace';
 import {
   IconBranch,
   IconFiles,
   IconOverview,
   IconPlus,
   IconRefresh,
+  IconSettings,
   IconSidebar,
   IconSteps,
   IconWinClose,
@@ -31,7 +21,6 @@ interface TopBarProps {
   activeSummary: ProjectSummary | null;
   activeTopic: ActiveTopic;
   overviewOpen: boolean;
-  themeId: ThemeId;
   refreshing: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
@@ -42,15 +31,10 @@ interface TopBarProps {
   onToggleSplit: () => void;
   onSelectTopic: (topic: ActiveTopic) => void;
   onToggleOverview: () => void;
-  showThemeSwitch?: boolean;
-  onChangeTheme: (theme: ThemeId) => void;
-  showZoomControl?: boolean;
-  uiZoom?: number;
-  onChangeZoom?: (zoom: number) => void;
   onRefreshAll: () => void;
   onOpenAddModal: () => void;
   onOpenPalette?: (mode: 'commands' | 'cross_search') => void;
-  onOpenSettings?: (tab: 'ai' | 'skills') => void;
+  onOpenSettings?: () => void;
   showAiChatToggle?: boolean;
   chatDrawerOpen?: boolean;
   onToggleChatDrawer?: () => void;
@@ -61,19 +45,12 @@ interface TopBarProps {
   onCloseWindow?: () => void;
 }
 
-const THEME_OPTIONS: { id: ThemeId; label: string }[] = [
-  { id: 'light', label: '暖纸' },
-  { id: 'dark', label: '深色' },
-  { id: 'warm_beige', label: '羊皮纸' },
-];
-
 export const TopBar: React.FC<TopBarProps> = ({
   sidebarCollapsed,
   activeProject,
   activeSummary,
   activeTopic,
   overviewOpen,
-  themeId,
   refreshing,
   canGoBack,
   canGoForward,
@@ -84,11 +61,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSplit,
   onSelectTopic,
   onToggleOverview,
-  showThemeSwitch = true,
-  onChangeTheme,
-  showZoomControl = false,
-  uiZoom = DEFAULT_UI_ZOOM,
-  onChangeZoom,
   onRefreshAll,
   onOpenAddModal,
   onOpenPalette,
@@ -102,30 +74,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleMaximizeWindow,
   onCloseWindow,
 }) => {
-  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
-  const zoomWrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!zoomMenuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (zoomWrapRef.current && !zoomWrapRef.current.contains(e.target as Node)) {
-        setZoomMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setZoomMenuOpen(false);
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [zoomMenuOpen]);
-
-  const safeZoom = clampUiZoom(uiZoom);
-  const zoomPercent = Math.round(safeZoom * 100);
-
   const dirtyCount = activeSummary
     ? activeSummary.git.staged +
       activeSummary.git.unstaged +
@@ -177,7 +125,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <span className="pm-brand">
           <span className="pm-brand-dot" />
-          <span>projects-mgr</span>
+          <span>开发平台</span>
         </span>
 
         {activeProject && (
@@ -289,105 +237,13 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        {showZoomControl && onChangeZoom && (
-          <div
-            className="pm-zoom-wrap"
-            ref={zoomWrapRef}
-            data-tauri-drag-region={dragRegionOff}
-          >
-            <div className="pm-zoom-capsule" role="group" aria-label="界面缩放比例">
-              <button
-                type="button"
-                className="pm-zoom-btn"
-                disabled={safeZoom <= MIN_UI_ZOOM}
-                onClick={() => onChangeZoom(clampUiZoom(safeZoom - UI_ZOOM_STEP))}
-                title="缩小界面 (Ctrl+-)"
-                aria-label="缩小界面"
-              >
-                −
-              </button>
-              <button
-                type="button"
-                className={`pm-zoom-val pm-mono ${zoomPercent !== 100 ? 'is-custom' : ''}`}
-                onClick={() => setZoomMenuOpen((v) => !v)}
-                onDoubleClick={() => {
-                  onChangeZoom(DEFAULT_UI_ZOOM);
-                  setZoomMenuOpen(false);
-                }}
-                title="点击选择缩放预设，双击或按 Ctrl+0 重置为 100%"
-                aria-expanded={zoomMenuOpen}
-                aria-haspopup="menu"
-              >
-                {zoomPercent}%
-              </button>
-              <button
-                type="button"
-                className="pm-zoom-btn"
-                disabled={safeZoom >= MAX_UI_ZOOM}
-                onClick={() => onChangeZoom(clampUiZoom(safeZoom + UI_ZOOM_STEP))}
-                title="放大界面 (Ctrl+=)"
-                aria-label="放大界面"
-              >
-                +
-              </button>
-            </div>
-
-            {zoomMenuOpen && (
-              <div className="pm-zoom-menu" role="menu" aria-label="界面缩放预设">
-                <div className="pm-zoom-menu-head">原生缩放比例</div>
-                {UI_ZOOM_PRESETS.map((preset) => {
-                  const pct = Math.round(preset * 100);
-                  const active = pct === zoomPercent;
-                  return (
-                    <button
-                      key={pct}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={active}
-                      className={`pm-zoom-opt pm-mono ${active ? 'is-active' : ''}`}
-                      onClick={() => {
-                        onChangeZoom(preset);
-                        setZoomMenuOpen(false);
-                      }}
-                    >
-                      <span>{pct}%{pct === 100 ? ' (默认)' : ''}</span>
-                      {active && <span>✓</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {showThemeSwitch && (
-          <div
-            className="pm-theme-switch"
-            role="radiogroup"
-            aria-label="切换主题"
-            data-tauri-drag-region={dragRegionOff}
-          >
-            {THEME_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={themeId === opt.id}
-                className={`pm-theme-opt ${themeId === opt.id ? 'is-active' : ''}`}
-                onClick={() => onChangeTheme(opt.id)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        )}
-
         <button
           type="button"
           className="pm-icon-btn"
           onClick={onRefreshAll}
           disabled={refreshing}
           title="立即并发刷新全部项目状态"
+          aria-label="刷新全部项目"
         >
           <IconRefresh size={13} className={refreshing ? 'pm-spin' : undefined} />
         </button>
@@ -403,17 +259,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        {onOpenSettings && (
-          <button
-            type="button"
-            className="pm-btn pm-btn-subtle"
-            onClick={() => onOpenSettings('skills')}
-            title="打开模型 API 设置与 .agents 技能中心"
-          >
-            <span>技能 / 设置</span>
-          </button>
-        )}
-
         <button
           type="button"
           className="pm-btn"
@@ -423,6 +268,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           <IconPlus size={12} />
           <span>添加项目</span>
         </button>
+
+        {onOpenSettings && (
+          <button
+            type="button"
+            className="pm-btn pm-btn-subtle"
+            onClick={onOpenSettings}
+            title="打开设置中心：外观主题、原生缩放、平台设置、模型与技能 (Ctrl+,)"
+            aria-label="打开设置中心"
+          >
+            <IconSettings size={13} />
+            <span>设置</span>
+          </button>
+        )}
       </div>
 
       {showWindowControls && (

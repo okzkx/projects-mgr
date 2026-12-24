@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "projects-mgr 本地多项目管理桌面工作台前端（Tauri v2 + 可嵌入 React UI）",
+  "description": "开发平台 (projects-mgr) 本地多项目桌面工作台前端（Tauri v2 + 可嵌入 React UI）",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

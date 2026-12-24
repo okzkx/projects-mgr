@@ -114,8 +114,8 @@ pub fn list_tools() -> Vec<Value> {
     // 1. 主界面入口工具（模型 + 应用可见，带 aux_pane 与 global 双入口）
     out.push(json!({
         "name": "open_projects_mgr",
-        "title": "项目管理",
-        "description": "打开本地多项目管理工作台（开发步骤严格单路径 .agents/steps、Git 可视化分支图与 Diff、文件预览编辑、.agents 技能中心），支持右侧辅助栏与左侧全页视图。",
+        "title": "开发平台",
+        "description": "打开本地开发平台工作台（开发步骤严格单路径 .agents/steps、Git 可视化分支图与 Diff、文件预览编辑、.agents 技能中心），支持右侧辅助栏与左侧全页视图。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -142,12 +142,12 @@ pub fn list_tools() -> Vec<Value> {
                 "entrypoints": [
                     {
                         "type": "aux_pane",
-                        "title": "项目管理",
+                        "title": "开发平台",
                         "hideFloatingComposer": true
                     },
                     {
                         "type": "global",
-                        "title": "项目管理"
+                        "title": "开发平台"
                     }
                 ]
             }
@@ -673,11 +673,11 @@ fn handle_open_projects_mgr(svc: &WorkspaceService, args: &Value) -> Result<Valu
 
     let summary_text = match resolved_project.as_deref() {
         Some(p) => format!(
-            "已打开项目管理工作台（当前项目：{p}，初始专题：{initial_topic}，共监控 {} 个项目）。",
+            "已打开开发平台工作台（当前项目：{p}，初始专题：{initial_topic}，共监控 {} 个项目）。",
             snap.projects.len()
         ),
         None => format!(
-            "已打开项目管理工作台（当前监控 {} 个项目，可在界面中添加本地项目目录）。",
+            "已打开开发平台工作台（当前监控 {} 个项目，可在界面中添加本地项目目录）。",
             snap.projects.len()
         ),
     };

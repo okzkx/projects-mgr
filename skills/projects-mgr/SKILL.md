@@ -1,9 +1,9 @@
 ---
 name: projects-mgr
-description: 打开本地多项目管理工作台（Projects Mgr MCP App，Tauri 桌面版与 AGY 插件双宿共用同一套纯 Rust 核心与 React 界面），整合多项目监控、严格单路径 .agents/steps 开发步骤看板、Git 多车道分支图与词级 Diff、多格式文件预览编辑以及 .agents 技能中心。当用户要求打开多项目工作台、查看项目总览、同时查看开发步骤/Git/文件三合一面板或通过 Projects Mgr 查看某仓库状态时使用。
+description: 打开本地多项目开发平台工作台（projects-mgr MCP App，Tauri 桌面版与 AGY 插件双宿共用同一套纯 Rust 核心与 React 界面），整合多项目监控、严格单路径 .agents/steps 开发步骤看板、Git 多车道分支图与词级 Diff、多格式文件预览编辑以及 .agents 技能中心。当用户要求打开开发平台、多项目工作台、查看项目总览、同时查看开发步骤/Git/文件三合一面板或通过开发平台查看某仓库状态时使用。
 ---
 
-# Projects Mgr 多项目管理工作台
+# 开发平台工作台（projects-mgr）
 
 当用户希望在 Antigravity 右侧辅助栏或全页视图中交互式浏览本地多个项目的开发步骤、Git 分支图与变更 Diff、工程文件或 `.agents/skills` 技能状态时，调用 `projects-mgr` MCP Server 提供的 `open_projects_mgr` 工具。
 

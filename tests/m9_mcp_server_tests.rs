@@ -116,7 +116,7 @@ fn m9_end_to_end_stdio_mcp_server_handshake_resources_and_three_topics() {
         .iter()
         .find(|t| t["name"] == "open_projects_mgr")
         .expect("应包含 open_projects_mgr");
-    assert_eq!(open_tool["title"], "项目管理");
+    assert_eq!(open_tool["title"], "开发平台");
     assert_eq!(open_tool["_meta"]["ui"]["resourceUri"], "ui://projects-mgr/app.html");
     let entrypoints = open_tool["_meta"]["com.google.antigravity/ui"]["entrypoints"]
         .as_array()
@@ -124,9 +124,9 @@ fn m9_end_to_end_stdio_mcp_server_handshake_resources_and_three_topics() {
     assert!(
         entrypoints
             .iter()
-            .any(|e| e["type"] == "aux_pane" && e["title"] == "项目管理" && e["hideFloatingComposer"] == true)
+            .any(|e| e["type"] == "aux_pane" && e["title"] == "开发平台" && e["hideFloatingComposer"] == true)
     );
-    assert!(entrypoints.iter().any(|e| e["type"] == "global" && e["title"] == "项目管理"));
+    assert!(entrypoints.iter().any(|e| e["type"] == "global" && e["title"] == "开发平台"));
 
     let git_tool = tools
         .iter()

@@ -1,14 +1,24 @@
 import React from 'react';
-import type { ProjectEntry, ProjectSummary, ThemeId } from '../types/workspace';
+import {
+  DEFAULT_UI_ZOOM,
+  clampUiZoom,
+  type ProjectEntry,
+  type ProjectSummary,
+  type ThemeId,
+} from '../types/workspace';
+import type { SettingsModalTab } from './SettingsModal';
 
 interface StatusBarProps {
   activeProject: ProjectEntry | null;
   activeSummary: ProjectSummary | null;
   totalProjects: number;
   themeId: ThemeId;
+  uiZoom?: number;
+  canZoomUi?: boolean;
   hostKind: string;
   lastUpdatedAt: number | null;
   onOpenShortcuts?: () => void;
+  onOpenSettings?: (tab: SettingsModalTab) => void;
 }
 
 const THEME_LABELS: Record<ThemeId, string> = {
@@ -31,9 +41,12 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   activeSummary,
   totalProjects,
   themeId,
+  uiZoom = DEFAULT_UI_ZOOM,
+  canZoomUi = false,
   hostKind,
   lastUpdatedAt,
   onOpenShortcuts,
+  onOpenSettings,
 }) => {
   const dirty = activeSummary
     ? activeSummary.git.staged +
@@ -41,6 +54,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       activeSummary.git.untracked +
       activeSummary.git.conflicts
     : 0;
+  const zoomPercent = Math.round(clampUiZoom(uiZoom) * 100);
 
   return (
     <footer className="pm-statusbar">
@@ -75,7 +89,28 @@ export const StatusBar: React.FC<StatusBarProps> = ({
           </button>
         )}
         <span className="pm-status-secondary">监控 {totalProjects} 项</span>
-        <span className="pm-status-secondary">主题: {THEME_LABELS[themeId]}</span>
+        {canZoomUi && zoomPercent !== 100 && (
+          <button
+            type="button"
+            className="pm-status-link pm-status-secondary"
+            onClick={() => onOpenSettings?.('appearance')}
+            title="点击打开设置中心调节原生缩放"
+          >
+            缩放: {zoomPercent}%
+          </button>
+        )}
+        {onOpenSettings ? (
+          <button
+            type="button"
+            className="pm-status-link pm-status-secondary"
+            onClick={() => onOpenSettings('appearance')}
+            title="点击打开设置中心切换主题与外观"
+          >
+            主题: {THEME_LABELS[themeId]}
+          </button>
+        ) : (
+          <span className="pm-status-secondary">主题: {THEME_LABELS[themeId]}</span>
+        )}
         <span>宿主: {hostKind}</span>
         <span className="pm-status-secondary">更新: {formatClock(lastUpdatedAt)}</span>
       </div>

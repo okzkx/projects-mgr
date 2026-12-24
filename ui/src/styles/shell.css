@@ -866,157 +866,6 @@
   border-color: color-mix(in srgb, var(--success) 28%, transparent);
 }
 
-/* 桌面端原生 UI 缩放胶囊（80%–150%，AGY 插件端按能力标志隐藏） */
-.pm-root .pm-zoom-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-
-.pm-root .pm-zoom-capsule {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 2px;
-  border-radius: 99px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-card);
-  gap: 1px;
-}
-
-.pm-root .pm-zoom-btn {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: 99px;
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: 13px;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.pm-root .pm-zoom-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--fg-primary);
-}
-
-.pm-root .pm-zoom-btn:disabled {
-  opacity: 0.36;
-  cursor: default;
-}
-
-.pm-root .pm-zoom-val {
-  min-width: 42px;
-  height: 22px;
-  padding: 0 5px;
-  border: none;
-  border-radius: 99px;
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.pm-root .pm-zoom-val:hover {
-  background: var(--bg-hover);
-  color: var(--fg-primary);
-}
-
-.pm-root .pm-zoom-val.is-custom {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.pm-root .pm-zoom-menu {
-  position: absolute;
-  top: 32px;
-  right: 0;
-  width: 138px;
-  padding: 4px;
-  border-radius: var(--radius-md);
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-pop);
-  z-index: 55;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.pm-root .pm-zoom-menu-head {
-  padding: 4px 8px;
-  font-size: 10.5px;
-  color: var(--fg-muted);
-}
-
-.pm-root .pm-zoom-opt {
-  width: 100%;
-  padding: 5px 8px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--fg-primary);
-  font-size: 11.5px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  cursor: pointer;
-  text-align: left;
-}
-
-.pm-root .pm-zoom-opt:hover {
-  background: var(--bg-hover);
-}
-
-.pm-root .pm-zoom-opt.is-active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-/* 主题切换控件 */
-.pm-root .pm-theme-switch {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  gap: 2px;
-}
-
-.pm-root .pm-theme-opt {
-  height: 22px;
-  padding: 0 7px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--fg-secondary);
-  font-size: 11px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.pm-root .pm-theme-opt:hover {
-  color: var(--fg-primary);
-}
-
-.pm-root .pm-theme-opt.is-active {
-  background: var(--bg-canvas);
-  color: var(--fg-primary);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-
 /* 主体布局 */
 .pm-root .pm-body {
   flex: 1 1 0;
@@ -2123,6 +1972,22 @@
   max-width: 420px;
 }
 
+.pm-root .pm-status-link {
+  padding: 1px 5px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.pm-root .pm-status-link:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
 /* 模态弹窗 */
 .pm-root .pm-modal-backdrop {
   position: absolute;
@@ -2252,21 +2117,21 @@
   animation: pm-spin 0.9s linear infinite;
 }
 
-/* 窄屏 Aux Pane（420px–780px）及桌面 130% 缩放紧凑适配：防顶栏溢出、保障左侧项目名与拖拽留白 */
-@media (max-width: 1640px) {
+/* 窄屏 Aux Pane（420px–780px）及桌面 130% 缩放紧凑适配：顶栏已减负，保障左侧项目名、状态胶囊与宽裕拖拽留白 */
+@media (max-width: 1380px) {
   .pm-root .pm-topbar.has-win-controls.has-active-project .pm-brand,
   .pm-root .pm-topbar.has-win-controls.has-active-project .pm-crumb-sep {
     display: none;
   }
 }
 
-@media (max-width: 1460px) {
+@media (max-width: 1200px) {
   .pm-root .pm-topbar.has-win-controls .pm-topbar-pill {
     display: none;
   }
 }
 
-@media (max-width: 1360px) {
+@media (max-width: 1180px) {
   .pm-root .pm-topbar {
     gap: 6px;
     padding: 0 8px;
@@ -2294,7 +2159,7 @@
   }
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 980px) {
   .pm-root .pm-topbar {
     height: auto;
     min-height: 38px;
@@ -2354,7 +2219,6 @@
 @media (max-width: 640px) {
   .pm-root .pm-brand,
   .pm-root .pm-crumb-sep,
-  .pm-root .pm-theme-switch,
   .pm-root .pm-status-path,
   .pm-root .pm-status-secondary {
     display: none;
