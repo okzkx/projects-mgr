@@ -11,9 +11,9 @@ use crate::mcp::protocol::APP_RESOURCE_URI;
 use crate::model::{ActiveTopic, path_compare_key};
 use crate::navigation::NavigationTarget;
 use crate::service::{
-    FilesContentSearchReq, FilesCreateReq, FilesFuzzySearchReq, FilesListDirReq, FilesPathReq,
-    FilesReadReq, FilesRenameReq, FilesResolveLocationReq, FilesSaveReq, GitAutoCommitStartReq,
-    GitBranchCheckoutReq,
+    DirectoryPickerPollReq, DirectoryPickerStartReq, FilesContentSearchReq, FilesCreateReq,
+    FilesFuzzySearchReq, FilesListDirReq, FilesPathReq, FilesReadReq, FilesRenameReq,
+    FilesResolveLocationReq, FilesSaveReq, GitAutoCommitStartReq, GitBranchCheckoutReq,
     GitBranchCreateReq, GitBranchDeleteReq, GitCommitDetailReq, GitCommitFileDiffReq,
     GitCommitReq, GitDiscardReq, GitHistoryReq, GitLoadBundleReq, GitMergeChainExecuteReq,
     GitMergeChainPreviewReq, GitRepoStateReq, GitStageReq, GitStashReq, GitWorkingDiffReq,
@@ -44,6 +44,8 @@ const APP_ONLY_TOOL_SPECS: &[(&str, &str)] = &[
     ("pm_workspace_save_ui_state", "保存界面布局与主题状态"),
     ("pm_cache_stats", "查看跨宿主共享磁盘缓存目录、项目数与占用体积"),
     ("pm_cache_clear", "清空单个项目或全部跨宿主共享缓存"),
+    ("pm_system_pick_directory_start", "异步打开系统原生文件夹选择窗口并返回会话 ID"),
+    ("pm_system_pick_directory_poll", "非阻塞查询系统原生文件夹选择窗口的结果"),
     // Git 可视化工作台（20）
     ("pm_git_load_bundle", "加载 Git 仓库概览、本地变更与首页提交历史"),
     ("pm_git_get_repo_state", "读取 Git 仓库轻量状态指纹"),
@@ -271,6 +273,14 @@ pub fn dispatch_tool_call(
         "pm_cache_clear" => {
             let repo_path = opt_str(args, "repoPath");
             wrap_ok(svc.clear_cache(repo_path.as_deref()).map_err(err_s)?)
+        }
+        "pm_system_pick_directory_start" => {
+            let req: DirectoryPickerStartReq = parse_req(args)?;
+            wrap_ok(svc.directory_picker_runner().start(&req).map_err(err_s)?)
+        }
+        "pm_system_pick_directory_poll" => {
+            let req: DirectoryPickerPollReq = parse_req(args)?;
+            wrap_ok(svc.directory_picker_runner().poll(&req.job_id))
         }
 
         // Git（20）

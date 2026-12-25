@@ -213,6 +213,8 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"ui://projects-mgr/app.html"}}"#,
             r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"open_projects_mgr","arguments":{}}}"#,
             r#"{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"ui://invalid"}}"#,
+            r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"pm_system_pick_directory_poll","arguments":{"jobId":"pick-missing"}}}"#,
         ]
         .join("\n")
             + "\n";
@@ -226,8 +228,8 @@ mod tests {
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
 
-        // 通知与空行不回包，共 6 条精准 JSON-RPC 响应
-        assert_eq!(lines.len(), 6);
+        // 通知与空行不回包，共 8 条精准 JSON-RPC 响应
+        assert_eq!(lines.len(), 8);
         assert_eq!(lines[0]["id"], 1);
         assert_eq!(lines[0]["result"]["serverInfo"]["name"], "projects-mgr");
         assert_eq!(lines[1]["id"], 2);
@@ -240,5 +242,21 @@ mod tests {
         );
         assert_eq!(lines[4]["result"]["structuredContent"]["initialTopic"], "steps");
         assert_eq!(lines[5]["error"]["code"], ERR_INVALID_PARAMS);
+
+        let tool_list = lines[6]["result"]["tools"].as_array().unwrap();
+        let start_tool = tool_list
+            .iter()
+            .find(|t| t["name"] == "pm_system_pick_directory_start")
+            .expect("tools/list 应包含 pm_system_pick_directory_start");
+        assert_eq!(start_tool["_meta"]["ui"]["visibility"], json!(["app"]));
+        assert!(
+            tool_list
+                .iter()
+                .any(|t| t["name"] == "pm_system_pick_directory_poll")
+        );
+        assert_eq!(
+            lines[7]["result"]["structuredContent"]["data"]["status"],
+            "error"
+        );
     }
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { HostBridge } from '../host/types';
 import { IconFolderOpen, IconX } from './Icons';
 
@@ -17,12 +17,27 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
 }) => {
   const [singlePath, setSinglePath] = useState('');
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const pickControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      pickControllerRef.current?.abort();
+      pickControllerRef.current = null;
+      setPicking(false);
+      return;
+    }
     setError(null);
   }, [open]);
+
+  useEffect(() => {
+    return () => {
+      pickControllerRef.current?.abort();
+      pickControllerRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -38,10 +53,38 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   if (!open) return null;
 
   const handlePickSingle = async () => {
-    const picked = await hostBridge.pickDirectory('选择本地项目文件夹', singlePath || undefined);
-    if (picked) {
-      setSinglePath(picked);
-      setError(null);
+    if (busy) return;
+    if (picking && hostBridge.hostKind === 'tauri') return;
+
+    pickControllerRef.current?.abort();
+    const controller = new AbortController();
+    pickControllerRef.current = controller;
+    setPicking(true);
+    setError(null);
+
+    try {
+      const picked = await hostBridge.pickDirectory(
+        '选择本地项目文件夹',
+        singlePath.trim() || undefined,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (picked) {
+        setSinglePath(picked);
+        setError(null);
+        window.setTimeout(() => {
+          inputRef.current?.focus();
+        }, 0);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (pickControllerRef.current === controller) {
+        pickControllerRef.current = null;
+        setPicking(false);
+      }
     }
   };
 
@@ -96,6 +139,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             </div>
             <div className="pm-input-row">
               <input
+                ref={inputRef}
                 type="text"
                 className="pm-text-input pm-mono"
                 value={singlePath}
@@ -109,9 +153,14 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   className="pm-btn"
                   onClick={() => void handlePickSingle()}
                   disabled={busy}
+                  title={
+                    picking
+                      ? '系统文件夹选择窗口已打开，点击可将其置前'
+                      : '打开系统窗口选择本地文件夹'
+                  }
                 >
                   <IconFolderOpen size={13} />
-                  <span>选择...</span>
+                  <span>{picking ? '选择中...' : '选择文件夹'}</span>
                 </button>
               )}
               <button

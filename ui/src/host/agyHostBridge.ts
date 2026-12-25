@@ -9,6 +9,37 @@ import type { HostAiMode, HostBridge, HostPromptDispatchPayload } from './types'
 
 type McpHostContext = ReturnType<McpApp['getHostContext']>;
 
+interface McpToolCallResultLike {
+  isError?: boolean;
+  structuredContent?: { data?: unknown; error?: string } & Record<string, unknown>;
+  content?: Array<{ type: string; text?: string }>;
+}
+
+interface DirectoryPickerJobDto {
+  jobId: string;
+  status: 'running' | 'selected' | 'cancelled' | 'error';
+  path?: string | null;
+  error?: string | null;
+  reused?: boolean;
+}
+
+const PICK_DIRECTORY_POLL_MS = 200;
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 const ToggleAuxPaneResultSchema = z
   .object({
     isError: z.boolean().optional(),
@@ -73,7 +104,7 @@ export class AgyHostBridge implements HostBridge {
   readonly hostKind = 'agy' as const;
   readonly aiMode: HostAiMode;
   readonly shortcutProfile = 'embedded_safe' as const;
-  readonly canPickDirectory = false;
+  readonly canPickDirectory = true;
   readonly canControlWindow = false;
   readonly canToggleTheme = false;
   readonly canZoomUi = false;
@@ -126,7 +157,81 @@ export class AgyHostBridge implements HostBridge {
     }
   }
 
-  async pickDirectory(): Promise<string | null> {
+  private async callServerTool<T>(
+    name: string,
+    args: Record<string, unknown> = {},
+  ): Promise<T> {
+    const raw = (await this.app.callServerTool({
+      name,
+      arguments: args,
+    })) as McpToolCallResultLike;
+
+    if (raw?.isError) {
+      const msg =
+        (typeof raw.structuredContent?.error === 'string' && raw.structuredContent.error) ||
+        raw.content?.find((c) => c.type === 'text')?.text ||
+        `调用工具 ${name} 失败`;
+      throw new Error(msg);
+    }
+
+    if (raw?.structuredContent && 'data' in raw.structuredContent) {
+      return raw.structuredContent.data as T;
+    }
+
+    const text = raw?.content?.find((c) => c.type === 'text')?.text;
+    if (text !== undefined) {
+      return JSON.parse(text) as T;
+    }
+    return undefined as T;
+  }
+
+  async pickDirectory(
+    title?: string,
+    defaultPath?: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    if (signal?.aborted) return null;
+
+    const startRes = await this.callServerTool<DirectoryPickerJobDto>(
+      'pm_system_pick_directory_start',
+      {
+        title: title?.trim() || undefined,
+        defaultPath: defaultPath?.trim() || undefined,
+      },
+    );
+
+    if (startRes.status === 'selected') {
+      return startRes.path?.trim() || null;
+    }
+    if (startRes.status === 'cancelled') {
+      return null;
+    }
+    if (startRes.status === 'error') {
+      throw new Error(startRes.error || '打开系统文件夹选择窗口失败');
+    }
+
+    const jobId = startRes.jobId;
+    while (!signal?.aborted) {
+      await sleepAbortable(PICK_DIRECTORY_POLL_MS, signal);
+      if (signal?.aborted) return null;
+
+      const pollRes = await this.callServerTool<DirectoryPickerJobDto>(
+        'pm_system_pick_directory_poll',
+        { jobId },
+      );
+
+      if (pollRes.status === 'running') {
+        continue;
+      }
+      if (pollRes.status === 'selected') {
+        return pollRes.path?.trim() || null;
+      }
+      if (pollRes.status === 'cancelled') {
+        return null;
+      }
+      throw new Error(pollRes.error || '打开系统文件夹选择窗口失败');
+    }
+
     return null;
   }
 

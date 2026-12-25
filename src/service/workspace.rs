@@ -114,6 +114,7 @@ struct ServiceInner {
     nav_history: Mutex<NavigationHistory>,
     ai_cancels: Mutex<HashMap<String, crate::ai::AiCancelToken>>,
     auto_commit: Arc<crate::service::AutoCommitRunner>,
+    directory_picker: Arc<crate::service::DirectoryPickerRunner>,
 }
 
 /// 纯 Rust 工作台服务（线程安全、可跨任意宿主共享，零 Tauri 耦合）
@@ -187,6 +188,7 @@ impl WorkspaceService {
         }
 
         let auto_commit = Arc::new(crate::service::AutoCommitRunner::new(data_dir.clone()));
+        let directory_picker = Arc::new(crate::service::DirectoryPickerRunner::new());
 
         let inner = Arc::new(ServiceInner {
             data_dir,
@@ -204,6 +206,7 @@ impl WorkspaceService {
             nav_history: Mutex::new(NavigationHistory::default()),
             ai_cancels: Mutex::new(HashMap::new()),
             auto_commit,
+            directory_picker,
         });
 
         let service = Self {
@@ -270,6 +273,11 @@ impl WorkspaceService {
     /// 获取共享的后台自动分步提交执行器（纯 Rust，双宿复用）
     pub fn auto_commit_runner(&self) -> Arc<crate::service::AutoCommitRunner> {
         Arc::clone(&self.inner.auto_commit)
+    }
+
+    /// 获取共享的系统原生文件夹选择非阻塞调度器（纯 Rust，供嵌入式宿主调用）
+    pub fn directory_picker_runner(&self) -> Arc<crate::service::DirectoryPickerRunner> {
+        Arc::clone(&self.inner.directory_picker)
     }
 
     pub fn data_dir(&self) -> &Path {

@@ -2053,7 +2053,13 @@
 
 .pm-root .pm-input-row {
   display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+.pm-root .pm-input-row .pm-btn {
+  flex-shrink: 0;
+  height: 30px;
 }
 
 .pm-root .pm-text-input {
