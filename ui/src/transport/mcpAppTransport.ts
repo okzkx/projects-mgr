@@ -445,8 +445,16 @@ export class McpAppTransport implements ProjectsMgrTransport {
     return this.callTool<FilesEntryDto>('pm_files_rename_entry', { req });
   }
 
+  filesOpenInExplorer(req: FilesPathReq): Promise<void> {
+    return this.callTool<void>('pm_files_open_in_explorer', { req });
+  }
+
   filesRevealInExplorer(req: FilesPathReq): Promise<void> {
     return this.callTool<void>('pm_files_reveal_in_explorer', { req });
+  }
+
+  filesOpenInTerminal(req: FilesPathReq): Promise<void> {
+    return this.callTool<void>('pm_files_open_in_terminal', { req });
   }
 
   filesFuzzySearch(req: FilesFuzzySearchReq): Promise<FilesFuzzySearchDto> {

@@ -140,6 +140,18 @@ fn m9_end_to_end_stdio_mcp_server_handshake_resources_and_three_topics() {
         .expect("应包含 app-only 自动提交状态工具");
     assert_eq!(ac_tool["_meta"]["ui"]["visibility"], json!(["app"]));
 
+    for os_tool_name in [
+        "pm_files_open_in_explorer",
+        "pm_files_reveal_in_explorer",
+        "pm_files_open_in_terminal",
+    ] {
+        let os_tool = tools
+            .iter()
+            .find(|t| t["name"] == os_tool_name)
+            .unwrap_or_else(|| panic!("应包含 app-only 系统打开工具 {os_tool_name}"));
+        assert_eq!(os_tool["_meta"]["ui"]["visibility"], json!(["app"]));
+    }
+
     let ac_resp = send_and_recv(
         &mut stdin,
         &mut reader,

@@ -177,7 +177,9 @@ export interface ProjectsMgrTransport {
   filesSaveFile(req: FilesSaveReq): Promise<FilesSaveOutcomeDto>;
   filesCreateEntry(req: FilesCreateReq): Promise<FilesEntryDto>;
   filesRenameEntry(req: FilesRenameReq): Promise<FilesEntryDto>;
+  filesOpenInExplorer(req: FilesPathReq): Promise<void>;
   filesRevealInExplorer(req: FilesPathReq): Promise<void>;
+  filesOpenInTerminal(req: FilesPathReq): Promise<void>;
   filesFuzzySearch(req: FilesFuzzySearchReq): Promise<FilesFuzzySearchDto>;
   filesContentSearch(req: FilesContentSearchReq): Promise<FilesContentSearchDto>;
   filesResolveCodeLocation(req: FilesResolveLocationReq): Promise<FilesResolvedLocationDto | null>;

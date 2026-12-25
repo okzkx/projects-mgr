@@ -368,8 +368,16 @@ export class TauriTransport implements ProjectsMgrTransport {
     return invoke<FilesEntryDto>('files_rename_entry', { req });
   }
 
+  filesOpenInExplorer(req: FilesPathReq): Promise<void> {
+    return invoke<void>('files_open_in_explorer', { req });
+  }
+
   filesRevealInExplorer(req: FilesPathReq): Promise<void> {
     return invoke<void>('files_reveal_in_explorer', { req });
+  }
+
+  filesOpenInTerminal(req: FilesPathReq): Promise<void> {
+    return invoke<void>('files_open_in_terminal', { req });
   }
 
   filesFuzzySearch(req: FilesFuzzySearchReq): Promise<FilesFuzzySearchDto> {

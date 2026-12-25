@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -329,7 +329,50 @@ pub fn parse_code_location_ref(raw: &str, project_root: &Path) -> Option<(String
     Some((posix, line))
 }
 
-/// 在 Windows 资源管理器中打开并高亮定位目标文件或文件夹
+/// 在系统文件管理器中直接打开目录（若目标为文件，则打开其父目录并高亮选中）
+pub fn open_in_explorer(path: &Path) -> Result<()> {
+    if !path.exists() {
+        bail!("目标路径不存在：{}", path.display());
+    }
+    if !path.is_dir() {
+        return reveal_in_explorer(path);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let clean = crate::model::normalize_project_path(&path.to_string_lossy());
+        let mut cmd = Command::new("explorer.exe");
+        cmd.arg(&clean)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd.spawn().context("打开系统资源管理器失败")?;
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("打开访达失败")?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("打开文件管理器失败")?;
+        Ok(())
+    }
+}
+
+/// 在系统文件管理器中打开父目录并高亮定位目标文件或文件夹
 pub fn reveal_in_explorer(path: &Path) -> Result<()> {
     if !path.exists() {
         bail!("目标路径不存在：{}", path.display());
@@ -340,14 +383,137 @@ pub fn reveal_in_explorer(path: &Path) -> Result<()> {
         let clean = crate::model::normalize_project_path(&path.to_string_lossy());
         let mut cmd = Command::new("explorer.exe");
         // explorer /select,"<path>" 需要原始参数格式防止 Rust 自动转义破坏引号
-        cmd.raw_arg(format!("/select,\"{clean}\""));
+        cmd.raw_arg(format!("/select,\"{clean}\""))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         cmd.spawn().context("启动资源管理器失败")?;
         Ok(())
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = path;
-        bail!("当前平台暂未实现资源管理器定位")
+        Command::new("open")
+            .arg("-R")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("在访达中定位失败")?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let dir = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        Command::new("xdg-open")
+            .arg(dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("启动文件管理器失败")?;
+        Ok(())
+    }
+}
+
+/// 解析用于在终端中打开的有效工作目录（若为文件则取其父目录）
+pub fn resolve_terminal_dir(path: &Path) -> Result<PathBuf> {
+    if !path.exists() {
+        bail!("目标路径不存在：{}", path.display());
+    }
+    if path.is_dir() {
+        return Ok(path.to_path_buf());
+    }
+    let parent = path.parent().context("无法解析目标文件的父目录")?;
+    if !parent.is_dir() {
+        bail!("父目录不存在或不可访问：{}", parent.display());
+    }
+    Ok(parent.to_path_buf())
+}
+
+/// 在系统终端中打开指定目录（若传入文件则自动在其所在目录打开）
+pub fn open_in_terminal(path: &Path) -> Result<()> {
+    let dir = resolve_terminal_dir(path)?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::ErrorKind;
+        use std::os::windows::process::CommandExt;
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+
+        let clean = crate::model::normalize_project_path(&dir.to_string_lossy());
+
+        // 优先使用 Windows Terminal，不可用时依次安全回退 pwsh / powershell / cmd
+        match Command::new("wt.exe")
+            .arg("-d")
+            .arg(&clean)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(_) => return Ok(()),
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(_) => {}
+        }
+
+        let fallbacks: &[(&str, &[&str])] = &[
+            ("pwsh.exe", &["-NoExit"]),
+            ("powershell.exe", &["-NoExit"]),
+            ("cmd.exe", &[]),
+        ];
+        let mut last_err = None;
+        for (prog, args) in fallbacks {
+            let mut cmd = Command::new(prog);
+            cmd.args(*args)
+                .current_dir(&clean)
+                .creation_flags(CREATE_NEW_CONSOLE)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            match cmd.spawn() {
+                Ok(_) => return Ok(()),
+                Err(err) => last_err = Some(err),
+            }
+        }
+        bail!(
+            "启动系统终端失败：{}",
+            last_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "未找到可用终端程序".to_string())
+        )
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .args(["-a", "Terminal"])
+            .arg(&dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("启动 macOS 终端失败")?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        let candidates = ["x-terminal-emulator", "gnome-terminal", "konsole", "alacritty", "kitty"];
+        for prog in candidates {
+            if Command::new(prog)
+                .current_dir(&dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        bail!("未找到可用的系统终端模拟器")
     }
 }
 
@@ -361,8 +527,11 @@ pub fn open_with_system_default(path: &Path) -> Result<()> {
         use std::os::windows::process::CommandExt;
         let clean = crate::model::normalize_project_path(&path.to_string_lossy());
         let mut cmd = Command::new("cmd");
-        cmd.args(["/C", "start", "", &clean]);
-        cmd.creation_flags(0x0800_0000);
+        cmd.args(["/C", "start", "", &clean])
+            .creation_flags(0x0800_0000)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         cmd.spawn().context("调用系统默认程序打开失败")?;
         Ok(())
     }
@@ -516,5 +685,19 @@ mod tests {
         assert_eq!(parse_code_location_ref("../Cargo.toml:1", root), None);
         assert_eq!(parse_code_location_ref("https://example.com/a.rs", root), None);
         assert_eq!(parse_code_location_ref("src/ui/missing.rs:5", root), None);
+    }
+
+    #[test]
+    fn resolves_terminal_dir_for_folder_and_file_and_rejects_missing() {
+        let tmp = TempDir::new().unwrap();
+        let sub = tmp.path().join("pkg");
+        fs::create_dir_all(&sub).unwrap();
+        let file = sub.join("lib.rs");
+        fs::write(&file, "pub fn hi() {}\n").unwrap();
+
+        assert_eq!(resolve_terminal_dir(&sub).unwrap(), sub);
+        assert_eq!(resolve_terminal_dir(&file).unwrap(), sub);
+        assert!(resolve_terminal_dir(&tmp.path().join("does-not-exist")).is_err());
+        assert!(open_in_explorer(&tmp.path().join("does-not-exist")).is_err());
     }
 }

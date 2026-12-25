@@ -77,14 +77,16 @@ const APP_ONLY_TOOL_SPECS: &[(&str, &str)] = &[
     ("pm_steps_get_signature", "获取 .agents/steps 目录指纹"),
     ("pm_steps_read_doc", "读取步骤或笔记 Markdown 文档与目录"),
     ("pm_steps_read_local_asset", "读取步骤文档引用的本地图片为 Data URL"),
-    // 文件管理与预览（10）
+    // 文件管理与预览（12）
     ("pm_files_list_dir", "懒加载单层目录条目"),
     ("pm_files_get_git_badges", "获取目录树 Git 状态角标与祖先冒泡圆点"),
     ("pm_files_read_file", "读取代码/Markdown/CSV/图片等文件预览内容"),
     ("pm_files_save_file", "带 mtime 防覆盖校验保存编辑文件"),
     ("pm_files_create_entry", "新建文件或文件夹"),
     ("pm_files_rename_entry", "重命名文件或文件夹"),
+    ("pm_files_open_in_explorer", "在系统资源管理器中直接打开目录"),
     ("pm_files_reveal_in_explorer", "在系统资源管理器中定位文件"),
+    ("pm_files_open_in_terminal", "在系统终端中打开目录"),
     ("pm_files_fuzzy_search", "全工程文件名模糊定位"),
     ("pm_files_content_search", "全工程并发全文搜索"),
     ("pm_files_resolve_code_location", "解析文档中代码路径与行号引用"),
@@ -427,9 +429,19 @@ pub fn dispatch_tool_call(
             let req: FilesRenameReq = parse_req(args)?;
             wrap_ok(files_svc::files_rename_entry(&req).map_err(err_s)?)
         }
+        "pm_files_open_in_explorer" => {
+            let req: FilesPathReq = parse_req(args)?;
+            files_svc::files_open_in_explorer(&req).map_err(err_s)?;
+            wrap_ok(Value::Null)
+        }
         "pm_files_reveal_in_explorer" => {
             let req: FilesPathReq = parse_req(args)?;
             files_svc::files_reveal_in_explorer(&req).map_err(err_s)?;
+            wrap_ok(Value::Null)
+        }
+        "pm_files_open_in_terminal" => {
+            let req: FilesPathReq = parse_req(args)?;
+            files_svc::files_open_in_terminal(&req).map_err(err_s)?;
             wrap_ok(Value::Null)
         }
         "pm_files_fuzzy_search" => {

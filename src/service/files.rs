@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::files::{
     ContentSearchOptions, DEFAULT_MAX_CONTENT_MATCHES, FilePreviewKind, ProjectFileIndex,
     SaveOutcome, assert_inside_root, create_workspace_entry, fuzzy_search_files, list_directory,
-    load_file_for_preview, parse_code_location_ref, rename_workspace_entry, reveal_in_explorer,
-    save_file_with_mtime_check, search_workspace_content, to_rel_posix_path,
+    load_file_for_preview, open_in_explorer, open_in_terminal, parse_code_location_ref,
+    rename_workspace_entry, reveal_in_explorer, save_file_with_mtime_check,
+    search_workspace_content, to_rel_posix_path,
 };
 use crate::model::path_compare_key;
 use crate::navigation::{NavigationTarget, resolve_steps_target_from_rel_path};
@@ -441,6 +442,16 @@ pub fn files_rename_entry(req: &FilesRenameReq) -> Result<FilesEntryDto> {
     entry_dto_from_abs(root, &renamed, is_dir)
 }
 
+/// 在操作系统文件管理器中直接打开目录（若传入文件则定位选中）
+pub fn files_open_in_explorer(req: &FilesPathReq) -> Result<()> {
+    let root = Path::new(req.repo_path.trim());
+    if !root.is_dir() {
+        bail!("项目目录不存在或不可访问：{}", req.repo_path);
+    }
+    let abs = assert_inside_root(root, &req.rel_path)?;
+    open_in_explorer(&abs)
+}
+
 /// 在操作系统文件管理器中定位并选中指定文件或目录。
 pub fn files_reveal_in_explorer(req: &FilesPathReq) -> Result<()> {
     let root = Path::new(req.repo_path.trim());
@@ -449,6 +460,16 @@ pub fn files_reveal_in_explorer(req: &FilesPathReq) -> Result<()> {
     }
     let abs = assert_inside_root(root, &req.rel_path)?;
     reveal_in_explorer(&abs)
+}
+
+/// 在系统终端中打开指定项目目录或文件所在目录。
+pub fn files_open_in_terminal(req: &FilesPathReq) -> Result<()> {
+    let root = Path::new(req.repo_path.trim());
+    if !root.is_dir() {
+        bail!("项目目录不存在或不可访问：{}", req.repo_path);
+    }
+    let abs = assert_inside_root(root, &req.rel_path)?;
+    open_in_terminal(&abs)
 }
 
 /// 全工程文件名模糊检索（`Ctrl+P` 快速定位）。

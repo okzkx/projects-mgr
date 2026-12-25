@@ -12,9 +12,9 @@ pub use editor::{
     EditableLinesBuffer, InFileMatch, SaveOutcome, find_all_in_lines, save_file_with_mtime_check,
 };
 pub use fs_engine::{
-    DirEntryNode, assert_inside_root, create_workspace_entry, list_directory,
-    open_with_system_default, parse_code_location_ref, rename_workspace_entry, reveal_in_explorer,
-    to_rel_posix_path, validate_entry_name,
+    DirEntryNode, assert_inside_root, create_workspace_entry, list_directory, open_in_explorer,
+    open_in_terminal, open_with_system_default, parse_code_location_ref, rename_workspace_entry,
+    resolve_terminal_dir, reveal_in_explorer, to_rel_posix_path, validate_entry_name,
 };
 pub use git_badges::{
     GitFileBadgeMap, GitFileStatus, collect_git_badge_map, parse_porcelain_v1_badges,

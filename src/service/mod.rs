@@ -31,8 +31,9 @@ pub use files::{
     FilesFuzzySearchReq, FilesGitBadgesDto, FilesListDirDto, FilesListDirReq, FilesPathReq,
     FilesReadDto, FilesReadReq, FilesRenameReq, FilesResolveLocationReq, FilesResolvedLocationDto,
     FilesSaveOutcomeDto, FilesSaveReq, files_content_search, files_create_entry,
-    files_fuzzy_search, files_get_git_badges, files_list_dir, files_read_file, files_rename_entry,
-    files_resolve_code_location, files_reveal_in_explorer, files_save_file,
+    files_fuzzy_search, files_get_git_badges, files_list_dir, files_open_in_explorer,
+    files_open_in_terminal, files_read_file, files_rename_entry, files_resolve_code_location,
+    files_reveal_in_explorer, files_save_file,
 };
 
 pub use git::{

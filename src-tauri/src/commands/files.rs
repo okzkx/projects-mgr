@@ -60,8 +60,24 @@ pub async fn files_rename_entry(req: FilesRenameReq) -> Result<FilesEntryDto, St
 }
 
 #[tauri::command]
+pub async fn files_open_in_explorer(req: FilesPathReq) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || files_svc::files_open_in_explorer(&req))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
 pub async fn files_reveal_in_explorer(req: FilesPathReq) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || files_svc::files_reveal_in_explorer(&req))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn files_open_in_terminal(req: FilesPathReq) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || files_svc::files_open_in_terminal(&req))
         .await
         .map_err(map_err)?
         .map_err(map_err)
