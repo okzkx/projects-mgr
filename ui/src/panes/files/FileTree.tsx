@@ -1,4 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import { useContextMenu, type ContextMenuEntry } from '../../components/ContextMenu';
+import {
+  IconBranch,
+  IconCopy,
+  IconEdit,
+  IconFiles,
+  IconFolderOpen,
+  IconLocate,
+  IconPlus,
+  IconSearch,
+  IconSplit,
+  IconTerminal,
+} from '../../components/Icons';
 import type { FilesEntryDto, FilesGitBadgesDto } from '../../types/files';
 import { FileTypeIcon, IconChevronDown, IconChevronRight } from './FilesIcons';
 
@@ -13,16 +26,13 @@ interface FileTreeProps {
   onOpenFile: (relPath: string, openInSplit?: boolean) => void;
   onRequestCreate: (parentRelDir: string, isDir: boolean) => void;
   onRequestRename: (entry: FilesEntryDto) => void;
+  onOpenInExplorer?: (relPath: string) => void;
   onRevealInExplorer: (relPath: string) => void;
+  onOpenInTerminal?: (relPath: string) => void;
   onCopyRelPath: (relPath: string) => void;
+  onCopyAbsPath?: (relPath: string) => void;
   onViewGitHistory?: (relPath: string) => void;
   onViewGitChanges?: (relPath: string) => void;
-}
-
-interface ContextMenuState {
-  x: number;
-  y: number;
-  entry: FilesEntryDto | null;
 }
 
 function badgeClass(code?: string | null): string {
@@ -55,35 +65,203 @@ export const FileTree: React.FC<FileTreeProps> = ({
   onOpenFile,
   onRequestCreate,
   onRequestRename,
+  onOpenInExplorer,
   onRevealInExplorer,
+  onOpenInTerminal,
   onCopyRelPath,
+  onCopyAbsPath,
   onViewGitHistory,
   onViewGitChanges,
 }) => {
-  const [menu, setMenu] = useState<ContextMenuState | null>(null);
-
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(null);
-    };
-    window.addEventListener('mousedown', close);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [menu]);
+  const { openContextMenu } = useContextMenu();
 
   const openMenu = (e: React.MouseEvent, entry: FilesEntryDto | null) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - 208));
-    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 280));
-    setMenu({ x, y, entry });
+    const targetDirForCreate = entry
+      ? entry.isDir
+        ? entry.relPath
+        : entry.relPath.includes('/')
+          ? entry.relPath.slice(0, entry.relPath.lastIndexOf('/'))
+          : ''
+      : '';
+
+    const entryBadge =
+      entry && !entry.isDir ? (gitBadges?.files[entry.relPath] ?? entry.gitBadge) : null;
+
+    const items: ContextMenuEntry[] = [];
+
+    if (entry) {
+      items.push({
+        kind: 'header',
+        id: 'ft-header',
+        label: entry.name,
+        subtitle: entry.relPath,
+      });
+
+      if (entry.isDir) {
+        const isExpanded = expandedDirs.has(entry.relPath);
+        items.push({
+          kind: 'item',
+          id: 'ft-toggle-dir',
+          label: isExpanded ? '折叠文件夹' : '展开文件夹',
+          icon: <IconFolderOpen size={13} />,
+          onSelect: () => onToggleDir(entry.relPath),
+        });
+      } else {
+        items.push(
+          {
+            kind: 'item',
+            id: 'ft-open',
+            label: '打开文件',
+            icon: <IconFiles size={13} />,
+            onSelect: () => onOpenFile(entry.relPath, false),
+          },
+          {
+            kind: 'item',
+            id: 'ft-open-split',
+            label: '在右侧分屏打开',
+            icon: <IconSplit size={13} />,
+            shortcut: 'Shift+点击',
+            onSelect: () => onOpenFile(entry.relPath, true),
+          },
+        );
+      }
+
+      items.push({ kind: 'separator', id: 'ft-sep-os' });
+
+      if (entry.isDir && onOpenInExplorer) {
+        items.push({
+          kind: 'item',
+          id: 'ft-open-explorer',
+          label: '在资源管理器中打开',
+          icon: <IconFolderOpen size={13} />,
+          onSelect: () => onOpenInExplorer(entry.relPath),
+        });
+      }
+      items.push({
+        kind: 'item',
+        id: 'ft-reveal-explorer',
+        label: '在资源管理器中定位',
+        icon: <IconLocate size={13} />,
+        onSelect: () => onRevealInExplorer(entry.relPath),
+      });
+      if (onOpenInTerminal) {
+        items.push({
+          kind: 'item',
+          id: 'ft-open-terminal',
+          label: entry.isDir ? '在此目录打开终端' : '在所在目录打开终端',
+          icon: <IconTerminal size={13} />,
+          onSelect: () => onOpenInTerminal(entry.relPath),
+        });
+      }
+
+      items.push(
+        { kind: 'separator', id: 'ft-sep-edit' },
+        {
+          kind: 'item',
+          id: 'ft-create-file',
+          label: '新建文件...',
+          icon: <IconPlus size={13} />,
+          onSelect: () => onRequestCreate(targetDirForCreate, false),
+        },
+        {
+          kind: 'item',
+          id: 'ft-create-dir',
+          label: '新建文件夹...',
+          icon: <IconFolderOpen size={13} />,
+          onSelect: () => onRequestCreate(targetDirForCreate, true),
+        },
+        {
+          kind: 'item',
+          id: 'ft-rename',
+          label: '重命名...',
+          icon: <IconEdit size={13} />,
+          onSelect: () => onRequestRename(entry),
+        },
+        { kind: 'separator', id: 'ft-sep-copy' },
+        {
+          kind: 'item',
+          id: 'ft-copy-rel',
+          label: '复制相对路径',
+          icon: <IconCopy size={13} />,
+          onSelect: () => onCopyRelPath(entry.relPath),
+        },
+      );
+
+      if (onCopyAbsPath) {
+        items.push({
+          kind: 'item',
+          id: 'ft-copy-abs',
+          label: '复制绝对路径',
+          icon: <IconCopy size={13} />,
+          onSelect: () => onCopyAbsPath(entry.relPath),
+        });
+      }
+
+      if (!entry.isDir && ((onViewGitHistory && gitBadges?.isRepo) || (entryBadge && onViewGitChanges))) {
+        items.push({ kind: 'separator', id: 'ft-sep-git' });
+        if (onViewGitHistory && gitBadges?.isRepo) {
+          items.push({
+            kind: 'item',
+            id: 'ft-git-history',
+            label: '查看文件 Git 历史',
+            icon: <IconBranch size={13} />,
+            onSelect: () => onViewGitHistory(entry.relPath),
+          });
+        }
+        if (entryBadge && onViewGitChanges) {
+          items.push({
+            kind: 'item',
+            id: 'ft-git-diff',
+            label: '查看本地变更 Diff',
+            icon: <IconSearch size={13} />,
+            onSelect: () => onViewGitChanges(entry.relPath),
+          });
+        }
+      }
+    } else {
+      items.push(
+        { kind: 'header', id: 'ft-root-header', label: '项目目录树' },
+        {
+          kind: 'item',
+          id: 'ft-root-create-file',
+          label: '新建文件...',
+          icon: <IconPlus size={13} />,
+          onSelect: () => onRequestCreate('', false),
+        },
+        {
+          kind: 'item',
+          id: 'ft-root-create-dir',
+          label: '新建文件夹...',
+          icon: <IconFolderOpen size={13} />,
+          onSelect: () => onRequestCreate('', true),
+        },
+      );
+      if (onOpenInExplorer || onOpenInTerminal) {
+        items.push({ kind: 'separator', id: 'ft-root-sep-os' });
+        if (onOpenInExplorer) {
+          items.push({
+            kind: 'item',
+            id: 'ft-root-open-explorer',
+            label: '在资源管理器中打开项目',
+            icon: <IconFolderOpen size={13} />,
+            onSelect: () => onOpenInExplorer(''),
+          });
+        }
+        if (onOpenInTerminal) {
+          items.push({
+            kind: 'item',
+            id: 'ft-root-open-terminal',
+            label: '在项目目录打开终端',
+            icon: <IconTerminal size={13} />,
+            onSelect: () => onOpenInTerminal(''),
+          });
+        }
+      }
+    }
+
+    openContextMenu(e, items, {
+      ariaLabel: entry ? `${entry.name} 文件操作菜单` : '项目目录树菜单',
+    });
   };
 
   const renderNodes = (entries: FilesEntryDto[], depth: number): React.ReactNode =>
@@ -167,19 +345,6 @@ export const FileTree: React.FC<FileTreeProps> = ({
       );
     });
 
-  const targetDirForCreate = menu?.entry
-    ? menu.entry.isDir
-      ? menu.entry.relPath
-      : menu.entry.relPath.includes('/')
-        ? menu.entry.relPath.slice(0, menu.entry.relPath.lastIndexOf('/'))
-        : ''
-    : '';
-
-  const menuEntryBadge =
-    menu?.entry && !menu.entry.isDir
-      ? (gitBadges?.files[menu.entry.relPath] ?? menu.entry.gitBadge)
-      : null;
-
   return (
     <div
       className="ft-scroll"
@@ -191,121 +356,6 @@ export const FileTree: React.FC<FileTreeProps> = ({
         <div className="files-muted-box">当前目录为空</div>
       ) : (
         renderNodes(rootEntries, 0)
-      )}
-
-      {menu && (
-        <div
-          className="ft-ctx-menu"
-          style={{ left: menu.x, top: menu.y }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {menu.entry && !menu.entry.isDir && (
-            <>
-              <button
-                type="button"
-                className="ft-ctx-item"
-                onClick={() => {
-                  onOpenFile(menu.entry!.relPath, false);
-                  setMenu(null);
-                }}
-              >
-                打开文件
-              </button>
-              <button
-                type="button"
-                className="ft-ctx-item"
-                onClick={() => {
-                  onOpenFile(menu.entry!.relPath, true);
-                  setMenu(null);
-                }}
-              >
-                在右侧分屏打开
-              </button>
-              <div className="ft-ctx-sep" />
-            </>
-          )}
-
-          <button
-            type="button"
-            className="ft-ctx-item"
-            onClick={() => {
-              onRequestCreate(targetDirForCreate, false);
-              setMenu(null);
-            }}
-          >
-            新建文件...
-          </button>
-          <button
-            type="button"
-            className="ft-ctx-item"
-            onClick={() => {
-              onRequestCreate(targetDirForCreate, true);
-              setMenu(null);
-            }}
-          >
-            新建文件夹...
-          </button>
-
-          {menu.entry && (
-            <>
-              <button
-                type="button"
-                className="ft-ctx-item"
-                onClick={() => {
-                  onRequestRename(menu.entry!);
-                  setMenu(null);
-                }}
-              >
-                重命名...
-              </button>
-              <div className="ft-ctx-sep" />
-              <button
-                type="button"
-                className="ft-ctx-item"
-                onClick={() => {
-                  onCopyRelPath(menu.entry!.relPath);
-                  setMenu(null);
-                }}
-              >
-                复制相对路径
-              </button>
-              {!menu.entry.isDir && onViewGitHistory && gitBadges?.isRepo && (
-                <button
-                  type="button"
-                  className="ft-ctx-item"
-                  onClick={() => {
-                    onViewGitHistory(menu.entry!.relPath);
-                    setMenu(null);
-                  }}
-                >
-                  查看文件 Git 历史
-                </button>
-              )}
-              {!menu.entry.isDir && menuEntryBadge && onViewGitChanges && (
-                <button
-                  type="button"
-                  className="ft-ctx-item"
-                  onClick={() => {
-                    onViewGitChanges(menu.entry!.relPath);
-                    setMenu(null);
-                  }}
-                >
-                  查看本地变更 Diff
-                </button>
-              )}
-              <button
-                type="button"
-                className="ft-ctx-item"
-                onClick={() => {
-                  onRevealInExplorer(menu.entry!.relPath);
-                  setMenu(null);
-                }}
-              >
-                在系统资源管理器中定位
-              </button>
-            </>
-          )}
-        </div>
       )}
     </div>
   );

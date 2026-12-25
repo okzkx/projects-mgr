@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   pathCompareKey,
+  type ActiveTopic,
   type ProjectEntry,
   type ProjectSummary,
   type SidebarFilter,
   type SidebarSort,
 } from '../types/workspace';
+import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
 import {
   IconAlert,
   IconBranch,
@@ -21,6 +23,7 @@ import {
   IconSort,
   IconX,
 } from './Icons';
+import { buildProjectContextMenuItems } from './projectContextMenu';
 
 interface ProjectSidebarProps {
   width: number;
@@ -40,11 +43,18 @@ interface ProjectSidebarProps {
   onSelectProject: (path: string) => void;
   onSelectProjectToGit?: (path: string) => void;
   onSelectProjectToFixes?: (path: string) => void;
+  onOpenProjectTopic?: (path: string, topic: ActiveTopic) => void;
+  onOpenInExplorer?: (path: string) => void;
+  onOpenInTerminal?: (path: string) => void;
+  onCopyPath?: (path: string) => void;
   onTogglePin: (path: string) => void;
   onRefreshAll: () => void;
   onFetchAll?: () => void;
   onPullAll?: () => void;
   onPushAll?: () => void;
+  onGitFetchOne?: (path: string, name: string) => void;
+  onGitPullOne?: (path: string, name: string) => void;
+  onGitPushOne?: (path: string, name: string) => void;
   onRefreshOne: (path: string) => void;
   onRemoveProject: (path: string, name: string) => void;
   onOpenAddModal: () => void;
@@ -231,15 +241,23 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   onSelectProject,
   onSelectProjectToGit,
   onSelectProjectToFixes,
+  onOpenProjectTopic,
+  onOpenInExplorer,
+  onOpenInTerminal,
+  onCopyPath,
   onTogglePin,
   onRefreshAll,
   onFetchAll,
   onPullAll,
   onPushAll,
+  onGitFetchOne,
+  onGitPullOne,
+  onGitPushOne,
   onRefreshOne,
   onRemoveProject,
   onOpenAddModal,
 }) => {
+  const { openContextMenu } = useContextMenu();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<SidebarFilter>('all');
   const [localSort, setLocalSort] = useState<SidebarSort>(controlledSort ?? 'default');
@@ -392,6 +410,83 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
+  };
+
+  const handleOpenSidebarBgMenu = (e: React.MouseEvent) => {
+    const items: ContextMenuEntry[] = [
+      { kind: 'header', id: 'sb-bg-header', label: '监控项目栏', subtitle: `共 ${projects.length} 个项目` },
+      {
+        kind: 'item',
+        id: 'sb-add-project',
+        label: '添加本地项目...',
+        icon: <IconPlus size={13} />,
+        onSelect: onOpenAddModal,
+      },
+      {
+        kind: 'item',
+        id: 'sb-refresh-all',
+        label: '刷新全部项目状态',
+        icon: <IconRefresh size={13} />,
+        shortcut: 'Ctrl+R',
+        disabled: refreshing || projects.length === 0,
+        onSelect: onRefreshAll,
+      },
+    ];
+    if (fleetStats.repos > 0 && (onFetchAll || onPullAll || onPushAll)) {
+      items.push({ kind: 'separator', id: 'sb-sep-git' });
+      if (onFetchAll) {
+        items.push({
+          kind: 'item',
+          id: 'sb-fetch-all',
+          label: '全量 Git Fetch',
+          icon: <IconCloudSync size={13} />,
+          disabled: fetchingAll,
+          onSelect: onFetchAll,
+        });
+      }
+      if (onPullAll) {
+        items.push({
+          kind: 'item',
+          id: 'sb-pull-all',
+          label:
+            fleetStats.behindRepos > 0
+              ? `全量 Git Pull (↓${fleetStats.behindRepos})`
+              : '全量 Git Pull',
+          icon: <IconPull size={13} />,
+          disabled: pullingAll || pushingAll,
+          onSelect: onPullAll,
+        });
+      }
+      if (onPushAll) {
+        items.push({
+          kind: 'item',
+          id: 'sb-push-all',
+          label:
+            fleetStats.aheadRepos > 0
+              ? `全量 Git Push (↑${fleetStats.aheadRepos})`
+              : '全量 Git Push',
+          icon: <IconPush size={13} />,
+          disabled: pushingAll || pullingAll,
+          onSelect: onPushAll,
+        });
+      }
+    }
+    if (query || filter !== 'all') {
+      items.push(
+        { kind: 'separator', id: 'sb-sep-reset' },
+        {
+          kind: 'item',
+          id: 'sb-reset-filter',
+          label: '重置搜索与筛选',
+          icon: <IconX size={13} />,
+          onSelect: () => {
+            setQuery('');
+            setFilter('all');
+          },
+        },
+      );
+    }
+    openContextMenu(e, items, { ariaLabel: '监控项目栏操作菜单' });
   };
 
   return (
@@ -612,7 +707,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
       </div>
 
       {/* Main Scrollable Project List */}
-      <div className="pm-ps-scroll">
+      <div className="pm-ps-scroll" onContextMenu={handleOpenSidebarBgMenu}>
         {projects.length === 0 ? (
           <div className="pm-sb-empty">
             <div className="pm-sb-empty-title">还没有加入任何本地项目</div>
@@ -736,6 +831,21 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                     proj.pinned ? 'is-pinned' : ''
                   } ${health === 'missing' ? 'is-missing' : ''}`}
                   onClick={() => onSelectProject(proj.path)}
+                  onContextMenu={(e) => {
+                    const items = buildProjectContextMenuItems(proj, sum, {
+                      onOpenInExplorer,
+                      onOpenInTerminal,
+                      onCopyPath,
+                      onOpenTopic: onOpenProjectTopic,
+                      onTogglePin,
+                      onRefreshOne,
+                      onGitFetchOne,
+                      onGitPullOne,
+                      onGitPushOne,
+                      onRemoveProject,
+                    });
+                    openContextMenu(e, items, { ariaLabel: `${proj.name} 项目操作菜单` });
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();

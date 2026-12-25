@@ -132,6 +132,54 @@ export const IconFolderOpen: React.FC<IconProps> = ({ size = 13, className }) =>
   </svg>
 );
 
+export const IconTerminal: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="2" y="2.8" width="12" height="10.4" rx="1.6" />
+    <path d="M4.8 6.2 7 8 4.8 9.8" />
+    <path d="M8.5 9.8h2.7" />
+  </svg>
+);
+
+export const IconCopy: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="5.4" y="5.4" width="8.2" height="8.2" rx="1.3" />
+    <path d="M10.6 5.4V3.7a1.3 1.3 0 0 0-1.3-1.3H3.7a1.3 1.3 0 0 0-1.3 1.3v5.6a1.3 1.3 0 0 0 1.3 1.3h1.7" />
+  </svg>
+);
+
+export const IconLocate: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="8" cy="8" r="4.2" />
+    <path d="M8 2v2M8 12v2M2 8h2M12 8h2" />
+    <circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconSplit: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <rect x="2" y="2.6" width="12" height="10.8" rx="1.5" />
+    <line x1="8" y1="2.6" x2="8" y2="13.4" />
+  </svg>
+);
+
+export const IconEdit: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M11.2 2.7a1.4 1.4 0 0 1 2 2L6.1 11.8l-3 .9.9-3 7.2-7z" />
+  </svg>
+);
+
+export const IconArrowLeft: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M12.5 8H3.8M7.3 4.5 3.8 8l3.5 3.5" />
+  </svg>
+);
+
+export const IconArrowRight: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M3.5 8h8.7M8.7 4.5 12.2 8l-3.5 3.5" />
+  </svg>
+);
+
 export const IconCloudSync: React.FC<IconProps> = ({ size = 13, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M4.5 11.8h7.2a2.6 2.6 0 0 0 .4-5.15A3.8 3.8 0 0 0 4.8 5.6a2.9 2.9 0 0 0-.3 6.2z" />

@@ -5,6 +5,7 @@ import {
   type ProjectEntry,
   type ProjectSummary,
 } from '../types/workspace';
+import { useContextMenu } from './ContextMenu';
 import {
   IconBranch,
   IconCloudSync,
@@ -16,6 +17,7 @@ import {
   IconRefresh,
   IconSteps,
 } from './Icons';
+import { buildProjectContextMenuItems } from './projectContextMenu';
 
 interface OverviewPaneProps {
   projects: ProjectEntry[];
@@ -31,6 +33,15 @@ interface OverviewPaneProps {
   onPushAll?: () => void;
   onOpenAddModal: () => void;
   onOpenProjectTopic: (projectPath: string, topic: ActiveTopic) => void;
+  onOpenInExplorer?: (projectPath: string) => void;
+  onOpenInTerminal?: (projectPath: string) => void;
+  onCopyPath?: (projectPath: string) => void;
+  onTogglePin?: (projectPath: string) => void;
+  onRefreshOne?: (projectPath: string) => void;
+  onGitFetchOne?: (projectPath: string, projectName: string) => void;
+  onGitPullOne?: (projectPath: string, projectName: string) => void;
+  onGitPushOne?: (projectPath: string, projectName: string) => void;
+  onRemoveProject?: (projectPath: string, projectName: string) => void;
 }
 
 type OverviewFilter = 'all' | 'active' | 'dirty' | 'sync' | 'fixes' | 'steps';
@@ -65,7 +76,17 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
   onPushAll,
   onOpenAddModal,
   onOpenProjectTopic,
+  onOpenInExplorer,
+  onOpenInTerminal,
+  onCopyPath,
+  onTogglePin,
+  onRefreshOne,
+  onGitFetchOne,
+  onGitPullOne,
+  onGitPushOne,
+  onRemoveProject,
 }) => {
+  const { openContextMenu } = useContextMenu();
   const [filter, setFilter] = useState<OverviewFilter>('all');
   const [sortMode, setSortMode] = useState<OverviewSort>('recent_opened');
   const [query, setQuery] = useState('');
@@ -343,7 +364,25 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
               const pct = Math.round(doneRatio);
 
               return (
-                <article key={proj.path} className="pm-ov-card">
+                <article
+                  key={proj.path}
+                  className="pm-ov-card"
+                  onContextMenu={(e) => {
+                    const items = buildProjectContextMenuItems(proj, s, {
+                      onOpenInExplorer,
+                      onOpenInTerminal,
+                      onCopyPath,
+                      onOpenTopic: onOpenProjectTopic,
+                      onTogglePin,
+                      onRefreshOne,
+                      onGitFetchOne,
+                      onGitPullOne,
+                      onGitPushOne,
+                      onRemoveProject,
+                    });
+                    openContextMenu(e, items, { ariaLabel: `${proj.name} 项目操作菜单` });
+                  }}
+                >
                   <div className="pm-ov-card-head">
                     <div className="pm-ov-card-title-row">
                       {proj.pinned && <IconPin size={12} className="pm-ov-pin" />}

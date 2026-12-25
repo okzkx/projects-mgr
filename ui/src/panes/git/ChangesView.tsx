@@ -1,4 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useContextMenu, type ContextMenuEntry } from '../../components/ContextMenu';
+import {
+  IconBranch,
+  IconCopy,
+  IconFiles,
+  IconLocate,
+  IconSplit,
+  IconTerminal,
+} from '../../components/Icons';
 import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
   GitAutoCommitJobDto,
@@ -51,6 +60,10 @@ interface ChangesViewProps {
   uncommittedTasks?: Array<{ id: string; plan: string }>;
   onJumpToStep?: (stepId: number, segmentId?: string | null) => void;
   onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
+  onRevealFileInExplorer?: (relPath: string) => void;
+  onOpenTerminalForFile?: (relPath: string) => void;
+  onCopyRelPath?: (relPath: string) => void;
+  onCopyAbsPath?: (relPath: string) => void;
   aiCommitDraft?: { text: string; nonce: number } | null;
   onRunAiWorkflow?: (req: Omit<AiStartWorkflowReq, 'repoPath'>) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
@@ -111,6 +124,10 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   uncommittedTasks,
   onJumpToStep,
   onJumpToFile,
+  onRevealFileInExplorer,
+  onOpenTerminalForFile,
+  onCopyRelPath,
+  onCopyAbsPath,
   aiCommitDraft,
   onRunAiWorkflow,
   onAttachAiContext,
@@ -120,6 +137,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   onTogglePushAfterAutoCommit,
   onStartAutoCommit,
 }) => {
+  const { openContextMenu } = useContextMenu();
   const [commitMsg, setCommitMsg] = useState('');
   const [amend, setAmend] = useState(false);
 
@@ -197,6 +215,99 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
   const isFileSelected = (f: GitWorkingFileDto) =>
     selected?.path === f.path && selected?.section === f.section;
 
+  const openWorkingFileMenu = (e: React.MouseEvent, f: GitWorkingFileDto) => {
+    const { base } = splitPath(f.path);
+    const items: ContextMenuEntry[] = [
+      { kind: 'header', id: 'git-chg-head', label: base, subtitle: f.path },
+    ];
+    if (onJumpToFile) {
+      items.push(
+        {
+          kind: 'item',
+          id: 'git-chg-open',
+          label: '在文件与预览中打开',
+          icon: <IconFiles size={13} />,
+          onSelect: () => onJumpToFile(f.path, false),
+        },
+        {
+          kind: 'item',
+          id: 'git-chg-open-split',
+          label: '在右侧分屏打开',
+          icon: <IconSplit size={13} />,
+          onSelect: () => onJumpToFile(f.path, true),
+        },
+        { kind: 'separator', id: 'git-chg-sep-os' },
+      );
+    }
+    if (onRevealFileInExplorer) {
+      items.push({
+        kind: 'item',
+        id: 'git-chg-reveal',
+        label: '在资源管理器中定位',
+        icon: <IconLocate size={13} />,
+        onSelect: () => onRevealFileInExplorer(f.path),
+      });
+    }
+    if (onOpenTerminalForFile) {
+      items.push({
+        kind: 'item',
+        id: 'git-chg-terminal',
+        label: '在所在目录打开终端',
+        icon: <IconTerminal size={13} />,
+        onSelect: () => onOpenTerminalForFile(f.path),
+      });
+    }
+    if (onCopyRelPath || onCopyAbsPath) {
+      items.push({ kind: 'separator', id: 'git-chg-sep-copy' });
+      if (onCopyRelPath) {
+        items.push({
+          kind: 'item',
+          id: 'git-chg-copy-rel',
+          label: '复制相对路径',
+          icon: <IconCopy size={13} />,
+          onSelect: () => onCopyRelPath(f.path),
+        });
+      }
+      if (onCopyAbsPath) {
+        items.push({
+          kind: 'item',
+          id: 'git-chg-copy-abs',
+          label: '复制绝对路径',
+          icon: <IconCopy size={13} />,
+          onSelect: () => onCopyAbsPath(f.path),
+        });
+      }
+    }
+    items.push({ kind: 'separator', id: 'git-chg-sep-git' });
+    if (f.section === 'staged') {
+      items.push({
+        kind: 'item',
+        id: 'git-chg-unstage',
+        label: '取消暂存 (Unstage)',
+        icon: <IconMinus size={12} />,
+        disabled: busy,
+        onSelect: () => void onUnstage([f.path]),
+      });
+    } else if (f.section !== 'conflicted') {
+      items.push({
+        kind: 'item',
+        id: 'git-chg-stage',
+        label: '暂存文件 (Stage)',
+        icon: <IconPlus size={12} />,
+        disabled: busy,
+        onSelect: () => void onStage([f.path]),
+      });
+    }
+    items.push({
+      kind: 'item',
+      id: 'git-chg-history',
+      label: '查看此文件 Git 历史',
+      icon: <IconBranch size={13} />,
+      onSelect: () => onViewFileHistory(f.path),
+    });
+    openContextMenu(e, items, { ariaLabel: `${base} Git 变更操作菜单` });
+  };
+
   const renderFileRow = (f: GitWorkingFileDto) => {
     const { dir, base } = splitPath(f.path);
     const key = `${f.section}:${f.path}`;
@@ -207,6 +318,7 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
         key={key}
         className={`file-row ${isFileSelected(f) ? 'is-selected' : ''}`}
         onClick={() => onSelectFile(f)}
+        onContextMenu={(e) => openWorkingFileMenu(e, f)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
@@ -310,6 +422,10 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
         onSelectFile={(item) => {
           const match = byPath.get(item.path);
           if (match) onSelectFile(match);
+        }}
+        onFileContextMenu={(e, item) => {
+          const match = byPath.get(item.path);
+          if (match) openWorkingFileMenu(e, match);
         }}
         onStageFile={(path) => void onStage([path])}
         onUnstageFile={(path) => void onUnstage([path])}

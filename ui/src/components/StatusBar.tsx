@@ -6,6 +6,8 @@ import {
   type ProjectSummary,
   type ThemeId,
 } from '../types/workspace';
+import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { IconCopy, IconFolderOpen, IconTerminal } from './Icons';
 import type { SettingsModalTab } from './SettingsModal';
 
 interface StatusBarProps {
@@ -19,6 +21,9 @@ interface StatusBarProps {
   lastUpdatedAt: number | null;
   onOpenShortcuts?: () => void;
   onOpenSettings?: (tab: SettingsModalTab) => void;
+  onOpenInExplorer?: (path: string) => void;
+  onOpenInTerminal?: (path: string) => void;
+  onCopyPath?: (path: string) => void;
 }
 
 const THEME_LABELS: Record<ThemeId, string> = {
@@ -47,7 +52,11 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   lastUpdatedAt,
   onOpenShortcuts,
   onOpenSettings,
+  onOpenInExplorer,
+  onOpenInTerminal,
+  onCopyPath,
 }) => {
+  const { openContextMenu } = useContextMenu();
   const dirty = activeSummary
     ? activeSummary.git.staged +
       activeSummary.git.unstaged +
@@ -59,7 +68,52 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   return (
     <footer className="pm-statusbar">
       <div className="pm-sb-left">
-        <span className="pm-status-path pm-mono" title={activeProject?.path ?? ''}>
+        <span
+          className="pm-status-path pm-mono"
+          title={activeProject ? `${activeProject.path}（右键可从资源管理器/终端打开）` : ''}
+          onContextMenu={(e) => {
+            if (!activeProject) return;
+            const exists = activeSummary ? activeSummary.exists : true;
+            const items: ContextMenuEntry[] = [
+              {
+                kind: 'header',
+                id: 'sb-path-head',
+                label: activeProject.name,
+                subtitle: activeProject.path,
+              },
+            ];
+            if (onOpenInExplorer) {
+              items.push({
+                kind: 'item',
+                id: 'sb-open-explorer',
+                label: '在资源管理器中打开',
+                icon: <IconFolderOpen size={13} />,
+                disabled: !exists,
+                onSelect: () => onOpenInExplorer(activeProject.path),
+              });
+            }
+            if (onOpenInTerminal) {
+              items.push({
+                kind: 'item',
+                id: 'sb-open-terminal',
+                label: '在终端中打开',
+                icon: <IconTerminal size={13} />,
+                disabled: !exists,
+                onSelect: () => onOpenInTerminal(activeProject.path),
+              });
+            }
+            if (onCopyPath) {
+              items.push({
+                kind: 'item',
+                id: 'sb-copy-path',
+                label: '复制项目路径',
+                icon: <IconCopy size={13} />,
+                onSelect: () => onCopyPath(activeProject.path),
+              });
+            }
+            openContextMenu(e, items, { ariaLabel: '项目路径操作菜单' });
+          }}
+        >
           {activeProject ? activeProject.path : '未选择项目'}
         </span>
         {activeSummary?.git.is_repo && (

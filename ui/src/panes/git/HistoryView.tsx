@@ -1,4 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useContextMenu, type ContextMenuEntry } from '../../components/ContextMenu';
+import {
+  IconBranch,
+  IconFiles,
+  IconLocate,
+  IconSplit,
+  IconTerminal,
+} from '../../components/Icons';
 import type { ChatContextChipInput } from '../../types/ai';
 import type {
   GitCommitDetailDto,
@@ -55,6 +63,11 @@ interface HistoryViewProps {
   onOpenMergeChain?: (cutoff?: MergeChainCutoff | null) => void;
   onJumpToStep?: (stepId: number, segmentId?: string | null, taskId?: string | null) => void;
   onJumpToFile?: (relPath: string, openInSplit?: boolean) => void;
+  onRevealFileInExplorer?: (relPath: string) => void;
+  onOpenTerminalForFile?: (relPath: string) => void;
+  onCopyRelPath?: (relPath: string) => void;
+  onCopyAbsPath?: (relPath: string) => void;
+  onCopyText?: (text: string, label: string) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
 }
 
@@ -98,8 +111,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onOpenMergeChain,
   onJumpToStep,
   onJumpToFile,
+  onRevealFileInExplorer,
+  onOpenTerminalForFile,
+  onCopyRelPath,
+  onCopyAbsPath,
+  onCopyText,
   onAttachAiContext,
 }) => {
+  const { openContextMenu } = useContextMenu();
   const [searchDraft, setSearchDraft] = useState(searchQuery);
   const [copiedHash, setCopiedHash] = useState(false);
   const [filesAsTree, setFilesAsTree] = useState(true);
@@ -143,6 +162,117 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     } catch {
       // Clipboard API unavailable
     }
+  };
+
+  const openCommitContextMenu = (e: React.MouseEvent, commit: GitCommitSummaryDto) => {
+    const copy = (text: string, label: string) => {
+      if (onCopyText) {
+        onCopyText(text, label);
+      } else {
+        void navigator.clipboard?.writeText(text);
+      }
+    };
+    const items: ContextMenuEntry[] = [
+      { kind: 'header', id: 'git-commit-head', label: commit.shortHash, subtitle: commit.subject },
+      {
+        kind: 'item',
+        id: 'git-commit-copy-full',
+        label: '复制完整 SHA',
+        icon: <IconCopy size={12} />,
+        onSelect: () => copy(commit.hash, '提交 SHA'),
+      },
+      {
+        kind: 'item',
+        id: 'git-commit-copy-short',
+        label: '复制短 SHA',
+        icon: <IconCopy size={12} />,
+        onSelect: () => copy(commit.shortHash, '短 SHA'),
+      },
+      {
+        kind: 'item',
+        id: 'git-commit-copy-subj',
+        label: '复制提交标题',
+        icon: <IconCopy size={12} />,
+        onSelect: () => copy(commit.subject, '提交标题'),
+      },
+    ];
+    openContextMenu(e, items, { ariaLabel: `提交 ${commit.shortHash} 操作菜单` });
+  };
+
+  const openCommitFileMenu = (e: React.MouseEvent, f: GitCommitFileDto) => {
+    const { base } = splitPath(f.path);
+    const items: ContextMenuEntry[] = [
+      { kind: 'header', id: 'git-cf-head', label: base, subtitle: f.path },
+    ];
+    if (onJumpToFile) {
+      items.push(
+        {
+          kind: 'item',
+          id: 'git-cf-open',
+          label: '在文件与预览中打开',
+          icon: <IconFiles size={13} />,
+          onSelect: () => onJumpToFile(f.path, false),
+        },
+        {
+          kind: 'item',
+          id: 'git-cf-open-split',
+          label: '在右侧分屏打开',
+          icon: <IconSplit size={13} />,
+          onSelect: () => onJumpToFile(f.path, true),
+        },
+        { kind: 'separator', id: 'git-cf-sep-os' },
+      );
+    }
+    if (onRevealFileInExplorer) {
+      items.push({
+        kind: 'item',
+        id: 'git-cf-reveal',
+        label: '在资源管理器中定位',
+        icon: <IconLocate size={13} />,
+        onSelect: () => onRevealFileInExplorer(f.path),
+      });
+    }
+    if (onOpenTerminalForFile) {
+      items.push({
+        kind: 'item',
+        id: 'git-cf-terminal',
+        label: '在所在目录打开终端',
+        icon: <IconTerminal size={13} />,
+        onSelect: () => onOpenTerminalForFile(f.path),
+      });
+    }
+    if (onCopyRelPath || onCopyAbsPath) {
+      items.push({ kind: 'separator', id: 'git-cf-sep-copy' });
+      if (onCopyRelPath) {
+        items.push({
+          kind: 'item',
+          id: 'git-cf-copy-rel',
+          label: '复制相对路径',
+          icon: <IconCopy size={12} />,
+          onSelect: () => onCopyRelPath(f.path),
+        });
+      }
+      if (onCopyAbsPath) {
+        items.push({
+          kind: 'item',
+          id: 'git-cf-copy-abs',
+          label: '复制绝对路径',
+          icon: <IconCopy size={12} />,
+          onSelect: () => onCopyAbsPath(f.path),
+        });
+      }
+    }
+    items.push(
+      { kind: 'separator', id: 'git-cf-sep-filter' },
+      {
+        kind: 'item',
+        id: 'git-cf-filter-history',
+        label: '按此文件筛选提交历史',
+        icon: <IconBranch size={13} />,
+        onSelect: () => onApplyFilters({ ref: refFilter, search: searchDraft, filePath: f.path }),
+      },
+    );
+    openContextMenu(e, items, { ariaLabel: `${base} 提交文件操作菜单` });
   };
 
   return (
@@ -257,6 +387,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                     }`}
                     style={{ height: WORKBENCH_GRAPH_GEO.rowHeight }}
                     onClick={() => onSelectCommit(commit.hash)}
+                    onContextMenu={(e) => openCommitContextMenu(e, commit)}
                     role="button"
                     tabIndex={0}
                     onKeyDown={(e) => {
@@ -489,6 +620,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                         const match = commitFileByPath.get(item.path);
                         if (match) onSelectCommitFile(match);
                       }}
+                      onFileContextMenu={(e, item) => {
+                        const match = commitFileByPath.get(item.path);
+                        if (match) openCommitFileMenu(e, match);
+                      }}
                     />
                   ) : (
                     commitDetail.files.map((f) => {
@@ -499,6 +634,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                           key={f.path}
                           className={`file-row compact ${isSel ? 'is-selected' : ''}`}
                           onClick={() => onSelectCommitFile(f)}
+                          onContextMenu={(e) => openCommitFileMenu(e, f)}
                           role="button"
                           tabIndex={0}
                           onKeyDown={(e) => {

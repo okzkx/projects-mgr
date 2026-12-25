@@ -20,6 +20,7 @@ interface FileChangesTreeProps {
   sectionKeyPrefix?: string;
   onToggleDir: (dirId: string) => void;
   onSelectFile?: (item: FileTreeFileItem) => void;
+  onFileContextMenu?: (e: React.MouseEvent, item: FileTreeFileItem) => void;
   onStageFile?: (path: string) => void;
   onUnstageFile?: (path: string) => void;
   onRequestDiscard?: (key: string) => void;
@@ -39,6 +40,7 @@ export const FileChangesTree: React.FC<FileChangesTreeProps> = ({
   sectionKeyPrefix = '',
   onToggleDir,
   onSelectFile,
+  onFileContextMenu,
   onStageFile,
   onUnstageFile,
   onRequestDiscard,
@@ -109,6 +111,7 @@ export const FileChangesTree: React.FC<FileChangesTreeProps> = ({
         style={{ paddingLeft: `${padLeft + 14}px` }}
         title={tooltip}
         onClick={() => onSelectFile?.(file)}
+        onContextMenu={(e) => onFileContextMenu?.(e, file)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {

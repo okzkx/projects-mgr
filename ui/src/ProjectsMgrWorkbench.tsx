@@ -9,6 +9,21 @@ import {
   AiWorkflowDrawer,
   type ActiveWorkflowRunState,
 } from './components/AiWorkflowDrawer';
+import {
+  ContextMenuProvider,
+  copyTextToClipboard,
+  type ContextMenuEntry,
+} from './components/ContextMenu';
+import {
+  IconArrowLeft,
+  IconArrowRight,
+  IconCopy,
+  IconFolderOpen,
+  IconRefresh,
+  IconSearch,
+  IconSettings,
+  IconTerminal,
+} from './components/Icons';
 import { OverviewPane } from './components/OverviewPane';
 import { PaletteModal, type PaletteMode } from './components/PaletteModal';
 import { ProjectSidebar } from './components/ProjectSidebar';
@@ -935,6 +950,238 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       .finally(() => setPushingAll(false));
   }, [handleRefreshAll, pullingAll, pushToast, pushingAll, transport]);
 
+  const handleOpenProjectInExplorer = useCallback(
+    (projectPath: string) => {
+      void transport.filesOpenInExplorer({ repoPath: projectPath, relPath: '' }).catch((err) => {
+        pushToast(`无法在资源管理器中打开：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      });
+    },
+    [pushToast, transport],
+  );
+
+  const handleOpenProjectInTerminal = useCallback(
+    (projectPath: string) => {
+      void transport.filesOpenInTerminal({ repoPath: projectPath, relPath: '' }).catch((err) => {
+        pushToast(`无法打开系统终端：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      });
+    },
+    [pushToast, transport],
+  );
+
+  const handleCopyProjectPath = useCallback(
+    (projectPath: string) => {
+      void copyTextToClipboard(projectPath).then((ok) => {
+        if (ok) {
+          pushToast(`已复制项目路径：${projectPath}`);
+        } else {
+          pushToast('复制路径失败：剪贴板不可用', { tone: 'error' });
+        }
+      });
+    },
+    [pushToast],
+  );
+
+  const handleGitFetchOne = useCallback(
+    (projectPath: string, projectName: string) => {
+      pushToast(`正在对「${projectName}」执行 Git Fetch...`);
+      void transport
+        .gitFetchRepo(projectPath)
+        .then((res) => {
+          const isFailed = res.status === 'failed';
+          pushToast(
+            isFailed
+              ? `「${projectName}」Fetch 失败：${res.message}`
+              : `「${projectName}」Fetch 完成${res.message ? `：${res.message}` : ''}`,
+            { tone: isFailed ? 'error' : 'info' },
+          );
+          handleRefreshOne(projectPath);
+          setGitRefreshNonce((n) => n + 1);
+        })
+        .catch((err) => {
+          pushToast(
+            `「${projectName}」Fetch 失败：${err instanceof Error ? err.message : String(err)}`,
+            { tone: 'error' },
+          );
+        });
+    },
+    [handleRefreshOne, pushToast, transport],
+  );
+
+  const handleGitPullOne = useCallback(
+    (projectPath: string, projectName: string) => {
+      pushToast(`正在对「${projectName}」执行 Git Pull...`);
+      void transport
+        .gitPullBranch(projectPath)
+        .then((msg) => {
+          pushToast(`「${projectName}」Pull 完成${msg ? `：${msg}` : ''}`);
+          handleRefreshOne(projectPath);
+          setGitRefreshNonce((n) => n + 1);
+        })
+        .catch((err) => {
+          pushToast(
+            `「${projectName}」Pull 失败：${err instanceof Error ? err.message : String(err)}`,
+            { tone: 'error' },
+          );
+        });
+    },
+    [handleRefreshOne, pushToast, transport],
+  );
+
+  const handleGitPushOne = useCallback(
+    (projectPath: string, projectName: string) => {
+      pushToast(`正在推送「${projectName}」当前分支...`);
+      void transport
+        .gitPushBranch(projectPath)
+        .then((msg) => {
+          pushToast(`「${projectName}」Push 完成${msg ? `：${msg}` : ''}`);
+          handleRefreshOne(projectPath);
+          setGitRefreshNonce((n) => n + 1);
+        })
+        .catch((err) => {
+          pushToast(
+            `「${projectName}」Push 失败：${err instanceof Error ? err.message : String(err)}`,
+            { tone: 'error' },
+          );
+        });
+    },
+    [handleRefreshOne, pushToast, transport],
+  );
+
+  const buildFallbackContextMenu = useCallback((): ContextMenuEntry[] => {
+    const selectedText =
+      typeof window !== 'undefined' ? (window.getSelection()?.toString().trim() ?? '') : '';
+    const items: ContextMenuEntry[] = [];
+
+    if (selectedText) {
+      items.push(
+        {
+          kind: 'item',
+          id: 'wb-copy-selection',
+          label: '复制选中内容',
+          icon: <IconCopy size={13} />,
+          shortcut: 'Ctrl+C',
+          onSelect: () => {
+            void copyTextToClipboard(selectedText).then((ok) => {
+              if (ok) pushToast('已复制选中内容');
+            });
+          },
+        },
+        { kind: 'separator', id: 'wb-sep-sel' },
+      );
+    }
+
+    if (activeProject) {
+      const exists = activeSummary ? activeSummary.exists : true;
+      items.push(
+        {
+          kind: 'header',
+          id: 'wb-active-proj-head',
+          label: activeProject.name,
+          subtitle: activeProject.path,
+        },
+        {
+          kind: 'item',
+          id: 'wb-open-explorer',
+          label: '在资源管理器中打开当前项目',
+          icon: <IconFolderOpen size={13} />,
+          disabled: !exists,
+          onSelect: () => handleOpenProjectInExplorer(activeProject.path),
+        },
+        {
+          kind: 'item',
+          id: 'wb-open-terminal',
+          label: '在终端中打开当前项目',
+          icon: <IconTerminal size={13} />,
+          disabled: !exists,
+          onSelect: () => handleOpenProjectInTerminal(activeProject.path),
+        },
+        {
+          kind: 'item',
+          id: 'wb-copy-proj-path',
+          label: '复制当前项目路径',
+          icon: <IconCopy size={13} />,
+          onSelect: () => handleCopyProjectPath(activeProject.path),
+        },
+        { kind: 'separator', id: 'wb-sep-nav' },
+      );
+    }
+
+    items.push(
+      {
+        kind: 'item',
+        id: 'wb-nav-back',
+        label: '后退',
+        icon: <IconArrowLeft size={13} />,
+        shortcut: 'Alt+←',
+        disabled: !navState.canBack,
+        onSelect: handleGoBack,
+      },
+      {
+        kind: 'item',
+        id: 'wb-nav-forward',
+        label: '前进',
+        icon: <IconArrowRight size={13} />,
+        shortcut: 'Alt+→',
+        disabled: !navState.canForward,
+        onSelect: handleGoForward,
+      },
+      {
+        kind: 'item',
+        id: 'wb-refresh-all',
+        label: '刷新全部项目',
+        icon: <IconRefresh size={13} />,
+        shortcut: hostBridge.shortcutProfile === 'desktop_full' ? 'Ctrl+R' : undefined,
+        disabled: refreshing || (workspace?.projects.length ?? 0) === 0,
+        onSelect: handleRefreshAll,
+      },
+      { kind: 'separator', id: 'wb-sep-tools' },
+      {
+        kind: 'item',
+        id: 'wb-cross-search',
+        label: '跨专题聚合检索',
+        icon: <IconSearch size={13} />,
+        shortcut: 'Ctrl+K',
+        onSelect: () => {
+          setPaletteMode('cross_search');
+          setPaletteOpen(true);
+        },
+      },
+      {
+        kind: 'item',
+        id: 'wb-open-settings',
+        label: '打开设置中心',
+        icon: <IconSettings size={13} />,
+        shortcut: hostBridge.shortcutProfile === 'desktop_full' ? 'Ctrl+,' : undefined,
+        onSelect: () => {
+          setSettingsTab(defaultSettingsTab);
+          setSettingsOpen(true);
+        },
+      },
+    );
+
+    return items;
+  }, [
+    activeProject,
+    activeSummary,
+    defaultSettingsTab,
+    handleCopyProjectPath,
+    handleGoBack,
+    handleGoForward,
+    handleOpenProjectInExplorer,
+    handleOpenProjectInTerminal,
+    handleRefreshAll,
+    hostBridge.shortcutProfile,
+    navState.canBack,
+    navState.canForward,
+    pushToast,
+    refreshing,
+    workspace?.projects.length,
+  ]);
+
   const launchBuiltinWorkflow = useCallback(
     async (fullReq: AiStartWorkflowReq) => {
       setLastWorkflowReq(fullReq);
@@ -1370,6 +1617,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       data-theme={uiState.theme_id}
       style={hostCssVars as React.CSSProperties}
     >
+      <ContextMenuProvider onFallbackContextMenu={buildFallbackContextMenu}>
       <TopBar
         sidebarCollapsed={uiState.sidebar_collapsed}
         activeProject={activeProject}
@@ -1467,11 +1715,24 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
                 sub_tab: 'fixes',
               })
             }
+            onOpenProjectTopic={(projectPath, topic) =>
+              applyNavigationTarget({
+                kind: 'project_topic',
+                project_path: projectPath,
+                topic,
+              })
+            }
+            onOpenInExplorer={handleOpenProjectInExplorer}
+            onOpenInTerminal={handleOpenProjectInTerminal}
+            onCopyPath={handleCopyProjectPath}
             onTogglePin={handleTogglePin}
             onRefreshAll={handleRefreshAll}
             onFetchAll={handleFetchAllRepos}
             onPullAll={handlePullAllRepos}
             onPushAll={handlePushAllRepos}
+            onGitFetchOne={handleGitFetchOne}
+            onGitPullOne={handleGitPullOne}
+            onGitPushOne={handleGitPushOne}
             onRefreshOne={handleRefreshOne}
             onRemoveProject={handleRemoveProject}
             onOpenAddModal={() => setAddModalOpen(true)}
@@ -1558,6 +1819,15 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
                   topic,
                 })
               }
+              onOpenInExplorer={handleOpenProjectInExplorer}
+              onOpenInTerminal={handleOpenProjectInTerminal}
+              onCopyPath={handleCopyProjectPath}
+              onTogglePin={handleTogglePin}
+              onRefreshOne={handleRefreshOne}
+              onGitFetchOne={handleGitFetchOne}
+              onGitPullOne={handleGitPullOne}
+              onGitPushOne={handleGitPushOne}
+              onRemoveProject={handleRemoveProject}
             />
           ) : (
             <TopicPlaceholder
@@ -1605,6 +1875,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           setSettingsTab(tab);
           setSettingsOpen(true);
         }}
+        onOpenInExplorer={handleOpenProjectInExplorer}
+        onOpenInTerminal={handleOpenProjectInTerminal}
+        onCopyPath={handleCopyProjectPath}
       />
 
       <AddProjectModal
@@ -1754,6 +2027,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       />
 
       <ToastBar toasts={toasts} onDismiss={dismissToast} />
+      </ContextMenuProvider>
     </div>
   );
 };

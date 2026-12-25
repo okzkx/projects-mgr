@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './git-workbench.css';
+import { copyTextToClipboard, joinProjectAbsPath } from '../../components/ContextMenu';
 import type { ProjectsMgrTransport } from '../../transport/types';
 import type { AiStartWorkflowReq, ChatContextChipInput } from '../../types/ai';
 import type {
@@ -1429,6 +1430,31 @@ export const GitPane: React.FC<GitPaneProps> = ({
             uncommittedTasks={uncommittedTasks}
             onJumpToStep={onJumpToStep}
             onJumpToFile={onJumpToFile}
+            onRevealFileInExplorer={(relPath) => {
+              void transport.filesRevealInExplorer({ repoPath: projectPath, relPath }).catch((err) => {
+                onToast(`无法定位文件：${err instanceof Error ? err.message : String(err)}`, {
+                  tone: 'error',
+                });
+              });
+            }}
+            onOpenTerminalForFile={(relPath) => {
+              void transport.filesOpenInTerminal({ repoPath: projectPath, relPath }).catch((err) => {
+                onToast(`无法打开系统终端：${err instanceof Error ? err.message : String(err)}`, {
+                  tone: 'error',
+                });
+              });
+            }}
+            onCopyRelPath={(relPath) => {
+              void copyTextToClipboard(relPath).then((ok) => {
+                if (ok) onToast(`已复制相对路径：${relPath}`);
+              });
+            }}
+            onCopyAbsPath={(relPath) => {
+              const absPath = joinProjectAbsPath(projectPath, relPath);
+              void copyTextToClipboard(absPath).then((ok) => {
+                if (ok) onToast(`已复制绝对路径：${absPath}`);
+              });
+            }}
             aiCommitDraft={aiCommitDraft}
             onRunAiWorkflow={onRunAiWorkflow}
             onAttachAiContext={onAttachAiContext}
@@ -1472,6 +1498,36 @@ export const GitPane: React.FC<GitPaneProps> = ({
             }
             onJumpToStep={onJumpToStep}
             onJumpToFile={onJumpToFile}
+            onRevealFileInExplorer={(relPath) => {
+              void transport.filesRevealInExplorer({ repoPath: projectPath, relPath }).catch((err) => {
+                onToast(`无法定位文件：${err instanceof Error ? err.message : String(err)}`, {
+                  tone: 'error',
+                });
+              });
+            }}
+            onOpenTerminalForFile={(relPath) => {
+              void transport.filesOpenInTerminal({ repoPath: projectPath, relPath }).catch((err) => {
+                onToast(`无法打开系统终端：${err instanceof Error ? err.message : String(err)}`, {
+                  tone: 'error',
+                });
+              });
+            }}
+            onCopyRelPath={(relPath) => {
+              void copyTextToClipboard(relPath).then((ok) => {
+                if (ok) onToast(`已复制相对路径：${relPath}`);
+              });
+            }}
+            onCopyAbsPath={(relPath) => {
+              const absPath = joinProjectAbsPath(projectPath, relPath);
+              void copyTextToClipboard(absPath).then((ok) => {
+                if (ok) onToast(`已复制绝对路径：${absPath}`);
+              });
+            }}
+            onCopyText={(text, label) => {
+              void copyTextToClipboard(text).then((ok) => {
+                if (ok) onToast(`已复制${label}：${text}`);
+              });
+            }}
             onAttachAiContext={onAttachAiContext}
           />
         )}

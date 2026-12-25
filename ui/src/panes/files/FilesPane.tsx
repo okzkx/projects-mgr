@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import './files-workbench.css';
+import { copyTextToClipboard, joinProjectAbsPath } from '../../components/ContextMenu';
 import type { ProjectsMgrTransport } from '../../transport/types';
 import type { ChatContextChipInput } from '../../types/ai';
 import type {
@@ -485,6 +486,17 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
     [onFileSaved, onToast, projectPath, refreshTreeAndBadges, showHidden, transport],
   );
 
+  const handleOpenInExplorer = useCallback(
+    (relPath: string) => {
+      void transport.filesOpenInExplorer({ repoPath: projectPath, relPath }).catch((err) => {
+        onToast(`无法在资源管理器中打开：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      });
+    },
+    [onToast, projectPath, transport],
+  );
+
   const handleRevealInExplorer = useCallback(
     (relPath: string) => {
       void transport.filesRevealInExplorer({ repoPath: projectPath, relPath }).catch((err) => {
@@ -496,15 +508,34 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
     [onToast, projectPath, transport],
   );
 
+  const handleOpenInTerminal = useCallback(
+    (relPath: string) => {
+      void transport.filesOpenInTerminal({ repoPath: projectPath, relPath }).catch((err) => {
+        onToast(`无法打开系统终端：${err instanceof Error ? err.message : String(err)}`, {
+          tone: 'error',
+        });
+      });
+    },
+    [onToast, projectPath, transport],
+  );
+
   const handleCopyRelPath = useCallback(
     (relPath: string) => {
-      if (navigator.clipboard) {
-        void navigator.clipboard.writeText(relPath).then(() => {
-          onToast(`已复制相对路径：${relPath}`);
-        });
-      }
+      void copyTextToClipboard(relPath).then((ok) => {
+        if (ok) onToast(`已复制相对路径：${relPath}`);
+      });
     },
     [onToast],
+  );
+
+  const handleCopyAbsPath = useCallback(
+    (relPath: string) => {
+      const absPath = joinProjectAbsPath(projectPath, relPath);
+      void copyTextToClipboard(absPath).then((ok) => {
+        if (ok) onToast(`已复制绝对路径：${absPath}`);
+      });
+    },
+    [onToast, projectPath],
   );
 
   const openPrompt = (state: PromptDialogState) => {
@@ -694,8 +725,11 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
                     initialValue: entry.name,
                   })
                 }
+                onOpenInExplorer={handleOpenInExplorer}
                 onRevealInExplorer={handleRevealInExplorer}
+                onOpenInTerminal={handleOpenInTerminal}
                 onCopyRelPath={handleCopyRelPath}
+                onCopyAbsPath={handleCopyAbsPath}
                 onViewGitHistory={onNavigateGitFileHistory}
                 onViewGitChanges={onNavigateGitChangeFile}
               />
