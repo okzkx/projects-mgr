@@ -1,6 +1,6 @@
-# 开发平台（projects-mgr）— 本地多项目开发平台桌面工作台
+# 开发平台
 
-> 基于 **Rust 2024 + Tauri v2 + React / Vite** 打造的 Windows 本地多项目开发平台桌面工作台，支持**暖纸浅色**、**深色**与温润护眼的**米黄羊皮纸**三套主题一键无闪烁切换。早期的 GPUI 版本已完整归档在本地 `archive/gpui` 分支备查。
+> **projects-mgr** · 基于 **Rust 2024 + Tauri v2 + React / Vite** 打造的 Windows 本地多项目开发工作台，支持**暖纸浅色**、**深色**与温润护眼的**米黄羊皮纸**三套主题一键无闪烁切换（早期 GPUI 版本已完整归档在本地 `archive/gpui` 分支备查）。
 
 `projects-mgr` 采用「**纯 Rust 业务核心 + 薄宿主壳 + 多宿主解耦 React UI**」架构，将多项目全局监控与「**开发步骤**（严格只认 `.agents/steps`）」「**Git 管理**」「**文件管理与预览**」三大专题有机打通，同时接入安全可控的大模型 CLI / HTTP API 调度中心、两层 `.agents/skills` 技能管理中心以及右侧上下文 AI 对话抽屉。
 
