@@ -13,6 +13,7 @@ import {
   IconBranch,
   IconCheck,
   IconCloudSync,
+  IconFilter,
   IconPin,
   IconPinFilled,
   IconPlus,
@@ -259,11 +260,15 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
 }) => {
   const { openContextMenu } = useContextMenu();
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState<SidebarFilter>('all');
+  const [filterOpen, setFilterOpen] = useState(false);
   const [localSort, setLocalSort] = useState<SidebarSort>(controlledSort ?? 'default');
   const [sortOpen, setSortOpen] = useState(false);
   const [resizing, setResizing] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const sort: SidebarSort = controlledSort ?? localSort;
   const applySort = (next: SidebarSort) => {
@@ -272,15 +277,24 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   };
 
   useEffect(() => {
-    if (!sortOpen) return;
+    if (!sortOpen && !filterOpen) return;
     const onDown = (e: MouseEvent) => {
-      if (sortRef.current && !sortRef.current.contains(e.target as Node)) {
+      if (sortOpen && sortRef.current && !sortRef.current.contains(e.target as Node)) {
         setSortOpen(false);
+      }
+      if (filterOpen && filterRef.current && !filterRef.current.contains(e.target as Node)) {
+        setFilterOpen(false);
       }
     };
     window.addEventListener('mousedown', onDown);
     return () => window.removeEventListener('mousedown', onDown);
-  }, [sortOpen]);
+  }, [sortOpen, filterOpen]);
+
+  useEffect(() => {
+    if (searchOpen) {
+      window.setTimeout(() => searchInputRef.current?.focus(), 0);
+    }
+  }, [searchOpen]);
 
   const selectedKey = pathCompareKey(selectedProjectPath);
 
@@ -505,6 +519,76 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         <div className="pm-sb-actions">
           <button
             type="button"
+            className={`pm-icon-btn pm-ps-icon-btn ${searchOpen || query ? 'is-active' : ''}`}
+            onClick={() => {
+              if (searchOpen) {
+                setQuery('');
+                setSearchOpen(false);
+              } else {
+                setFilterOpen(false);
+                setSortOpen(false);
+                setSearchOpen(true);
+              }
+            }}
+            title={searchOpen ? '收起并清空搜索' : '搜索项目、步骤或路径'}
+            aria-label="搜索项目"
+            aria-expanded={searchOpen}
+          >
+            <IconSearch size={12} />
+          </button>
+
+          <div className="pm-sort-wrap" ref={filterRef}>
+            <button
+              type="button"
+              className={`pm-icon-btn pm-ps-icon-btn ${filter !== 'all' || filterOpen ? 'is-active' : ''}`}
+              onClick={() => {
+                setSortOpen(false);
+                setFilterOpen((v) => !v);
+              }}
+              title="按项目状态分类筛选"
+              aria-label="分类筛选"
+              aria-expanded={filterOpen}
+            >
+              <IconFilter size={12} />
+              {filter !== 'all' && <span className="pm-sb-action-dot" aria-hidden="true" />}
+            </button>
+            {filterOpen && (
+              <div className="pm-sort-menu pm-filter-menu" role="menu" aria-label="按项目状态筛选">
+                <div className="pm-sort-menu-label">分类筛选</div>
+                {[
+                  { id: 'all' as SidebarFilter, label: '全部', count: fleetStats.total, show: true },
+                  { id: 'has_steps' as SidebarFilter, label: '路线图', count: fleetStats.roadmap, show: true },
+                  { id: 'active_steps' as SidebarFilter, label: '进行中', count: fleetStats.active, show: true },
+                  { id: 'has_fixes' as SidebarFilter, label: '待修', count: fleetStats.fixes, show: fleetStats.fixes > 0 || filter === 'has_fixes' },
+                  { id: 'dirty_git' as SidebarFilter, label: '未提交', count: fleetStats.dirty, show: fleetStats.dirty > 0 || filter === 'dirty_git' },
+                  { id: 'sync_pending' as SidebarFilter, label: '待同步', count: fleetStats.sync, show: fleetStats.sync > 0 || filter === 'sync_pending' },
+                ]
+                  .filter((opt) => opt.show)
+                  .map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={filter === opt.id}
+                      className={`pm-sort-item ${filter === opt.id ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setFilter(opt.id);
+                        setFilterOpen(false);
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="pm-filter-menu-right">
+                        <span className="pm-mono pm-filter-menu-num">{opt.count}</span>
+                        {filter === opt.id && <IconCheck size={12} />}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
             className="pm-icon-btn pm-ps-icon-btn"
             onClick={onOpenAddModal}
             title="添加本地项目"
@@ -569,7 +653,10 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             <button
               type="button"
               className={`pm-icon-btn pm-ps-icon-btn ${sort !== 'default' || sortOpen ? 'is-active' : ''}`}
-              onClick={() => setSortOpen((v) => !v)}
+              onClick={() => {
+                setFilterOpen(false);
+                setSortOpen((v) => !v);
+              }}
               title={`切换项目排序方式（当前：${SORT_DEFS.find((d) => d.id === sort)?.label ?? '默认顺序'}，置顶始终优先）`}
             >
               <IconSort size={13} />
@@ -599,112 +686,74 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         </div>
       </div>
 
-      {/* Search & Status Filters */}
-      <div className="pm-sb-controls">
-        <div className="pm-ps-search-box">
-          <IconSearch size={12} className="pm-ps-search-icon" />
-          <input
-            type="text"
-            className="pm-ps-search-input"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索项目、步骤或路径..."
-          />
-          {query && (
-            <button
-              type="button"
-              className="pm-icon-btn pm-ps-clear-btn"
-              onClick={() => setQuery('')}
-              title="清除搜索"
-            >
-              <IconX size={11} />
-            </button>
+      {/* 默认收起不占空间：仅在点击搜索图标或激活分类筛选时按需展开 */}
+      {(searchOpen || query || filter !== 'all') && (
+        <div className="pm-sb-controls">
+          {(searchOpen || query) && (
+            <div className="pm-ps-search-box">
+              <IconSearch size={12} className="pm-ps-search-icon" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="pm-ps-search-input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setQuery('');
+                    setSearchOpen(false);
+                  }
+                }}
+                placeholder="搜索项目、步骤或路径..."
+                aria-label="搜索监控项目"
+              />
+              <button
+                type="button"
+                className="pm-icon-btn pm-ps-clear-btn"
+                onClick={() => {
+                  setQuery('');
+                  setSearchOpen(false);
+                }}
+                title="清空并收起搜索"
+                aria-label="关闭搜索"
+              >
+                <IconX size={11} />
+              </button>
+            </div>
+          )}
+
+          {filter !== 'all' && (
+            <div className="pm-sb-active-filter">
+              <span>
+                分类：
+                <strong>
+                  {filter === 'has_steps'
+                    ? '路线图'
+                    : filter === 'active_steps'
+                      ? '进行中'
+                      : filter === 'has_fixes'
+                        ? '待修'
+                        : filter === 'dirty_git'
+                          ? '未提交'
+                          : '待同步'}
+                </strong>
+                <span className="pm-mono" style={{ marginLeft: 4 }}>
+                  ({visibleProjects.length})
+                </span>
+              </span>
+              <button
+                type="button"
+                className="pm-icon-btn pm-ps-clear-btn"
+                onClick={() => setFilter('all')}
+                title="恢复显示全部项目"
+                aria-label="清除分类筛选"
+              >
+                <IconX size={11} />
+              </button>
+            </div>
           )}
         </div>
-
-        <div className="pm-ps-filter-row" role="tablist" aria-label="按项目状态筛选">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filter === 'all'}
-            className={`pm-ps-filter-chip ${filter === 'all' ? 'is-active' : ''}`}
-            onClick={() => setFilter('all')}
-          >
-            <span>全部</span>
-            <span className="pm-mono pm-ps-filter-num">{fleetStats.total}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filter === 'has_steps'}
-            className={`pm-ps-filter-chip ${fleetStats.roadmap > 0 ? 'has-roadmap' : ''} ${
-              filter === 'has_steps' ? 'is-active' : ''
-            }`}
-            onClick={() => setFilter(filter === 'has_steps' ? 'all' : 'has_steps')}
-            title="筛选已建档 .agents/steps 路线图的项目"
-          >
-            <span>路线图</span>
-            <span className="pm-mono pm-ps-filter-num">{fleetStats.roadmap}</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={filter === 'active_steps'}
-            className={`pm-ps-filter-chip ${fleetStats.active > 0 ? 'has-active' : ''} ${
-              filter === 'active_steps' ? 'is-active' : ''
-            }`}
-            onClick={() => setFilter(filter === 'active_steps' ? 'all' : 'active_steps')}
-            title="筛选存在进行中步骤/分段的项目"
-          >
-            <span>进行中</span>
-            <span className="pm-mono pm-ps-filter-num">{fleetStats.active}</span>
-          </button>
-
-          {fleetStats.fixes > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'has_fixes'}
-              className={`pm-ps-filter-chip has-fixes ${filter === 'has_fixes' ? 'is-active' : ''}`}
-              onClick={() => setFilter(filter === 'has_fixes' ? 'all' : 'has_fixes')}
-              title="筛选存在未闭环待修复项的项目"
-            >
-              <span>待修</span>
-              <span className="pm-mono pm-ps-filter-num">{fleetStats.fixes}</span>
-            </button>
-          )}
-
-          {fleetStats.dirty > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'dirty_git'}
-              className={`pm-ps-filter-chip has-dirty ${filter === 'dirty_git' ? 'is-active' : ''}`}
-              onClick={() => setFilter(filter === 'dirty_git' ? 'all' : 'dirty_git')}
-              title="筛选有本地未提交 Git 变更的项目"
-            >
-              <span>未提交</span>
-              <span className="pm-mono pm-ps-filter-num">{fleetStats.dirty}</span>
-            </button>
-          )}
-
-          {fleetStats.sync > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={filter === 'sync_pending'}
-              className={`pm-ps-filter-chip has-sync ${filter === 'sync_pending' ? 'is-active' : ''}`}
-              onClick={() => setFilter(filter === 'sync_pending' ? 'all' : 'sync_pending')}
-              title="筛选有待推送、待拉取或尚未发布分支的项目"
-            >
-              <span>待同步</span>
-              <span className="pm-mono pm-ps-filter-num">{fleetStats.sync}</span>
-            </button>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* Main Scrollable Project List */}
       <div className="pm-ps-scroll" onContextMenu={handleOpenSidebarBgMenu}>

@@ -966,12 +966,51 @@
 .pm-root .pm-sb-actions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
+  flex-shrink: 0;
 }
 
 .pm-root .pm-ps-icon-btn {
-  width: 22px;
-  height: 22px;
+  position: relative;
+  width: 21px;
+  height: 21px;
+}
+
+.pm-root .pm-sb-action-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.pm-root .pm-filter-menu {
+  width: 158px;
+}
+
+.pm-root .pm-filter-menu-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fg-muted);
+}
+
+.pm-root .pm-filter-menu-num {
+  font-size: 10.5px;
+}
+
+.pm-root .pm-sb-active-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 6px 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
 }
 
 .pm-root .pm-sort-wrap {

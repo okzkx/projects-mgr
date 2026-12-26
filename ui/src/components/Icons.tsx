@@ -82,6 +82,12 @@ export const IconSearch: React.FC<IconProps> = ({ size = 13, className }) => (
   </svg>
 );
 
+export const IconFilter: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M2.4 3.4H13.6L9.4 8.2V12.2L6.6 13.4V8.2L2.4 3.4Z" />
+  </svg>
+);
+
 export const IconX: React.FC<IconProps> = ({ size = 12, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M4 4l8 8M12 4l-8 8" />
