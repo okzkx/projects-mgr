@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::git::step_tracker::{extract_segment_id_from_branch, extract_step_id_from_branch};
 use crate::model::StepsSummary;
 use crate::steps::frontmatter::{FrontmatterData, split_and_parse_frontmatter};
 use crate::steps::parser::{
@@ -17,6 +18,14 @@ use crate::steps::{FixStatus, StepStatus, parse_fixes_file, parse_fixes_markdown
 
 /// 严格按单一路径约定探测 `<project_dir>/.agents/steps` 的轻量进度与开放待修复数
 pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
+    probe_steps_summary_with_branch(project_dir, None)
+}
+
+/// 探测 `.agents/steps` 轻量进度，并结合当前 Git 分支将活跃施工中的「待开工」步骤/分段与右侧步骤面板同源识别为进行中
+pub fn probe_steps_summary_with_branch(
+    project_dir: &Path,
+    current_branch: Option<&str>,
+) -> StepsSummary {
     let steps_root = project_dir.join(".agents").join("steps");
     if !steps_root.is_dir() {
         return StepsSummary {
@@ -24,6 +33,21 @@ pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
             ..Default::default()
         };
     }
+
+    let (active_seg_id, active_step_id) =
+        match current_branch.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(branch) => {
+                if let Some((seg_id, _)) = extract_segment_id_from_branch(branch, None) {
+                    let step_id = seg_id.split('.').next().and_then(|p| p.parse::<u32>().ok());
+                    (Some(seg_id), step_id)
+                } else if let Some((step_id, _)) = extract_step_id_from_branch(branch, None) {
+                    (None, Some(step_id))
+                } else {
+                    (None, None)
+                }
+            }
+            None => (None, None),
+        };
 
     let mut summary = StepsSummary {
         has_steps_dir: true,
@@ -82,28 +106,8 @@ pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
             .map(split_and_parse_frontmatter)
             .unwrap_or_default();
 
-        let (step_status, _) = resolve_readme_status(&step_fm, &step_body);
-        match step_status {
-            StepStatus::Completed => summary.completed_steps += 1,
-            StepStatus::InProgress => summary.in_progress_steps += 1,
-            StepStatus::Planned | StepStatus::Skipped => {}
-        }
-
-        let fallback_step_title = step_name
-            .split_once('-')
-            .map(|(_, rest)| rest)
-            .unwrap_or(&step_name);
-        let step_title = resolve_readme_title(&step_fm, &step_body, fallback_step_title);
-
-        if summary.current_step == Some(step_id) {
-            summary.current_step_title = Some(step_title.clone());
-        }
-        if fallback_step.is_none()
-            && matches!(step_status, StepStatus::InProgress | StepStatus::Planned)
-        {
-            fallback_step = Some((step_id, step_title.clone()));
-        }
-        last_step_info = Some((step_id, step_title));
+        let (raw_step_status, _) = resolve_readme_status(&step_fm, &step_body);
+        let mut any_seg_in_progress = false;
 
         // 收集该步骤下的 `N.M-*` 分段子目录
         let mut seg_dirs: Vec<((u32, u32), String, String, PathBuf)> = Vec::new();
@@ -134,10 +138,20 @@ pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
                     .map(split_and_parse_frontmatter)
                     .unwrap_or_default();
 
-                let (seg_status, _) = resolve_readme_status(&seg_fm, &seg_body);
+                let (raw_seg_status, _) = resolve_readme_status(&seg_fm, &seg_body);
+                let seg_status = if raw_seg_status == StepStatus::Planned
+                    && active_seg_id.as_deref() == Some(seg_id.as_str())
+                {
+                    StepStatus::InProgress
+                } else {
+                    raw_seg_status
+                };
                 match seg_status {
                     StepStatus::Completed => summary.completed_segments += 1,
-                    StepStatus::InProgress => summary.in_progress_segments += 1,
+                    StepStatus::InProgress => {
+                        summary.in_progress_segments += 1;
+                        any_seg_in_progress = true;
+                    }
                     StepStatus::Planned | StepStatus::Skipped => {}
                 }
 
@@ -164,13 +178,23 @@ pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
                     continue;
                 };
                 summary.total_segments += 1;
-                let seg_status = StepStatus::from_raw(
+                let raw_seg_status = StepStatus::from_raw(
                     item.get("status").map(String::as_str).unwrap_or(""),
                     item.get("status_label").map(String::as_str).unwrap_or(""),
                 );
+                let seg_status = if raw_seg_status == StepStatus::Planned
+                    && active_seg_id.as_deref() == Some(seg_id)
+                {
+                    StepStatus::InProgress
+                } else {
+                    raw_seg_status
+                };
                 match seg_status {
                     StepStatus::Completed => summary.completed_segments += 1,
-                    StepStatus::InProgress => summary.in_progress_segments += 1,
+                    StepStatus::InProgress => {
+                        summary.in_progress_segments += 1;
+                        any_seg_in_progress = true;
+                    }
                     StepStatus::Planned | StepStatus::Skipped => {}
                 }
                 let seg_title = item
@@ -189,6 +213,35 @@ pub fn probe_steps_summary(project_dir: &Path) -> StepsSummary {
                 }
             }
         }
+
+        let step_status = if raw_step_status == StepStatus::Planned
+            && (any_seg_in_progress || active_step_id == Some(step_id))
+        {
+            StepStatus::InProgress
+        } else {
+            raw_step_status
+        };
+        match step_status {
+            StepStatus::Completed => summary.completed_steps += 1,
+            StepStatus::InProgress => summary.in_progress_steps += 1,
+            StepStatus::Planned | StepStatus::Skipped => {}
+        }
+
+        let fallback_step_title = step_name
+            .split_once('-')
+            .map(|(_, rest)| rest)
+            .unwrap_or(&step_name);
+        let step_title = resolve_readme_title(&step_fm, &step_body, fallback_step_title);
+
+        if summary.current_step == Some(step_id) {
+            summary.current_step_title = Some(step_title.clone());
+        }
+        if fallback_step.is_none()
+            && matches!(step_status, StepStatus::InProgress | StepStatus::Planned)
+        {
+            fallback_step = Some((step_id, step_title.clone()));
+        }
+        last_step_info = Some((step_id, step_title));
     }
 
     if summary.current_step_title.is_none()
@@ -406,5 +459,35 @@ mod tests {
 | F-00 | P1 | Core | ✅ 已关闭 | 已修复条目 | `src/lib.rs` | 已关 |
 ";
         assert_eq!(count_open_fixes_light(sample), 2);
+    }
+
+    #[test]
+    fn promotes_planned_segment_and_step_when_current_branch_matches() {
+        let tmp = TempDir::new().unwrap();
+        let steps_root = tmp.path().join(".agents").join("steps");
+        fs::create_dir_all(steps_root.join("9-渲染/9.4-编辑器")).unwrap();
+        fs::write(
+            steps_root.join("ROADMAP.md"),
+            "---\nschema: agy-steps/v1\nkind: roadmap\ntitle: 测试\ncurrent_step: 9\nnext_segment: \"9.4\"\n---\n",
+        )
+        .unwrap();
+        fs::write(
+            steps_root.join("9-渲染/README.md"),
+            "---\nschema: agy-steps/v1\nkind: step\nid: 9\ntitle: 渲染\nstatus: planned\n---\n",
+        )
+        .unwrap();
+        fs::write(
+            steps_root.join("9-渲染/9.4-编辑器/README.md"),
+            "---\nschema: agy-steps/v1\nkind: segment\nid: \"9.4\"\nstep: 9\ntitle: 编辑器\nstatus: planned\nstatus_label: 待开工\n---\n",
+        )
+        .unwrap();
+
+        let on_main = probe_steps_summary_with_branch(tmp.path(), Some("main"));
+        assert_eq!(on_main.in_progress_steps, 0);
+        assert_eq!(on_main.in_progress_segments, 0);
+
+        let on_seg = probe_steps_summary_with_branch(tmp.path(), Some("step/9.4"));
+        assert_eq!(on_seg.in_progress_steps, 1);
+        assert_eq!(on_seg.in_progress_segments, 1);
     }
 }

@@ -10,7 +10,7 @@ use rayon::prelude::*;
 
 use crate::model::{GitSummary, ProjectSummary, StepsSummary, normalize_project_path, path_compare_key};
 use crate::monitor::git_probe::{DEFAULT_GIT_PROBE_TIMEOUT, probe_git_summary};
-use crate::monitor::steps_probe::probe_steps_summary;
+use crate::monitor::steps_probe::probe_steps_summary_with_branch;
 
 /// 默认摘要缓存有效期（避免短时间内高频重复扫盘与反复调用 git）
 pub const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(3);
@@ -150,7 +150,7 @@ fn probe_project_uncached(norm_path: &str, git_timeout: Duration) -> ProjectSumm
     }
 
     let git = probe_git_summary(path, git_timeout);
-    let steps = probe_steps_summary(path);
+    let steps = probe_steps_summary_with_branch(path, git.branch.as_deref());
 
     ProjectSummary {
         path: norm_path.to_string(),
