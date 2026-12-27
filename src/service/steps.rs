@@ -12,7 +12,7 @@ use chrono::Local;
 use serde::{Deserialize, Serialize};
 
 use crate::files::{assert_inside_root, to_rel_posix_path};
-use crate::git::StepBranchLink;
+use crate::git::{StepBranchLink, StepGitTrackerData};
 use crate::service::cache_hub::{
     CacheHitSource, load_step_git_tracker_cached, load_steps_doc_cached,
     read_steps_workspace_cached, write_steps_workspace_cached,
@@ -418,22 +418,10 @@ pub fn steps_load_workspace_with_cache(
 
     let mut steps_dto = Vec::with_capacity(ws.steps.len());
     for step in &ws.steps {
-        match step.status {
-            StepStatus::Completed => completed_steps += 1,
-            StepStatus::InProgress => in_progress_steps += 1,
-            StepStatus::Planned => planned_steps += 1,
-            StepStatus::Skipped => {}
-        }
-
+        let mut any_seg_in_progress = false;
         let mut segs_dto = Vec::with_capacity(step.segments.len());
         for seg in &step.segments {
             total_segments += 1;
-            match seg.status {
-                StepStatus::Completed => completed_segments += 1,
-                StepStatus::InProgress => in_progress_segments += 1,
-                StepStatus::Planned => planned_segments += 1,
-                StepStatus::Skipped => {}
-            }
 
             let mut tasks_dto = Vec::with_capacity(seg.tasks.len());
             for task in &seg.tasks {
@@ -462,6 +450,57 @@ pub fn steps_load_workspace_with_cache(
                 });
             }
 
+            // 文档仍为「待开工」但 Git 已检出分段分支、存在领先提交或未合入小步提交时，动态识别为「施工中」
+            let seg_branch = tracker.segment_branches.get(&seg.id);
+            let matched_task_commits_by_prefix = count_segment_task_commits(&tracker, &seg.id);
+            let committed_tasks = if tasks_dto.is_empty() {
+                matched_task_commits_by_prefix
+            } else {
+                tasks_dto.iter().filter(|t| !t.commits.is_empty()).count()
+            };
+            let seg_branch_active = seg_branch.is_some_and(is_branch_actively_in_progress);
+            let seg_has_unmerged_task_commits = (committed_tasks > 0
+                || matched_task_commits_by_prefix > 0)
+                && seg_branch.is_none_or(|b| b.merged_commit_oid.is_none());
+            let seg_promoted_by_git = seg.status == StepStatus::Planned
+                && (seg_branch_active || seg_has_unmerged_task_commits);
+            let effective_seg_status = if seg_promoted_by_git {
+                StepStatus::InProgress
+            } else {
+                seg.status
+            };
+            let effective_seg_label = if seg_promoted_by_git {
+                StepStatus::InProgress.label_cn().to_string()
+            } else if seg.status_label.trim().is_empty() {
+                seg.status.label_cn().to_string()
+            } else {
+                seg.status_label.clone()
+            };
+
+            match effective_seg_status {
+                StepStatus::Completed => completed_segments += 1,
+                StepStatus::InProgress => {
+                    in_progress_segments += 1;
+                    any_seg_in_progress = true;
+                }
+                StepStatus::Planned => planned_segments += 1,
+                StepStatus::Skipped => {}
+            }
+
+            let (result_summary, result_md) = if seg_promoted_by_git
+                && is_unstarted_result_placeholder(&seg.result_summary)
+                && is_unstarted_result_placeholder(&seg.result_md)
+            {
+                let dynamic_summary = build_git_in_progress_result_summary(
+                    seg_branch,
+                    committed_tasks,
+                    tasks_dto.len(),
+                );
+                (dynamic_summary.clone(), dynamic_summary)
+            } else {
+                (seg.result_summary.clone(), seg.result_md.clone())
+            };
+
             let seg_docs = seg
                 .docs
                 .iter()
@@ -481,24 +520,40 @@ pub fn steps_load_workspace_with_cache(
                 title: seg.title.clone(),
                 dir_name: seg.dir_name.clone(),
                 readme_rel_path: seg.readme_rel_path.clone(),
-                status: step_status_key(seg.status).to_string(),
-                status_label: if seg.status_label.trim().is_empty() {
-                    seg.status.label_cn().to_string()
-                } else {
-                    seg.status_label.clone()
-                },
+                status: step_status_key(effective_seg_status).to_string(),
+                status_label: effective_seg_label,
                 summary: seg.summary.clone(),
-                result_summary: seg.result_summary.clone(),
+                result_summary,
                 plan_md: seg.plan_md.clone(),
-                result_md: seg.result_md.clone(),
+                result_md,
                 plan_doc_path: seg.plan_doc_rel_path().map(ToOwned::to_owned),
                 tasks: tasks_dto,
                 docs: seg_docs,
-                git: tracker
-                    .segment_branches
-                    .get(&seg.id)
-                    .and_then(branch_link_to_dto),
+                git: seg_branch.and_then(branch_link_to_dto),
             });
+        }
+
+        let step_branch = tracker.step_branches.get(&step.id);
+        let step_promoted_by_git = step.status == StepStatus::Planned
+            && (any_seg_in_progress || step_branch.is_some_and(is_branch_actively_in_progress));
+        let effective_step_status = if step_promoted_by_git {
+            StepStatus::InProgress
+        } else {
+            step.status
+        };
+        let effective_step_label = if step_promoted_by_git {
+            StepStatus::InProgress.label_cn().to_string()
+        } else if step.status_label.trim().is_empty() {
+            step.status.label_cn().to_string()
+        } else {
+            step.status_label.clone()
+        };
+
+        match effective_step_status {
+            StepStatus::Completed => completed_steps += 1,
+            StepStatus::InProgress => in_progress_steps += 1,
+            StepStatus::Planned => planned_steps += 1,
+            StepStatus::Skipped => {}
         }
 
         let step_docs = step
@@ -520,12 +575,8 @@ pub fn steps_load_workspace_with_cache(
             milestone: step.milestone.clone(),
             dir_name: step.dir_name.clone(),
             readme_rel_path: step.readme_rel_path.clone(),
-            status: step_status_key(step.status).to_string(),
-            status_label: if step.status_label.trim().is_empty() {
-                step.status.label_cn().to_string()
-            } else {
-                step.status_label.clone()
-            },
+            status: step_status_key(effective_step_status).to_string(),
+            status_label: effective_step_label,
             summary: step.summary.clone(),
             updated_at: step.updated_at.clone(),
             plan_md: step.plan_md.clone(),
@@ -535,10 +586,7 @@ pub fn steps_load_workspace_with_cache(
             total_segments: step.segments.len(),
             segments: segs_dto,
             docs: step_docs,
-            git: tracker
-                .step_branches
-                .get(&step.id)
-                .and_then(branch_link_to_dto),
+            git: step_branch.and_then(branch_link_to_dto),
         });
     }
 
@@ -906,6 +954,81 @@ fn branch_link_to_dto(link: &StepBranchLink) -> Option<StepsBranchSummaryDto> {
         merged_short_oid: link.merged_short_oid.clone(),
         merged_subject: link.merged_subject.clone(),
     })
+}
+
+/// 判断本地分支是否处于活跃施工状态（当前检出分支或存在未合入领先提交）
+fn is_branch_actively_in_progress(link: &StepBranchLink) -> bool {
+    link.branch_name.is_some() && (link.is_current || link.ahead > 0)
+}
+
+/// 统计指定分段下已匹配到 Git 提交的小步任务数量
+fn count_segment_task_commits(tracker: &StepGitTrackerData, seg_id: &str) -> usize {
+    let prefix = format!("{seg_id}.");
+    tracker
+        .task_commits
+        .iter()
+        .filter(|(task_id, commits)| task_id.starts_with(&prefix) && !commits.is_empty())
+        .count()
+}
+
+/// 判断文档中的「结果」摘要是否仅为单行「尚未开工」占位文案（保留多行手写正文）
+fn is_unstarted_result_placeholder(text: &str) -> bool {
+    let mut non_empty_lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let Some(first) = non_empty_lines.next() else {
+        return true;
+    };
+    if non_empty_lines.next().is_some() {
+        return false;
+    }
+    let cleaned = first
+        .trim_start_matches(['⬜', '🚧', '🔵', '*', '`', ' '])
+        .trim();
+    if cleaned.is_empty() {
+        return true;
+    }
+    const PLACEHOLDER_PREFIXES: &[&str] = &[
+        "尚未开工",
+        "暂未开工",
+        "未开工",
+        "待开工",
+        "待施工",
+        "暂未开始",
+        "尚未开始",
+    ];
+    PLACEHOLDER_PREFIXES
+        .iter()
+        .any(|prefix| cleaned.starts_with(prefix))
+        || cleaned.chars().all(|c| matches!(c, '-' | '—' | '–' | ' '))
+}
+
+/// 为由 Git 活跃分支/提交推升为施工中的分段生成事实性进度摘要
+fn build_git_in_progress_result_summary(
+    branch: Option<&StepBranchLink>,
+    committed_tasks: usize,
+    total_tasks: usize,
+) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(link) = branch
+        && let Some(ref name) = link.branch_name
+    {
+        if link.ahead > 0 {
+            parts.push(format!("分支 `{name}` 已有 {} 笔提交", link.ahead));
+        } else {
+            parts.push(format!("已切至分支 `{name}`"));
+        }
+    }
+    if committed_tasks > 0 {
+        if total_tasks > 0 {
+            parts.push(format!("已追踪 {committed_tasks}/{total_tasks} 项任务提交"));
+        } else {
+            parts.push(format!("已追踪 {committed_tasks} 项任务提交"));
+        }
+    }
+    if parts.is_empty() {
+        "施工中（收官时将同步文档结果）。".to_string()
+    } else {
+        format!("施工中（{}，收官时将同步文档结果）。", parts.join("，"))
+    }
 }
 
 fn detect_has_frontmatter(raw: &str) -> bool {
@@ -1386,5 +1509,178 @@ mod tests {
         run_git(&repo, &["commit", "-m", "feat(1.1.2): add code"]);
         let sig_after_commit = steps_get_signature(&repo_str).unwrap().signature;
         assert_ne!(sig_before_commit, sig_after_commit);
+    }
+
+    #[test]
+    fn promotes_planned_segment_and_step_to_in_progress_from_git_activity() {
+        use std::process::Command;
+
+        fn run_git(dir: &Path, args: &[&str]) {
+            let mut cmd = Command::new("git");
+            cmd.args(args).current_dir(dir);
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            assert!(cmd.status().unwrap().success(), "git {:?} 失败", args);
+        }
+
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("storm-like");
+        let cache = SharedCache::in_dir(tmp.path().join("cache")).unwrap();
+        let steps_dir = repo.join(".agents").join("steps");
+        let step9 = steps_dir.join("9-渲染升级");
+        let seg91 = step9.join("9.1-定调");
+        let seg94 = step9.join("9.4-中文编辑器");
+        let seg95 = step9.join("9.5-天空盒");
+        let step10 = steps_dir.join("10-建筑设计");
+        let seg101 = step10.join("10.1-酒馆");
+        for d in [&seg91, &seg94, &seg95, &seg101] {
+            fs::create_dir_all(d).unwrap();
+        }
+
+        fs::write(
+            steps_dir.join("ROADMAP.md"),
+            "---\nschema: agy-steps/v1\nkind: roadmap\ntitle: 测试路线图\ncurrent_step: 9\nnext_segment: \"9.4\"\n---\n# 测试路线图\n",
+        )
+        .unwrap();
+        fs::write(
+            step9.join("README.md"),
+            "---\nschema: agy-steps/v1\nkind: step\nid: 9\ntitle: 渲染升级\nstatus: in_progress\nstatus_label: 施工中\n---\n# 步骤 9\n",
+        )
+        .unwrap();
+        fs::write(
+            seg91.join("README.md"),
+            "---\nschema: agy-steps/v1\nkind: segment\nid: \"9.1\"\nstep: 9\ntitle: 定调\nstatus: completed\nstatus_label: 收官\n---\n# 9.1\n\n## 结果\n已完成。\n",
+        )
+        .unwrap();
+        fs::write(
+            seg94.join("README.md"),
+            "---\nschema: agy-steps/v1\nkind: segment\nid: \"9.4\"\nstep: 9\ntitle: 中文编辑器\nstatus: planned\nstatus_label: 待开工\n---\n# 9.4\n\n## 结果\n尚未开工（2026-12-27 已立案）。\n\n## 任务与记录\n| 编号 | 打算做什么 | 结果 | 记录 |\n|---|---|---|---|\n| 9.4.1 | 搭底座 | 尚未开工 | 待施工 |\n| 9.4.2 | 挂载 | 尚未开工 | 待施工 |\n",
+        )
+        .unwrap();
+        fs::write(
+            seg95.join("README.md"),
+            "---\nschema: agy-steps/v1\nkind: segment\nid: \"9.5\"\nstep: 9\ntitle: 天空盒\nstatus: planned\nstatus_label: 待开工\n---\n# 9.5\n\n## 结果\n尚未开工。\n",
+        )
+        .unwrap();
+        fs::write(
+            step10.join("README.md"),
+            "---\nschema: agy-steps/v1\nkind: step\nid: 10\ntitle: 建筑设计\nstatus: planned\nstatus_label: 已立案待开工\n---\n# 步骤 10\n",
+        )
+        .unwrap();
+        fs::write(
+            seg101.join("README.md"),
+            "---\nschema: agy-steps/v1\nkind: segment\nid: \"10.1\"\nstep: 10\ntitle: 酒馆\nstatus: planned\nstatus_label: 待开工\n---\n# 10.1\n\n## 结果\n尚未开工。\n\n保留的多行自定义备注。\n",
+        )
+        .unwrap();
+
+        run_git(&repo, &["init", "-b", "main"]);
+        run_git(&repo, &["config", "user.email", "test@example.com"]);
+        run_git(&repo, &["config", "user.name", "Tester"]);
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-m", "chore: init"]);
+
+        // 1. 切到 step/9 -> step/9.4 并提交 9.4.1，9.4 文档仍是 planned，应自动识别为施工中
+        run_git(&repo, &["switch", "-c", "step/9"]);
+        run_git(&repo, &["switch", "-c", "step/9.4"]);
+        fs::write(repo.join("editor.cs"), "class DawnShaderGUI {}\n").unwrap();
+        run_git(&repo, &["add", "editor.cs"]);
+        run_git(&repo, &["commit", "-m", "feat(9.4.1): 搭建 DawnShaderGUI 底座"]);
+
+        let repo_str = repo.to_string_lossy().to_string();
+        let ws = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str.clone(),
+                force_refresh: Some(true),
+                ..Default::default()
+            },
+            Some(&cache),
+        )
+        .unwrap();
+
+        let s9 = ws.steps.iter().find(|s| s.id == 9).unwrap();
+        let d91 = s9.segments.iter().find(|s| s.id == "9.1").unwrap();
+        let d94 = s9.segments.iter().find(|s| s.id == "9.4").unwrap();
+        let d95 = s9.segments.iter().find(|s| s.id == "9.5").unwrap();
+        assert_eq!(d91.status, "completed");
+        assert_eq!(d94.status, "in_progress");
+        assert_eq!(d94.status_label, "施工中");
+        assert!(d94.result_summary.contains("step/9.4"));
+        assert!(d94.result_summary.contains("1 笔提交"));
+        assert!(d94.result_summary.contains("1/2 项任务提交"));
+        assert_eq!(d95.status, "planned");
+        assert_eq!(d95.status_label, "待开工");
+        assert_eq!(ws.stats.completed_segments, 1);
+        assert_eq!(ws.stats.in_progress_segments, 1);
+        assert_eq!(ws.stats.planned_segments, 2);
+
+        // 2. 临时切回 main，step/9.4 仍有领先提交，应继续保持施工中
+        run_git(&repo, &["switch", "main"]);
+        let ws_on_main = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str.clone(),
+                force_refresh: Some(true),
+                ..Default::default()
+            },
+            Some(&cache),
+        )
+        .unwrap();
+        let d94_main = ws_on_main
+            .steps
+            .iter()
+            .find(|s| s.id == 9)
+            .unwrap()
+            .segments
+            .iter()
+            .find(|s| s.id == "9.4")
+            .unwrap();
+        assert_eq!(d94_main.status, "in_progress");
+        assert_eq!(d94_main.status_label, "施工中");
+
+        // 3. 切到刚创建且 0 提交的 step/10.1：10.1 与父步骤 10 均推升为施工中，且多行手写结果保留不覆盖
+        run_git(&repo, &["switch", "-c", "step/10.1"]);
+        let ws_on_10 = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str.clone(),
+                force_refresh: Some(true),
+                ..Default::default()
+            },
+            Some(&cache),
+        )
+        .unwrap();
+        let s10 = ws_on_10.steps.iter().find(|s| s.id == 10).unwrap();
+        let d101 = s10.segments.iter().find(|s| s.id == "10.1").unwrap();
+        assert_eq!(s10.status, "in_progress");
+        assert_eq!(s10.status_label, "施工中");
+        assert_eq!(d101.status, "in_progress");
+        assert_eq!(d101.status_label, "施工中");
+        assert!(d101.result_md.contains("保留的多行自定义备注"));
+        assert_eq!(ws_on_10.stats.in_progress_steps, 2);
+        assert_eq!(ws_on_10.stats.planned_steps, 0);
+
+        // 4. 若 step/9.4 已合并回 step/9 且不在该分支、ahead=0，即使文档漏改也不误报施工中
+        run_git(&repo, &["switch", "step/9"]);
+        run_git(&repo, &["merge", "--no-ff", "step/9.4", "-m", "feat(9.4): 收官 9.4"]);
+        let ws_after_merge = steps_load_workspace_with_cache(
+            &StepsWorkspaceReq {
+                repo_path: repo_str,
+                force_refresh: Some(true),
+                ..Default::default()
+            },
+            Some(&cache),
+        )
+        .unwrap();
+        let d94_merged = ws_after_merge
+            .steps
+            .iter()
+            .find(|s| s.id == 9)
+            .unwrap()
+            .segments
+            .iter()
+            .find(|s| s.id == "9.4")
+            .unwrap();
+        assert_eq!(d94_merged.status, "planned");
     }
 }
