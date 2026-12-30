@@ -93,12 +93,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       });
     }
     for (const note of workspace.notes) {
+      const topicTrail =
+        note.topicPath && note.topicPath.length > 0 ? note.topicPath.join(' / ') : note.topicGroup;
       list.push({
         key: `note-${note.relPath}`,
         kind: 'note',
         badge: note.kindLabel,
         title: note.title,
-        subtitle: note.relPath,
+        subtitle: topicTrail ? `${topicTrail} · ${note.relPath}` : note.relPath,
         docPath: note.relPath,
       });
     }

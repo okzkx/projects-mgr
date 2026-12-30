@@ -1,5 +1,6 @@
 //! 开发步骤专题（strict `.agents/steps` + `schema: agy-steps/v1`）核心数据模型。
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -77,6 +78,11 @@ impl StepDocKind {
             || file_name.contains("审计")
             || file_name.contains("诊断")
             || file_name.contains("分析")
+            || file_name.contains("选型")
+            || file_name.contains("对比")
+            || file_name.contains("对照")
+            || file_name.contains("局限")
+            || file_name.contains("侦察")
             || lower.contains("research")
             || lower.contains("audit")
         {
@@ -230,6 +236,15 @@ pub struct PromotedExtension {
     pub date: String,
 }
 
+/// 笔记关联的步骤引用（一份笔记可被多个步骤共同引用）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteStepRef {
+    pub step_id: u32,
+    pub step_title: String,
+    pub step_completed: bool,
+    pub segment_id: Option<String>,
+}
+
 /// 分类笔记库条目（绝不包含 `施工计划` 与 `N.M.K-*` 日志）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteItem {
@@ -237,11 +252,24 @@ pub struct NoteItem {
     pub rel_path: String,
     pub abs_path: PathBuf,
     pub kind: StepDocKind,
+    /// 顶层专题名（对 `notes_root` 文档取一级目录名，对步骤内文档取 `步骤 N：...`）
     pub topic_group: String,
+    /// 相对笔记根的多级分类目录路径（如 `["02-技术", "引擎"]`），支持任意层级树形展示
+    #[serde(default)]
+    pub topic_path: Vec<String>,
+    /// 是否归属路线图 `notes_root` 独立笔记库（`false` 表示物理位于 `.agents/steps/` 内的步骤附带文档）
+    #[serde(default)]
+    pub from_notes_root: bool,
+    /// 来自所属/最近上级 `README.md` 的显式排序序号（未列在 README 中时为 `None`，按自然序兜底）
+    #[serde(default)]
+    pub sort_order: Option<u32>,
     pub step_id: Option<u32>,
     pub step_title: Option<String>,
     pub step_completed: bool,
     pub segment_id: Option<String>,
+    /// 全部引用该笔记的步骤列表（供「按步骤」视角无遗漏归类）
+    #[serde(default)]
+    pub step_refs: Vec<NoteStepRef>,
 }
 
 /// 完整解析后的单个项目开发步骤工作区数据
@@ -263,6 +291,12 @@ pub struct StepsWorkspaceData {
     pub promoted_extensions: Vec<PromotedExtension>,
     pub extensions_rel_path: Option<String>,
     pub notes: Vec<NoteItem>,
+    /// 笔记目录各层级附带的 `README.md` 导览路径（key 为 POSIX 分类路径，`.` 表示笔记根总导航）
+    #[serde(default)]
+    pub note_folder_readmes: BTreeMap<String, String>,
+    /// 笔记目录各层级的显式排序权重（从父/上级 `README.md` 链接出现顺序提取，key 为 POSIX 分类路径）
+    #[serde(default)]
+    pub note_folder_orders: BTreeMap<String, u32>,
     pub signature: u64,
 }
 

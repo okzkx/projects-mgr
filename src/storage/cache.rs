@@ -19,7 +19,7 @@ use crate::storage::APP_DATA_DIR_NAME;
 use crate::storage::atomic::atomic_write_json_no_backup;
 
 /// 当前共享缓存结构版本号；不匹配时自动视作未命中并原地删除旧文件重建
-pub const CACHE_FORMAT_VERSION: u32 = 3;
+pub const CACHE_FORMAT_VERSION: u32 = 5;
 
 /// 共享缓存根目录环境变量覆盖名
 pub const SHARED_CACHE_ENV_VAR: &str = "PROJECTS_MGR_CACHE_DIR";

@@ -76,7 +76,8 @@ pub use skills::{
 pub use steps::{
     StepsBranchSummaryDto, StepsDocReadDto, StepsDocReadReq, StepsDocRefDto,
     StepsExtensionBulletDto, StepsExtensionDto, StepsFixDto, StepsGitContextDto,
-    StepsLocalAssetReq, StepsNextFocusDto, StepsNoteDto, StepsPromotedExtDto, StepsSegmentDto,
+    StepsLocalAssetReq, StepsNextFocusDto, StepsNoteDto, StepsNoteStepRefDto, StepsPromotedExtDto,
+    StepsSegmentDto,
     StepsSignatureDto, StepsStatsDto, StepsStepDto, StepsSubTaskDto, StepsTaskCommitDto,
     StepsTocHeadingDto, StepsWorkspaceDto, StepsWorkspaceReq, slugify_heading, steps_get_signature,
     steps_load_workspace, steps_read_doc, steps_read_local_asset,

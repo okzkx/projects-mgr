@@ -12,7 +12,7 @@ use crate::steps::frontmatter::{FrontmatterData, split_and_parse_frontmatter};
 use crate::steps::model::{
     SegmentNode, StepDocKind, StepDocRef, StepNode, StepStatus, StepsWorkspaceData, SubTaskRow,
 };
-use crate::steps::notes::collect_categorized_notes;
+use crate::steps::notes::collect_categorized_notes_bundle;
 
 /// 路线图正本候选文件名（按规范优先级匹配）
 const ROADMAP_CANDIDATES: &[&str] = &[
@@ -105,9 +105,13 @@ pub fn parse_steps_workspace_core(project_root: &Path) -> StepsWorkspaceData {
             .push(parse_step_directory(project_root, step_id, &dir_name, &step_path));
     }
 
-    // 3. 收集分类笔记（步骤内调研/报告/设计文档 + 可选项目根内 `notes_root`，严格排除所有施工计划）
+    // 3. 收集分类笔记（`notes_root` 多级专题与 README 排序优先 + 步骤内附带文档，严格排除所有施工计划）
     let notes_root_decl = roadmap_fm.get("notes_root");
-    data.notes = collect_categorized_notes(project_root, &steps_dir, notes_root_decl, &data.steps);
+    let notes_bundle =
+        collect_categorized_notes_bundle(project_root, &steps_dir, notes_root_decl, &data.steps);
+    data.notes = notes_bundle.notes;
+    data.note_folder_readmes = notes_bundle.folder_readmes;
+    data.note_folder_orders = notes_bundle.folder_orders;
 
     data
 }

@@ -1,5 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import type { StepsDocKindKey, StepsNoteDto, StepsWorkspaceDto } from '../../types/steps';
+import type {
+  StepsDocKindKey,
+  StepsNoteDto,
+  StepsNoteStepRefDto,
+  StepsWorkspaceDto,
+} from '../../types/steps';
 import { IconCheck, IconChevronDown, IconChevronRight } from './StepsIcons';
 
 interface DocsHubViewProps {
@@ -10,12 +15,23 @@ interface DocsHubViewProps {
 type Perspective = 'topic' | 'step' | 'kind';
 type KindFilter = 'all' | 'research' | 'design' | 'report';
 
-interface NoteGroup {
+interface FlatNoteGroup {
   key: string;
   label: string;
   completed: boolean;
   stepId: number | null;
   items: StepsNoteDto[];
+}
+
+interface TopicTreeNode {
+  key: string;
+  pathKey: string;
+  label: string;
+  depth: number;
+  directItems: StepsNoteDto[];
+  children: TopicTreeNode[];
+  totalCount: number;
+  readmePath: string | null;
 }
 
 const CAT_META: Array<{ key: 'research' | 'design' | 'report'; label: string }> = [
@@ -24,13 +40,135 @@ const CAT_META: Array<{ key: 'research' | 'design' | 'report'; label: string }> 
   { key: 'report', label: '复盘验收' },
 ];
 
+const compareZhNatural = (a: string, b: string): number =>
+  a.localeCompare(b, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' });
+
+const compareOrderThenZh = (
+  orderA: number | null | undefined,
+  orderB: number | null | undefined,
+  labelA: string,
+  labelB: string,
+): number => {
+  const hasA = typeof orderA === 'number' && Number.isFinite(orderA);
+  const hasB = typeof orderB === 'number' && Number.isFinite(orderB);
+  if (hasA && hasB && orderA !== orderB) return orderA - orderB;
+  if (hasA !== hasB) return hasA ? -1 : 1;
+  return compareZhNatural(labelA, labelB);
+};
+
+function getNoteTopicPath(note: StepsNoteDto): string[] {
+  if (note.topicPath && note.topicPath.length > 0) {
+    return note.topicPath;
+  }
+  return [note.topicGroup || '通用项目笔记'];
+}
+
+function getNoteStepRefs(note: StepsNoteDto): StepsNoteStepRefDto[] {
+  if (note.stepRefs && note.stepRefs.length > 0) {
+    return note.stepRefs;
+  }
+  if (note.stepId !== null) {
+    return [
+      {
+        stepId: note.stepId,
+        stepTitle: note.stepTitle ?? '',
+        stepCompleted: note.stepCompleted,
+        segmentId: note.segmentId,
+      },
+    ];
+  }
+  return [];
+}
+
+function buildTopicTree(
+  notes: StepsNoteDto[],
+  folderReadmes: Record<string, string>,
+  folderOrders: Record<string, number>,
+  keyPrefix: string,
+): TopicTreeNode[] {
+  interface MutableNode {
+    key: string;
+    pathKey: string;
+    label: string;
+    depth: number;
+    directItems: StepsNoteDto[];
+    childrenMap: Map<string, MutableNode>;
+  }
+
+  const rootChildren = new Map<string, MutableNode>();
+
+  for (const note of notes) {
+    const segments = getNoteTopicPath(note);
+    let currentMap = rootChildren;
+    let targetNode: MutableNode | null = null;
+    const accSegments: string[] = [];
+
+    for (let i = 0; i < segments.length; i += 1) {
+      const seg = segments[i] || '未分类';
+      accSegments.push(seg);
+      const pathKey = accSegments.join('/');
+      let node = currentMap.get(seg);
+      if (!node) {
+        node = {
+          key: `${keyPrefix}:${pathKey}`,
+          pathKey,
+          label: seg,
+          depth: i,
+          directItems: [],
+          childrenMap: new Map(),
+        };
+        currentMap.set(seg, node);
+      }
+      targetNode = node;
+      currentMap = node.childrenMap;
+    }
+
+    if (targetNode) {
+      targetNode.directItems.push(note);
+    }
+  }
+
+  const finalize = (map: Map<string, MutableNode>): TopicTreeNode[] => {
+    const nodes: TopicTreeNode[] = [];
+    for (const m of map.values()) {
+      const children = finalize(m.childrenMap);
+      const directItems = [...m.directItems].sort((a, b) =>
+        compareOrderThenZh(a.sortOrder, b.sortOrder, a.title, b.title),
+      );
+      const totalCount =
+        directItems.length + children.reduce((sum, child) => sum + child.totalCount, 0);
+      nodes.push({
+        key: m.key,
+        pathKey: m.pathKey,
+        label: m.label,
+        depth: m.depth,
+        directItems,
+        children,
+        totalCount,
+        readmePath: folderReadmes[m.pathKey] ?? null,
+      });
+    }
+    nodes.sort((a, b) =>
+      compareOrderThenZh(folderOrders[a.pathKey], folderOrders[b.pathKey], a.label, b.label),
+    );
+    return nodes;
+  };
+
+  return finalize(rootChildren);
+}
+
 export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }) => {
   const [perspective, setPerspective] = useState<Perspective>('topic');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [query, setQuery] = useState('');
   const [completedStepsExpanded, setCompletedStepsExpanded] = useState(false);
+  const [stepExtrasExpanded, setStepExtrasExpanded] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [allExpanded, setAllExpanded] = useState(true);
+
+  const folderReadmes = workspace.noteFolderReadmes ?? {};
+  const folderOrders = workspace.noteFolderOrders ?? {};
+  const rootIndexDoc = folderReadmes['.'] ?? folderReadmes[''] ?? null;
 
   const nonPlanNotes = useMemo(
     () => workspace.notes.filter((n) => n.kind !== 'plan'),
@@ -55,56 +193,114 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
     return nonPlanNotes.filter((n) => {
       if (kindFilter !== 'all' && n.kind !== kindFilter) return false;
       if (q) {
+        const topicTrail = getNoteTopicPath(n).join(' / ');
+        const stepTitles = getNoteStepRefs(n)
+          .map((s) => `步骤${s.stepId} ${s.stepTitle}`)
+          .join(' ');
         const hay =
-          `${n.title} ${n.relPath} ${n.topicGroup} ${n.kindLabel} ${n.stepTitle ?? ''}`.toLowerCase();
+          `${n.title} ${n.relPath} ${n.topicGroup} ${topicTrail} ${n.kindLabel} ${stepTitles}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [kindFilter, nonPlanNotes, query]);
 
-  const grouped = useMemo<NoteGroup[]>(() => {
-    const map = new Map<string, NoteGroup>();
+  // 按专题视角：优先展示 `notes_root` 多级分类目录树；步骤目录内附带的非计划笔记单独归组，绝不劫持专题分类
+  const topicPartition = useMemo(() => {
+    const notesRootItems: StepsNoteDto[] = [];
+    const stepLocalItems: StepsNoteDto[] = [];
     for (const n of filtered) {
-      let key: string;
-      let label: string;
-      let completed = false;
-      let stepId: number | null = null;
-      if (perspective === 'topic') {
-        key = n.topicGroup || '通用项目笔记';
-        label = key;
-      } else if (perspective === 'step') {
-        if (n.stepId !== null) {
-          key = `step-${String(n.stepId).padStart(3, '0')}`;
-          label = `步骤 ${String(n.stepId).padStart(2, '0')} · ${n.stepTitle ?? ''}`;
-          completed = n.stepCompleted;
-          stepId = n.stepId;
+      if (n.fromNotesRoot) {
+        notesRootItems.push(n);
+      } else {
+        stepLocalItems.push(n);
+      }
+    }
+    const hasNotesRoot = notesRootItems.length > 0;
+    const primaryTree = buildTopicTree(
+      hasNotesRoot ? notesRootItems : stepLocalItems,
+      hasNotesRoot ? folderReadmes : {},
+      hasNotesRoot ? folderOrders : {},
+      hasNotesRoot ? 'topic' : 'steplocal',
+    );
+    const extraStepTree =
+      hasNotesRoot && stepLocalItems.length > 0
+        ? buildTopicTree(stepLocalItems, {}, {}, 'stepextra')
+        : [];
+    return {
+      hasNotesRoot,
+      primaryTree,
+      extraStepTree,
+      extraStepCount: stepLocalItems.length,
+    };
+  }, [filtered, folderOrders, folderReadmes]);
+
+  // 按步骤 / 按类型视角分组
+  const flatGrouped = useMemo<FlatNoteGroup[]>(() => {
+    if (perspective === 'topic') return [];
+    const map = new Map<string, FlatNoteGroup>();
+    for (const n of filtered) {
+      if (perspective === 'step') {
+        const refs = getNoteStepRefs(n);
+        if (refs.length > 0) {
+          const seenStepIds = new Set<number>();
+          for (const sr of refs) {
+            if (seenStepIds.has(sr.stepId)) continue;
+            seenStepIds.add(sr.stepId);
+            const key = `step-${String(sr.stepId).padStart(3, '0')}`;
+            const label = `步骤 ${String(sr.stepId).padStart(2, '0')} · ${sr.stepTitle}`;
+            const existing = map.get(key) ?? {
+              key,
+              label,
+              completed: sr.stepCompleted,
+              stepId: sr.stepId,
+              items: [],
+            };
+            existing.items.push(n);
+            map.set(key, existing);
+          }
         } else {
-          key = 'zzz-standalone';
-          label = '项目级独立笔记';
+          const key = 'zzz-standalone';
+          const existing = map.get(key) ?? {
+            key,
+            label: '项目级独立笔记',
+            completed: false,
+            stepId: null,
+            items: [],
+          };
+          existing.items.push(n);
+          map.set(key, existing);
         }
       } else {
-        key = n.kind;
-        label = n.kindLabel;
+        const key = n.kind;
+        const label = n.kindLabel;
+        const existing = map.get(key) ?? {
+          key,
+          label,
+          completed: false,
+          stepId: null,
+          items: [],
+        };
+        existing.items.push(n);
+        map.set(key, existing);
       }
-      const existing = map.get(key) ?? { key, label, completed, stepId, items: [] };
-      existing.items.push(n);
-      map.set(key, existing);
     }
     return Array.from(map.values()).sort((a, b) => a.key.localeCompare(b.key));
   }, [filtered, perspective]);
 
   const completedGroups = useMemo(
-    () => (perspective === 'step' ? grouped.filter((g) => g.completed) : []),
-    [grouped, perspective],
+    () => (perspective === 'step' ? flatGrouped.filter((g) => g.completed) : []),
+    [flatGrouped, perspective],
   );
   const activeGroups = useMemo(
-    () => (perspective === 'step' ? grouped.filter((g) => !g.completed) : grouped),
-    [grouped, perspective],
+    () => (perspective === 'step' ? flatGrouped.filter((g) => !g.completed) : flatGrouped),
+    [flatGrouped, perspective],
   );
 
+  const isSearching = query.trim().length > 0;
+
   const isGroupOpen = (key: string): boolean => {
-    if (query.trim().length > 0) return true;
+    if (isSearching) return true;
     if (expandedGroups[key] !== undefined) return expandedGroups[key];
     return allExpanded;
   };
@@ -124,7 +320,124 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
 
   const totalNotes = nonPlanNotes.length;
 
-  const renderGroupCard = (group: NoteGroup) => {
+  const renderNoteRow = (note: StepsNoteDto, showTopicTrail: boolean) => {
+    const topicTrail = getNoteTopicPath(note).join(' / ');
+    return (
+      <button
+        key={note.relPath}
+        type="button"
+        className="note-item-row"
+        onClick={() => onOpenDoc(note.relPath)}
+      >
+        <span className={`doc-cat-pill cat-${note.kind}`}>{note.kindLabel}</span>
+        <div className="note-item-main">
+          <div className="note-item-title">{note.title}</div>
+          <div className="note-item-meta">
+            {showTopicTrail && topicTrail && (
+              <span className="note-meta-topic">{topicTrail}</span>
+            )}
+            {note.segmentId && <span className="note-meta-sub mono">{note.segmentId}</span>}
+            <span className="doc-row-path mono">{note.relPath}</span>
+          </div>
+        </div>
+        <IconChevronRight size={12} className="doc-row-arrow" />
+      </button>
+    );
+  };
+
+  const renderSubtreeNode = (node: TopicTreeNode): React.ReactNode => {
+    const open = isGroupOpen(node.key);
+    return (
+      <div key={node.key} className={`note-subtree-node ${open ? 'is-expanded' : ''}`}>
+        <div className="note-subtree-head-row">
+          <button
+            type="button"
+            className="note-subtree-head"
+            onClick={() => toggleGroup(node.key)}
+          >
+            <span className="note-group-chevron">
+              {open ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
+            </span>
+            <span className="note-subtree-title">{node.label}</span>
+            <span className="note-group-count mono">{node.totalCount}</span>
+          </button>
+          {node.readmePath && (
+            <button
+              type="button"
+              className="note-folder-readme-btn"
+              title={`打开「${node.label}」目录导览`}
+              onClick={() => onOpenDoc(node.readmePath!)}
+            >
+              导览
+            </button>
+          )}
+        </div>
+
+        {open && (
+          <div className="note-subtree-body">
+            {node.directItems.length > 0 && (
+              <div className="note-group-list">
+                {node.directItems.map((note) => renderNoteRow(note, false))}
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="note-subtree-children">
+                {node.children.map((child) => renderSubtreeNode(child))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderTopTopicCard = (node: TopicTreeNode) => {
+    const open = isGroupOpen(node.key);
+    return (
+      <section key={node.key} className={`note-group-card ${open ? 'is-expanded' : ''}`}>
+        <div className="note-group-head-row">
+          <button
+            type="button"
+            className="note-group-head"
+            onClick={() => toggleGroup(node.key)}
+          >
+            <span className="note-group-chevron">
+              {open ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+            </span>
+            <span className="note-group-title">{node.label}</span>
+            <span className="note-group-count mono">{node.totalCount}</span>
+          </button>
+          {node.readmePath && (
+            <button
+              type="button"
+              className="note-folder-readme-btn"
+              title={`打开「${node.label}」目录导览`}
+              onClick={() => onOpenDoc(node.readmePath!)}
+            >
+              导览
+            </button>
+          )}
+        </div>
+
+        {open && (
+          <div className="note-group-body">
+            {node.directItems.length > 0 && (
+              <div className="note-group-list">
+                {node.directItems.map((note) => renderNoteRow(note, false))}
+              </div>
+            )}
+            {node.children.length > 0 && (
+              <div className="note-subtree-stack">
+                {node.children.map((child) => renderSubtreeNode(child))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const renderFlatGroupCard = (group: FlatNoteGroup) => {
     const open = isGroupOpen(group.key);
     return (
       <section key={group.key} className={`note-group-card ${open ? 'is-expanded' : ''}`}>
@@ -145,27 +458,7 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
         {open && (
           <div className="note-group-body">
             <div className="note-group-list">
-              {group.items.map((note) => (
-                <button
-                  key={note.relPath}
-                  type="button"
-                  className="note-item-row"
-                  onClick={() => onOpenDoc(note.relPath)}
-                >
-                  <span className={`doc-cat-pill cat-${note.kind}`}>{note.kindLabel}</span>
-                  <div className="note-item-main">
-                    <div className="note-item-title">{note.title}</div>
-                    <div className="note-item-meta">
-                      {perspective !== 'topic' && note.topicGroup && (
-                        <span className="note-meta-topic">{note.topicGroup}</span>
-                      )}
-                      {note.segmentId && <span className="note-meta-sub mono">{note.segmentId}</span>}
-                      <span className="doc-row-path mono">{note.relPath}</span>
-                    </div>
-                  </div>
-                  <IconChevronRight size={12} className="doc-row-arrow" />
-                </button>
-              ))}
+              {group.items.map((note) => renderNoteRow(note, true))}
             </div>
           </div>
         )}
@@ -175,7 +468,7 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
 
   return (
     <div className="ledger-view">
-      {/* Proportional 4-color Notes Hero Card (1:1 agy-steps) */}
+      {/* Proportional 3-color Notes Hero Card */}
       <section className="hero-card notes-hero">
         <div className="hero-top">
           <div className="hero-title-group">
@@ -221,7 +514,7 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
         </div>
       </section>
 
-      {/* Toolbar: Group Switch + Expand/Collapse All + Search */}
+      {/* Toolbar: Group Switch + Expand/Collapse All + Root Index + Search */}
       <div className="notes-toolbar">
         <div className="notes-group-switch" role="group" aria-label="笔记归类视角">
           {(
@@ -246,10 +539,21 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
           {allExpanded ? '收起全部' : '展开全部'}
         </button>
 
+        {rootIndexDoc && (
+          <button
+            type="button"
+            className="notes-expand-all-btn"
+            title={`打开笔记总导航：${rootIndexDoc}`}
+            onClick={() => onOpenDoc(rootIndexDoc)}
+          >
+            总导航
+          </button>
+        )}
+
         <input
           type="text"
           className="ledger-search"
-          placeholder="筛选笔记标题、专题或路径..."
+          placeholder="筛选笔记标题、分层专题或路径..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -261,6 +565,37 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
         </div>
       ) : filtered.length === 0 ? (
         <div className="steps-muted-box">没有匹配当前筛选条件的笔记。</div>
+      ) : perspective === 'topic' ? (
+        <div className="note-group-stack">
+          {topicPartition.primaryTree.map(renderTopTopicCard)}
+
+          {topicPartition.extraStepTree.length > 0 && (
+            <div className="notes-completed-fold">
+              <button
+                type="button"
+                className={`completed-fold-bar notes-fold-bar ${
+                  stepExtrasExpanded || isSearching ? 'is-expanded' : ''
+                }`}
+                onClick={() => setStepExtrasExpanded((v) => !v)}
+              >
+                <div className="fold-main">
+                  <span className="fold-label">步骤目录附带笔记（.agents/steps）</span>
+                  <span className="fold-meta mono">
+                    {topicPartition.extraStepTree.length} 组 · {topicPartition.extraStepCount} 篇
+                  </span>
+                </div>
+                <span className="fold-action">
+                  {stepExtrasExpanded || isSearching ? '收起' : '展开'}
+                </span>
+              </button>
+              {(stepExtrasExpanded || isSearching) && (
+                <div className="notes-fold-children note-group-stack">
+                  {topicPartition.extraStepTree.map(renderTopTopicCard)}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       ) : (
         <div className="note-group-stack">
           {completedGroups.length > 0 && (
@@ -286,13 +621,13 @@ export const DocsHubView: React.FC<DocsHubViewProps> = ({ workspace, onOpenDoc }
               </button>
               {completedStepsExpanded && (
                 <div className="notes-fold-children note-group-stack">
-                  {completedGroups.map(renderGroupCard)}
+                  {completedGroups.map(renderFlatGroupCard)}
                 </div>
               )}
             </div>
           )}
 
-          {activeGroups.map(renderGroupCard)}
+          {activeGroups.map(renderFlatGroupCard)}
         </div>
       )}
     </div>

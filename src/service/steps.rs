@@ -2,7 +2,7 @@
 //! 严格只认 `<项目根>/.agents/steps`，零 `tauri::` / 界面框架耦合，统一纯 JSON 契约，
 //! 同时提供只读 Git 两级分支/小步提交摘要、目录指纹探针、Markdown 只读阅读与本地图片安全编码。
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -219,16 +219,33 @@ pub struct StepsPromotedExtDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct StepsNoteStepRefDto {
+    pub step_id: u32,
+    pub step_title: String,
+    pub step_completed: bool,
+    pub segment_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StepsNoteDto {
     pub title: String,
     pub rel_path: String,
     pub kind: String,
     pub kind_label: String,
     pub topic_group: String,
+    #[serde(default)]
+    pub topic_path: Vec<String>,
+    #[serde(default)]
+    pub from_notes_root: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<u32>,
     pub step_id: Option<u32>,
     pub step_title: Option<String>,
     pub step_completed: bool,
     pub segment_id: Option<String>,
+    #[serde(default)]
+    pub step_refs: Vec<StepsNoteStepRefDto>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -261,6 +278,10 @@ pub struct StepsWorkspaceDto {
     pub extensions: Vec<StepsExtensionDto>,
     pub promoted_extensions: Vec<StepsPromotedExtDto>,
     pub notes: Vec<StepsNoteDto>,
+    #[serde(default)]
+    pub note_folder_readmes: BTreeMap<String, String>,
+    #[serde(default)]
+    pub note_folder_orders: BTreeMap<String, u32>,
     pub git_context: StepsGitContextDto,
     /// 是否命中双层缓存（进程内或跨宿主共享磁盘）
     #[serde(default)]
@@ -335,6 +356,8 @@ pub fn steps_load_workspace_with_cache(
             extensions: Vec::new(),
             promoted_extensions: Vec::new(),
             notes: Vec::new(),
+            note_folder_readmes: BTreeMap::new(),
+            note_folder_orders: BTreeMap::new(),
             git_context: StepsGitContextDto::default(),
             cache_hit: false,
             cache_source: Some(CacheHitSource::Fresh.as_str().to_string()),
@@ -390,6 +413,8 @@ pub fn steps_load_workspace_with_cache(
             extensions: Vec::new(),
             promoted_extensions: Vec::new(),
             notes: Vec::new(),
+            note_folder_readmes: BTreeMap::new(),
+            note_folder_orders: BTreeMap::new(),
             git_context: StepsGitContextDto::default(),
             cache_hit: false,
             cache_source: Some(CacheHitSource::Fresh.as_str().to_string()),
@@ -668,10 +693,23 @@ pub fn steps_load_workspace_with_cache(
             kind: doc_kind_key(n.kind).to_string(),
             kind_label: n.kind.label_cn().to_string(),
             topic_group: n.topic_group.clone(),
+            topic_path: n.topic_path.clone(),
+            from_notes_root: n.from_notes_root,
+            sort_order: n.sort_order,
             step_id: n.step_id,
             step_title: n.step_title.clone(),
             step_completed: n.step_completed,
             segment_id: n.segment_id.clone(),
+            step_refs: n
+                .step_refs
+                .iter()
+                .map(|r| StepsNoteStepRefDto {
+                    step_id: r.step_id,
+                    step_title: r.step_title.clone(),
+                    step_completed: r.step_completed,
+                    segment_id: r.segment_id.clone(),
+                })
+                .collect(),
         })
         .collect();
 
@@ -739,6 +777,8 @@ pub fn steps_load_workspace_with_cache(
         extensions: extensions_dto,
         promoted_extensions: promoted_dto,
         notes: notes_dto,
+        note_folder_readmes: ws.note_folder_readmes,
+        note_folder_orders: ws.note_folder_orders,
         git_context: StepsGitContextDto {
             is_git_repo: tracker.is_git_repo,
             current_branch: tracker.current_branch,

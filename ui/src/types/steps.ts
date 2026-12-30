@@ -163,16 +163,27 @@ export interface StepsPromotedExtDto {
   date: string;
 }
 
+export interface StepsNoteStepRefDto {
+  stepId: number;
+  stepTitle: string;
+  stepCompleted: boolean;
+  segmentId: string | null;
+}
+
 export interface StepsNoteDto {
   title: string;
   relPath: string;
   kind: StepsDocKindKey;
   kindLabel: string;
   topicGroup: string;
+  topicPath?: string[];
+  fromNotesRoot?: boolean;
+  sortOrder?: number | null;
   stepId: number | null;
   stepTitle: string | null;
   stepCompleted: boolean;
   segmentId: string | null;
+  stepRefs?: StepsNoteStepRefDto[];
 }
 
 export interface StepsGitContextDto {
@@ -201,6 +212,8 @@ export interface StepsWorkspaceDto {
   extensions: StepsExtensionDto[];
   promotedExtensions: StepsPromotedExtDto[];
   notes: StepsNoteDto[];
+  noteFolderReadmes?: Record<string, string>;
+  noteFolderOrders?: Record<string, number>;
   gitContext: StepsGitContextDto;
   cacheHit?: boolean;
   cacheSource?: string;

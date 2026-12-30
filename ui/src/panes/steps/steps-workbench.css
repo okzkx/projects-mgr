@@ -3364,6 +3364,95 @@
   background: var(--bg-canvas);
 }
 
+.pm-root .pane-steps .note-folder-readme-btn {
+  margin-right: 8px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  color: var(--fg-secondary);
+  font-size: 10.5px;
+  font-weight: 550;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.pm-root .pane-steps .note-folder-readme-btn:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  color: var(--accent);
+}
+
+.pm-root .pane-steps .note-subtree-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.pm-root .pane-steps .note-subtree-node {
+  border-radius: 6px;
+}
+
+.pm-root .pane-steps .note-subtree-head-row {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+}
+
+.pm-root .pane-steps .note-subtree-head-row:hover {
+  background: var(--bg-hover);
+}
+
+.pm-root .pane-steps .note-subtree-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--fg-secondary);
+}
+
+.pm-root .pane-steps .note-subtree-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-root .pane-steps .note-subtree-body {
+  margin-left: 12px;
+  padding-left: 8px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  border-left: 1.5px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pm-root .pane-steps .note-subtree-body > .note-group-list {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+
+.pm-root .pane-steps .note-subtree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 .pm-root .pane-steps .note-group-list {
   display: flex;
   flex-direction: column;

@@ -13,10 +13,13 @@ use std::path::Path;
 pub use extensions::{parse_extensions_file, parse_extensions_markdown};
 pub use fixes::{extract_backtick_paths, parse_fixes_file, parse_fixes_markdown};
 pub use model::{
-    ExtensionEntry, FixEntry, FixStatus, NoteItem, PromotedExtension, SegmentNode, StepDocKind,
-    StepDocRef, StepNode, StepStatus, StepsWorkspaceData, SubTaskRow,
+    ExtensionEntry, FixEntry, FixStatus, NoteItem, NoteStepRef, PromotedExtension, SegmentNode,
+    StepDocKind, StepDocRef, StepNode, StepStatus, StepsWorkspaceData, SubTaskRow,
 };
-pub use notes::{NoteGroupMode, collect_categorized_notes, group_notes};
+pub use notes::{
+    CategorizedNotesBundle, NoteGroupMode, collect_categorized_notes,
+    collect_categorized_notes_bundle, collect_categorized_notes_with_readmes, group_notes,
+};
 pub use parser::parse_steps_workspace_core;
 pub use state::{StepsFilterMode, StepsSubTab, StepsWorkspaceState};
 
