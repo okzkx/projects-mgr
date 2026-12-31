@@ -1,6 +1,7 @@
 //! 原生 Git 管理专题后端引擎：统一 UTF-8 防锁命令执行、porcelain=v2 状态解析与后续操作模块。
 
 pub mod branches;
+pub mod clone;
 pub mod diff;
 pub mod graph;
 pub mod history;
@@ -16,6 +17,12 @@ pub use branches::{
     list_remotes, list_stashes, list_worktrees, pull_all_repos_concurrent, pull_branch_safe,
     pull_repo_for_batch, push_all_repos_concurrent, push_branch_safe, push_repo_for_batch,
     stash_apply, stash_drop, stash_pop, stash_save,
+};
+pub use clone::{
+    CLONE_CMD_TIMEOUT, CloneProgressUpdate, CloneRepoOptions, ResolvedClonePlan,
+    derive_repo_folder_name, parse_git_clone_progress_line, resolve_clone_plan,
+    run_git_clone_blocking, sanitize_clone_text, sanitize_clone_url, validate_clone_url,
+    validate_folder_name,
 };
 pub use diff::{
     DiffHunk, DiffLine, DiffLineKind, DiffViewMode, MAX_DIFF_LINES, ParsedFileDiff, SplitDiffRow,

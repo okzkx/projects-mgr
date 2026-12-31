@@ -194,6 +194,32 @@ export interface SharedCacheStatsDto {
   hasSummariesCache: boolean;
 }
 
+export interface GitCloneStartReq {
+  url: string;
+  parentDir: string;
+  folderName?: string | null;
+  branch?: string | null;
+  depth?: number | null;
+  recurseSubmodules?: boolean;
+  autoAdd?: boolean;
+}
+
+export interface GitCloneJobDto {
+  jobId: string;
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled';
+  displayUrl: string;
+  targetPath: string;
+  folderName: string;
+  phase: string;
+  progressPct: number | null;
+  logLines: string[];
+  error: string | null;
+  autoAdd: boolean;
+  addedProject: ProjectEntry | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+
 export function pathCompareKey(raw: string | null | undefined): string {
   if (!raw) return '';
   let norm = raw.trim().replace(/\//g, '\\');

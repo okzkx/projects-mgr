@@ -97,6 +97,8 @@ import type {
   AddProjectResultDto,
   BatchAddResultDto,
   BootstrapDto,
+  GitCloneJobDto,
+  GitCloneStartReq,
   ImportLegacyResultDto,
   LegacyImportPreview,
   ProjectSummary,
@@ -190,6 +192,18 @@ export class TauriTransport implements ProjectsMgrTransport {
 
   clearCache(repoPath?: string | null): Promise<SharedCacheStatsDto> {
     return invoke<SharedCacheStatsDto>('pm_cache_clear', { repoPath: repoPath ?? null });
+  }
+
+  cloneRepoStart(req: GitCloneStartReq): Promise<GitCloneJobDto> {
+    return invoke<GitCloneJobDto>('workspace_clone_start', { req });
+  }
+
+  cloneRepoStatus(jobId: string): Promise<GitCloneJobDto> {
+    return invoke<GitCloneJobDto>('workspace_clone_status', { jobId });
+  }
+
+  cloneRepoCancel(jobId: string): Promise<GitCloneJobDto> {
+    return invoke<GitCloneJobDto>('workspace_clone_cancel', { jobId });
   }
 
   subscribeProjectUpdates(handler: (event: ProjectUpdatedEvent) => void): () => void {
