@@ -103,9 +103,20 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   const tabsRailRef = useRef<HTMLDivElement | null>(null);
   const pickControllerRef = useRef<AbortController | null>(null);
   const handledJobDoneRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+  const wasOpenRef = useRef(false);
+  const isCloningRef = useRef(false);
 
   const isCloning = cloneJob?.status === 'running';
+  isCloningRef.current = isCloning;
   const modalBusy = busy || isCloning;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const derivedFolder = useMemo(() => deriveFolderNameFromUrl(cloneUrl), [cloneUrl]);
   const effectiveFolderName = folderNameTouched ? folderName.trim() : derivedFolder;
@@ -114,18 +125,21 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
     [effectiveFolderName, parentDir],
   );
 
-  // 打开弹窗时初始化页签与智能默认父目录
+  // 仅在弹窗由关闭转为打开的边沿初始化页签与智能默认父目录，避免克隆结束瞬间被误切回本地页签
   useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
     if (!open) {
       pickControllerRef.current?.abort();
       pickControllerRef.current = null;
       setPicking(false);
       return;
     }
+    if (!justOpened) return;
     setMode(initialMode);
     setError(null);
     setCancellingClone(false);
-    if (!isCloning) {
+    if (!isCloningRef.current) {
       setCloneJob(null);
       handledJobDoneRef.current = null;
     }
@@ -133,7 +147,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
       if (prev.trim()) return prev;
       return readStoredCloneParent() || defaultCloneParentDir || '';
     });
-  }, [defaultCloneParentDir, initialMode, isCloning, open]);
+  }, [defaultCloneParentDir, initialMode, open]);
 
   // 切换模式时聚焦主输入框
   useEffect(() => {
@@ -185,22 +199,24 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   // 轮询后台非阻塞克隆任务（260ms 刷新阶段与进度条）
   useEffect(() => {
     if (!cloneJob || cloneJob.status !== 'running') return;
-    let disposed = false;
+    let pollStopped = false;
     const jobId = cloneJob.jobId;
 
     const timer = window.setInterval(() => {
       void transport
         .cloneRepoStatus(jobId)
         .then((next) => {
-          if (disposed) return;
+          if (pollStopped || !isMountedRef.current) return;
           setCloneJob(next);
           if (next.status !== 'running') {
+            pollStopped = true;
+            window.clearInterval(timer);
             setCancellingClone(false);
             if (next.status === 'succeeded' && handledJobDoneRef.current !== next.jobId) {
               handledJobDoneRef.current = next.jobId;
               void onClonedProject(next)
                 .then(() => {
-                  if (!disposed) {
+                  if (isMountedRef.current) {
                     setCloneUrl('');
                     setFolderName('');
                     setFolderNameTouched(false);
@@ -210,7 +226,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   }
                 })
                 .catch((err) => {
-                  if (!disposed) {
+                  if (isMountedRef.current) {
                     setError(err instanceof Error ? err.message : String(err));
                   }
                 });
@@ -220,14 +236,14 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           }
         })
         .catch((err) => {
-          if (!disposed) {
+          if (!pollStopped && isMountedRef.current) {
             setError(err instanceof Error ? err.message : String(err));
           }
         });
     }, 260);
 
     return () => {
-      disposed = true;
+      pollStopped = true;
       window.clearInterval(timer);
     };
   }, [cloneJob, onClonedProject, onClose, transport]);
