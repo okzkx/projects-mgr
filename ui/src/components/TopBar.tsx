@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import type { ActiveTopic, ProjectEntry, ProjectSummary } from '../types/workspace';
+import { useSlidingIndicator } from '../utils/usePresence';
 import {
   IconBranch,
   IconFiles,
@@ -82,6 +83,11 @@ export const TopBar: React.FC<TopBarProps> = ({
     : 0;
 
   const dragRegionOff = showWindowControls ? 'false' : undefined;
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const tabIndicator = useSlidingIndicator(tabsRef, '.pm-topic-tab.is-active', [
+    activeTopic,
+    overviewOpen,
+  ]);
 
   return (
     <header
@@ -167,10 +173,21 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       <nav className="pm-topbar-center" aria-label="工作台专题切换">
         <div
-          className="pm-topic-tabs"
+          ref={tabsRef}
+          className={`pm-topic-tabs ${tabIndicator.visible ? 'has-indicator' : ''}`}
           role="tablist"
           data-tauri-drag-region={dragRegionOff}
         >
+          {tabIndicator.visible && (
+            <span
+              className={`pm-tab-indicator ${tabIndicator.animated ? 'is-animated' : ''}`}
+              style={{
+                width: tabIndicator.width,
+                transform: `translateX(${tabIndicator.left}px)`,
+              }}
+              aria-hidden="true"
+            />
+          )}
           <button
             type="button"
             role="tab"
@@ -276,7 +293,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="pm-btn"
           onClick={onOpenAddModal}
-          title="添加本地项目"
+          title="添加本地项目或克隆 Git 仓库"
         >
           <IconPlus size={12} />
           <span>添加项目</span>

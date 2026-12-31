@@ -62,6 +62,10 @@
   background: var(--bg-canvas);
 }
 
+.pm-root .pm-ai-modal-body > * {
+  flex-shrink: 0;
+}
+
 .pm-root .pm-ai-section {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -460,6 +464,10 @@
   flex-direction: column;
   gap: 10px;
   background: var(--bg-canvas);
+}
+
+.pm-root .pm-chat-messages > * {
+  flex-shrink: 0;
 }
 
 .pm-root .pm-chat-msg {
@@ -1120,6 +1128,72 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* 紧凑 Switch 开关滑块（克制替代设置页大块主色布尔按钮） */
+.pm-root .pm-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.pm-root .pm-switch:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg-primary);
+}
+
+.pm-root .pm-switch:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.pm-root .pm-switch-track {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  border-radius: 99px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.pm-root .pm-switch.is-on .pm-switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.pm-root .pm-switch-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transform: translateX(0);
+  transition: transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pm-switch.is-on .pm-switch-thumb {
+  background: var(--fg-on-accent);
+  transform: translateX(15px);
+}
+
+.pm-root .pm-switch-label {
+  min-width: 38px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 760px) {

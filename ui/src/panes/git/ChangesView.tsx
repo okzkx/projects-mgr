@@ -22,7 +22,6 @@ import { FileChangesTree } from './FileChangesTree';
 import { buildFileTree, normalizeSectionFiles } from './fileTree';
 import {
   IconCheck,
-  IconChevronDown,
   IconChevronRight,
   IconList,
   IconMinus,
@@ -679,28 +678,33 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                 <section className="file-group">
                   <div className="group-header" onClick={() => toggleSection('conflicted')}>
                     <span className="group-title danger">
-                      {collapsed.conflicted ? (
+                      <span
+                        className={`pm-rotate-chevron ${!collapsed.conflicted ? 'is-open' : ''}`}
+                      >
                         <IconChevronRight size={12} />
-                      ) : (
-                        <IconChevronDown size={12} />
-                      )}
+                      </span>
                       合并冲突
                       <span className="count-pill danger">{conflicted.length}</span>
                     </span>
                   </div>
-                  {!collapsed.conflicted &&
-                    renderSectionContent('conflicted', conflicted, conflictedTree)}
+                  <div
+                    className="pm-grid-collapse"
+                    data-open={!collapsed.conflicted ? 'true' : 'false'}
+                    aria-hidden={collapsed.conflicted || undefined}
+                  >
+                    <div className="pm-grid-collapse-inner">
+                      {renderSectionContent('conflicted', conflicted, conflictedTree)}
+                    </div>
+                  </div>
                 </section>
               )}
 
               <section className="file-group">
                 <div className="group-header" onClick={() => toggleSection('staged')}>
                   <span className="group-title">
-                    {collapsed.staged ? (
+                    <span className={`pm-rotate-chevron ${!collapsed.staged ? 'is-open' : ''}`}>
                       <IconChevronRight size={12} />
-                    ) : (
-                      <IconChevronDown size={12} />
-                    )}
+                    </span>
                     已暂存
                     <span className="count-pill">{staged.length}</span>
                   </span>
@@ -739,17 +743,23 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                     </div>
                   )}
                 </div>
-                {!collapsed.staged && renderSectionContent('staged', staged, stagedTree)}
+                <div
+                  className="pm-grid-collapse"
+                  data-open={!collapsed.staged ? 'true' : 'false'}
+                  aria-hidden={collapsed.staged || undefined}
+                >
+                  <div className="pm-grid-collapse-inner">
+                    {renderSectionContent('staged', staged, stagedTree)}
+                  </div>
+                </div>
               </section>
 
               <section className="file-group">
                 <div className="group-header" onClick={() => toggleSection('unstaged')}>
                   <span className="group-title">
-                    {collapsed.unstaged ? (
+                    <span className={`pm-rotate-chevron ${!collapsed.unstaged ? 'is-open' : ''}`}>
                       <IconChevronRight size={12} />
-                    ) : (
-                      <IconChevronDown size={12} />
-                    )}
+                    </span>
                     未暂存
                     <span className="count-pill">{unstaged.length}</span>
                   </span>
@@ -770,17 +780,25 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                     </button>
                   )}
                 </div>
-                {!collapsed.unstaged && renderSectionContent('unstaged', unstaged, unstagedTree)}
+                <div
+                  className="pm-grid-collapse"
+                  data-open={!collapsed.unstaged ? 'true' : 'false'}
+                  aria-hidden={collapsed.unstaged || undefined}
+                >
+                  <div className="pm-grid-collapse-inner">
+                    {renderSectionContent('unstaged', unstaged, unstagedTree)}
+                  </div>
+                </div>
               </section>
 
               <section className="file-group">
                 <div className="group-header" onClick={() => toggleSection('untracked')}>
                   <span className="group-title">
-                    {collapsed.untracked ? (
+                    <span
+                      className={`pm-rotate-chevron ${!collapsed.untracked ? 'is-open' : ''}`}
+                    >
                       <IconChevronRight size={12} />
-                    ) : (
-                      <IconChevronDown size={12} />
-                    )}
+                    </span>
                     未跟踪
                     <span className="count-pill">{untracked.length}</span>
                   </span>
@@ -801,8 +819,15 @@ export const ChangesView: React.FC<ChangesViewProps> = ({
                     </button>
                   )}
                 </div>
-                {!collapsed.untracked &&
-                  renderSectionContent('untracked', untracked, untrackedTree)}
+                <div
+                  className="pm-grid-collapse"
+                  data-open={!collapsed.untracked ? 'true' : 'false'}
+                  aria-hidden={collapsed.untracked || undefined}
+                >
+                  <div className="pm-grid-collapse-inner">
+                    {renderSectionContent('untracked', untracked, untrackedTree)}
+                  </div>
+                </div>
               </section>
             </>
           )}

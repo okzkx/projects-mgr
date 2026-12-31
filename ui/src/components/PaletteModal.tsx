@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ProjectsMgrTransport } from '../transport/types';
 import type { PaletteActionDto, PaletteEntryDto } from '../types/navigation';
+import { usePresence } from '../utils/usePresence';
 
 export type PaletteMode = 'commands' | 'cross_search';
 
@@ -63,7 +64,8 @@ export const PaletteModal: React.FC<PaletteModalProps> = ({
     };
   }, [activeProjectPath, mode, open, query, transport]);
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 140);
+  if (!mounted) return null;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -83,8 +85,14 @@ export const PaletteModal: React.FC<PaletteModalProps> = ({
   };
 
   return (
-    <div className="pm-palette-backdrop" onClick={onClose} onKeyDown={handleKeyDown}>
-      <div className="pm-palette" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="pm-palette-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
+      onClick={onClose}
+      onKeyDown={handleKeyDown}
+    >
+      <div className="pm-palette" data-state={dataState} onClick={(e) => e.stopPropagation()}>
         <div className="pm-palette-tabs">
           <button
             type="button"

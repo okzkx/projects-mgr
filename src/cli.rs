@@ -3,11 +3,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::git::{CloneRepoOptions, resolve_clone_plan, run_git_clone_blocking};
 use crate::model::{
     ActiveTopic, ProjectSummary, normalize_project_path, path_compare_key,
 };
@@ -46,6 +49,17 @@ pub enum CliCommand {
         #[serde(default)]
         all: bool,
     },
+    Clone {
+        url: Option<String>,
+        parent_dir: Option<PathBuf>,
+        folder_name: Option<String>,
+        branch: Option<String>,
+        depth: Option<u32>,
+        #[serde(default)]
+        recurse_submodules: bool,
+        #[serde(default)]
+        no_add: bool,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +97,11 @@ impl CliOptions {
         let mut opts = Self::default();
         let mut refresh_flag = false;
         let mut all_flag = false;
+        let mut clone_folder_name: Option<String> = None;
+        let mut clone_branch: Option<String> = None;
+        let mut clone_depth: Option<u32> = None;
+        let mut clone_submodules = false;
+        let mut clone_no_add = false;
         let mut idx = 1;
         while idx < items.len() {
             let arg = items[idx].as_str();
@@ -96,6 +115,51 @@ impl CliOptions {
                 refresh_flag = true;
             } else if arg == "--all" {
                 all_flag = true;
+            } else if arg == "--no-add" {
+                clone_no_add = true;
+            } else if arg == "--recurse-submodules" {
+                clone_submodules = true;
+            } else if arg == "--name" {
+                if let Some(val) = items.get(idx + 1) {
+                    let clean = val.trim().to_string();
+                    if !clean.is_empty() {
+                        clone_folder_name = Some(clean);
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--name=") {
+                let clean = val.trim().to_string();
+                if !clean.is_empty() {
+                    clone_folder_name = Some(clean);
+                }
+            } else if arg == "--branch" || arg == "-b" {
+                if let Some(val) = items.get(idx + 1) {
+                    let clean = val.trim().to_string();
+                    if !clean.is_empty() {
+                        clone_branch = Some(clean);
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--branch=") {
+                let clean = val.trim().to_string();
+                if !clean.is_empty() {
+                    clone_branch = Some(clean);
+                }
+            } else if arg == "--depth" {
+                if let Some(val) = items.get(idx + 1) {
+                    if let Ok(d) = val.trim().parse::<u32>()
+                        && d > 0
+                    {
+                        clone_depth = Some(d);
+                    }
+                    idx += 1;
+                }
+            } else if let Some(val) = arg.strip_prefix("--depth=") {
+                if let Ok(d) = val.trim().parse::<u32>()
+                    && d > 0
+                {
+                    clone_depth = Some(d);
+                }
             } else if arg == "--self-check" {
                 opts.self_check = true;
             } else if arg == "--overview" {
@@ -292,7 +356,42 @@ impl CliOptions {
                             idx += 1;
                             continue;
                         }
+                        "clone" => {
+                            opts.command = Some(CliCommand::Clone {
+                                url: None,
+                                parent_dir: None,
+                                folder_name: None,
+                                branch: None,
+                                depth: None,
+                                recurse_submodules: false,
+                                no_add: false,
+                            });
+                            idx += 1;
+                            continue;
+                        }
                         _ => {}
+                    }
+                }
+
+                if let Some(CliCommand::Clone {
+                    url, parent_dir, ..
+                }) = opts.command.as_mut()
+                {
+                    if url.is_none() {
+                        let raw = arg.trim().trim_matches(|c| c == '"' || c == '\'').trim();
+                        if !raw.is_empty() {
+                            *url = Some(raw.to_string());
+                        }
+                        idx += 1;
+                        continue;
+                    }
+                    if parent_dir.is_none() {
+                        let norm = normalize_project_path(arg);
+                        if !norm.is_empty() {
+                            *parent_dir = Some(PathBuf::from(norm));
+                        }
+                        idx += 1;
+                        continue;
                     }
                 }
 
@@ -329,6 +428,20 @@ impl CliOptions {
                 CliCommand::Probe { all, .. } if all_flag => {
                     *all = true;
                 }
+                CliCommand::Clone {
+                    folder_name,
+                    branch,
+                    depth,
+                    recurse_submodules,
+                    no_add,
+                    ..
+                } => {
+                    *folder_name = clone_folder_name;
+                    *branch = clone_branch;
+                    *depth = clone_depth;
+                    *recurse_submodules = clone_submodules;
+                    *no_add = clone_no_add;
+                }
                 _ => {}
             }
         }
@@ -361,6 +474,8 @@ pub fn format_cli_help(bin_name: &str) -> String {
   steps [路径] [--refresh] [--json] 严格只认 <路径>/.agents/steps 解析路线图并复用跨宿主共享缓存\n\
   git [路径] [--refresh] [--json]   查看指定仓库当前分支、远端同步差与四态工作区变更并复用共享缓存\n\
   probe [路径 | --all] [--json]   实时探测单个目录或全部已监控项目状态\n\
+  clone <仓库地址> [父目录] [--name 目录名] [--branch 分支] [--depth N] [--recurse-submodules] [--no-add] [--json]\n\
+                                  克隆远程 Git 仓库到本地并默认加入监控列表\n\
   help                            显示本帮助说明\n\
 \n\
 通用选项：\n\
@@ -737,6 +852,61 @@ pub fn execute_cli_command(
                 format_steps_tag(&summary),
             ))
         }
+        CliCommand::Clone {
+            url,
+            parent_dir,
+            folder_name,
+            branch,
+            depth,
+            recurse_submodules,
+            no_add,
+        } => {
+            let raw_url = url
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| anyhow::anyhow!("请提供要克隆的 Git 仓库地址，例如：clone https://github.com/org/repo.git"))?;
+            let resolved_parent = resolve_target_path(parent_dir.as_deref(), opts)?;
+            let plan = resolve_clone_plan(&CloneRepoOptions {
+                url: raw_url.to_string(),
+                parent_dir: resolved_parent,
+                folder_name: folder_name.clone(),
+                branch: branch.clone(),
+                depth: *depth,
+                recurse_submodules: *recurse_submodules,
+            })?;
+            let cancel = Arc::new(AtomicBool::new(false));
+            run_git_clone_blocking(&plan, &cancel, |_| {})?;
+
+            let target_str = normalize_project_path(&plan.target_path.to_string_lossy());
+            let mut added_project = None;
+            if !*no_add {
+                let data_dir = resolve_app_data_dir(opts.state_dir.as_deref())?;
+                let mut store = ProjectStore::open_in_dir(data_dir)?;
+                let (entry, _) = store.add_project(&target_str)?;
+                added_project = Some(entry);
+            }
+
+            if opts.json_output {
+                return Ok(serde_json::to_string_pretty(&json!({
+                    "ok": true,
+                    "displayUrl": plan.display_url,
+                    "folderName": plan.folder_name,
+                    "targetPath": target_str,
+                    "addedToMonitor": added_project.is_some(),
+                    "project": added_project,
+                }))?);
+            }
+            let suffix = if added_project.is_some() {
+                "并已自动加入监控列表"
+            } else {
+                "（未加入监控列表）"
+            };
+            Ok(format!(
+                "仓库克隆完成：{target_str}（来源：{}），{suffix}。",
+                plan.display_url
+            ))
+        }
     }
 }
 
@@ -886,6 +1056,35 @@ mod tests {
             settings_platform.open_settings,
             Some("platform".to_string())
         );
+
+        let clone_opts = CliOptions::parse_from([
+            "projects-mgr-mcp",
+            "clone",
+            "https://github.com/okzkx/demo.git",
+            r"F:\okzkx\",
+            "--name",
+            "demo-local",
+            "--branch",
+            "main",
+            "--depth",
+            "1",
+            "--recurse-submodules",
+            "--no-add",
+            "--json",
+        ]);
+        assert_eq!(
+            clone_opts.command,
+            Some(CliCommand::Clone {
+                url: Some("https://github.com/okzkx/demo.git".to_string()),
+                parent_dir: Some(PathBuf::from(r"F:\okzkx")),
+                folder_name: Some("demo-local".to_string()),
+                branch: Some("main".to_string()),
+                depth: Some(1),
+                recurse_submodules: true,
+                no_add: true,
+            })
+        );
+        assert!(clone_opts.json_output);
     }
 
     #[test]

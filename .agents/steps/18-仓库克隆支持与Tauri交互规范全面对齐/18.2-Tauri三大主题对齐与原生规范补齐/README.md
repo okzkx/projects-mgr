@@ -4,15 +4,15 @@ kind: segment
 id: "18.2"
 step: 18
 title: Tauri三大主题对齐与原生规范补齐
-status: planned
-status_label: 待开工
+status: completed
+status_label: 收官
 summary: 对照 /tauri 规范将旧 warm_beige 无损升迁为清爽浅白模式 clean_white，根治 MCP 嵌入顶栏侧栏漂白，补齐首帧防白闪、Windows NSIS 中文 both 打包配置、未保存文件关窗防误关、滚动容器防压扁与设置页 Switch 滑块
 plan_doc: ../施工计划：仓库克隆支持与Tauri交互规范全面对齐.md
 ---
 
 # 18.2 Tauri 三大主题对齐与原生规范补齐
 
-> 状态：**⬜ 待开工**（2026-12-31 已立案）｜ 上级：[步骤 18：仓库克隆支持与 Tauri 交互规范全面对齐](../README.md)
+> 状态：**✅ 收官（2026-12-31）** ｜ 上级：[步骤 18：仓库克隆支持与 Tauri 交互规范全面对齐](../README.md)
 
 ## 计划
 
@@ -32,15 +32,19 @@ plan_doc: ../施工计划：仓库克隆支持与Tauri交互规范全面对齐.m
 
 ## 结果
 
-尚未开工（2026-12-31 已立案）。
+已逐项落地 `/tauri` 三大主题升迁、MCP 防漂白、首帧防白闪、Windows NSIS 中文配置、未保存防误关、滚动防压扁与 Switch 控件，并通过全部解耦审计、Clippy 与核心单测：
+
+1. **无损升迁浅白模式 `clean_white`（`18.2.1`，`b92a6bb`）**：在 `src/model/theme.rs` 与前端类型/样式中以 `clean_white` 替代旧 `warm_beige`（保留 `#[serde(alias = "warm_beige")]` 与 `normalizeThemeId` 向下兼容），补齐 6 级浅白表面与纯白微浮细节，更新设置中心可视化主题卡与状态栏显示名，三主题全项通过 WCAG 2.1 对比度单测。
+2. **MCP 防漂白、首帧防白闪与 NSIS 中文配置（`18.2.2`，`43863d9`）**：将 `theme.css` 中 `light`/`dark` 的 `--bg-topbar` 与 `--bg-rail` 改为 `color-mix` 动态派生根治 SEP-1865 嵌入漂白；补齐 `ui/index.html`、`desktop-host.css` 与 `ProjectsMgrWorkbench.tsx` 的 `html[data-theme]` 三主题首帧底色防白闪；在 `src-tauri/tauri.conf.json` 配齐 Windows NSIS `installMode: "both"` 与 `["SimpChinese", "English"]`。
+3. **未保存防误关、滚动防压扁与 Switch 滑块（`18.2.3`，`6331bd9`）**：`FilesPane` 实时上报未保存文件数，`tauriHostBridge` 接入 `onCloseRequested`（干净态秒退、脏态弹应用内确认窗配 `force_close_window` 兜底）；补齐 `shell.css`/`ai.css` 纵向 Flex 滚动容器 `> * { flex-shrink: 0; }`；设置中心三个布局开关升级为紧凑 Switch 滑块；解耦审计 0 违规、Clippy 0 警告、134 项核心单测与双宿构建全绿。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 18.2.1 | 将旧 `warm_beige` 无损升迁为清爽浅白模式 `clean_white`（前后端兼容别名、6 级表面与纯白微浮细节、设置页主题预览卡与 WCAG 对比度单测） | 尚未开工 | 待施工 |
-| 18.2.2 | 改用 `color-mix` 动态派生 `--bg-topbar`/`--bg-rail` 根治 MCP 嵌入漂白，补齐首帧底色防白闪与 `tauri.conf.json` Windows NSIS 中文 `both` 配置 | 尚未开工 | 待施工 |
-| 18.2.3 | 接入未保存文件关窗防误关拦截（干净态秒退、脏态应用内确认）、补齐纵向 Flex 滚动容器 `flex-shrink: 0` 并将设置页布尔开关升级为紧凑 Switch 滑块 | 尚未开工 | 待施工 |
+| 18.2.1 | 将旧 `warm_beige` 无损升迁为清爽浅白模式 `clean_white`（前后端兼容别名、6 级表面与纯白微浮细节、设置页主题预览卡与 WCAG 对比度单测） | 已完成；三主题 WCAG 2.1 与历史 `warm_beige` 反序列化兼容单测全绿 | `b92a6bb` |
+| 18.2.2 | 改用 `color-mix` 动态派生 `--bg-topbar`/`--bg-rail` 根治 MCP 嵌入漂白，补齐首帧底色防白闪与 `tauri.conf.json` Windows NSIS 中文 `both` 配置 | 已完成；防漂白派生、三主题首帧底色与 NSIS 中文 `both` 校验全绿 | `43863d9` |
+| 18.2.3 | 接入未保存文件关窗防误关拦截（干净态秒退、脏态应用内确认）、补齐纵向 Flex 滚动容器 `flex-shrink: 0` 并将设置页布尔开关升级为紧凑 Switch 滑块 | 已完成；防误关、滚动防压扁与 Switch 滑块落地，解耦审计 0 违规且全测全绿 | `6331bd9` |
 
 ## 详细材料
 

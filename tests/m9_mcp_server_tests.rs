@@ -604,3 +604,175 @@ fn m15_cli_and_mcp_cross_process_share_disk_cache_and_manage_stats() {
     let status = child.wait().unwrap();
     assert!(status.success());
 }
+
+#[test]
+fn m18_mcp_and_cli_clone_bare_repo_and_auto_add_to_monitor() {
+    let tmp = TempDir::new().unwrap();
+    let src_dir = tmp.path().join("src");
+    let bare_dir = tmp.path().join("demo-origin.git");
+    let mcp_parent = tmp.path().join("mcp-dest");
+    let cli_parent = tmp.path().join("cli-dest");
+    let mcp_data_dir = tmp.path().join("mcp-data");
+    let cli_state_dir = tmp.path().join("cli-state");
+    let fake_html = tmp.path().join("agy-app.html");
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::create_dir_all(&mcp_parent).unwrap();
+    fs::create_dir_all(&cli_parent).unwrap();
+    fs::write(&fake_html, "<!doctype html><html><body></body></html>").unwrap();
+
+    // 初始化本地源仓库并生成裸仓库供离线克隆验证
+    for args in [
+        vec!["init", "-b", "main"],
+        vec!["config", "user.email", "dev@example.com"],
+        vec!["config", "user.name", "Dev"],
+    ] {
+        let st = Command::new("git")
+            .args(&args)
+            .current_dir(&src_dir)
+            .status()
+            .unwrap();
+        assert!(st.success());
+    }
+    fs::write(src_dir.join("README.md"), "# M18 Clone\n").unwrap();
+    for args in [vec!["add", "."], vec!["commit", "-m", "init"]] {
+        let st = Command::new("git")
+            .args(&args)
+            .current_dir(&src_dir)
+            .status()
+            .unwrap();
+        assert!(st.success());
+    }
+    let bare_st = Command::new("git")
+        .args([
+            "clone",
+            "--bare",
+            src_dir.to_string_lossy().as_ref(),
+            bare_dir.to_string_lossy().as_ref(),
+        ])
+        .status()
+        .unwrap();
+    assert!(bare_st.success());
+
+    let bin = env!("CARGO_BIN_EXE_projects-mgr-mcp");
+    let bare_str = bare_dir.to_string_lossy().to_string();
+
+    // 1. CLI clone --json 自动克隆并写入监控清册
+    let cli_out = Command::new(bin)
+        .args([
+            "clone",
+            &bare_str,
+            cli_parent.to_string_lossy().as_ref(),
+            "--name",
+            "cli-cloned",
+            "--depth",
+            "1",
+            "--json",
+            &format!("--state-dir={}", cli_state_dir.display()),
+        ])
+        .output()
+        .expect("执行 CLI clone 失败");
+    assert!(
+        cli_out.status.success(),
+        "CLI clone 失败: {}",
+        String::from_utf8_lossy(&cli_out.stderr)
+    );
+    let cli_val: Value = serde_json::from_slice(&cli_out.stdout).unwrap();
+    assert_eq!(cli_val["ok"], true);
+    assert_eq!(cli_val["addedToMonitor"], true);
+    assert!(cli_parent.join("cli-cloned").join("README.md").is_file());
+
+    // 2. MCP stdio pm_workspace_clone_start + pm_workspace_clone_status 端到端闭环
+    let mut child = Command::new(bin)
+        .arg(format!("--data_dir={}", mcp_data_dir.display()))
+        .env("PROJECTS_MGR_APP_HTML", &fake_html)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("启动 MCP 子进程失败");
+
+    let mut stdin = child.stdin.take().unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+
+    let _ = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "m18-test", "version": "0.1.0" }
+            }
+        }),
+    );
+
+    let start_resp = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "pm_workspace_clone_start",
+                "arguments": {
+                    "url": bare_str,
+                    "parentDir": mcp_parent.to_string_lossy(),
+                    "folderName": "mcp-cloned",
+                    "autoAdd": true
+                }
+            }
+        }),
+    );
+    assert!(start_resp["result"]["isError"].is_null());
+    let job_id = start_resp["result"]["structuredContent"]["data"]["jobId"]
+        .as_str()
+        .expect("应返回 jobId")
+        .to_string();
+
+    let mut final_status = String::new();
+    for poll_idx in 0..100 {
+        let poll_resp = send_and_recv(
+            &mut stdin,
+            &mut reader,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 10 + poll_idx,
+                "method": "tools/call",
+                "params": {
+                    "name": "pm_workspace_clone_status",
+                    "arguments": { "jobId": job_id }
+                }
+            }),
+        );
+        let data = &poll_resp["result"]["structuredContent"]["data"];
+        final_status = data["status"].as_str().unwrap_or("").to_string();
+        if final_status != "running" {
+            assert_eq!(final_status, "succeeded", "MCP clone 失败: {data}");
+            assert_eq!(data["addedProject"]["name"], "mcp-cloned");
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert_eq!(final_status, "succeeded");
+    assert!(mcp_parent.join("mcp-cloned").join("README.md").is_file());
+
+    let listed = send_and_recv(
+        &mut stdin,
+        &mut reader,
+        json!({
+            "jsonrpc": "2.0",
+            "id": 200,
+            "method": "tools/call",
+            "params": { "name": "list_monitored_projects", "arguments": {} }
+        }),
+    );
+    assert_eq!(listed["result"]["structuredContent"]["count"], 1);
+
+    drop(stdin);
+    let status = child.wait().unwrap();
+    assert!(status.success());
+}

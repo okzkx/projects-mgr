@@ -1,0 +1,573 @@
+/* 全链路丝滑交互过渡、双态进出场与微动效体系（严格锁定在 .pm-root 命名空间，仅驱动合成属性与 Grid 轨道） */
+
+/* ==========================================================================
+   1. 居中模态框 / 设置中心 / 命令面板 / 专题检索与合并弹窗（入 200ms / 出 145ms）
+   ========================================================================== */
+.pm-root .pm-modal-backdrop,
+.pm-root .pm-palette-backdrop,
+.pm-root .pane-git .mc-backdrop,
+.pm-root .pane-files .files-modal-backdrop,
+.pm-root .pane-steps .steps-modal-backdrop {
+  opacity: 0;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pm-modal-backdrop[data-state='open'],
+.pm-root .pm-palette-backdrop[data-state='open'],
+.pm-root .pane-git .mc-backdrop[data-state='open'],
+.pm-root .pane-files .files-modal-backdrop[data-state='open'],
+.pm-root .pane-steps .steps-modal-backdrop[data-state='open'] {
+  opacity: 1;
+}
+
+.pm-root .pm-modal-backdrop[data-state='exit'],
+.pm-root .pm-palette-backdrop[data-state='exit'],
+.pm-root .pane-git .mc-backdrop[data-state='exit'],
+.pm-root .pane-files .files-modal-backdrop[data-state='exit'],
+.pm-root .pane-steps .steps-modal-backdrop[data-state='exit'] {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+}
+
+.pm-root .pm-modal,
+.pm-root .pm-settings-card,
+.pm-root .pm-shortcuts-card,
+.pm-root .pane-git .mc-card,
+.pm-root .pane-files .files-prompt-modal {
+  opacity: 0;
+  transform: translateY(8px) scale(0.968);
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pm-modal[data-state='open'],
+.pm-root .pm-settings-card[data-state='open'],
+.pm-root .pm-shortcuts-card[data-state='open'],
+.pm-root .pane-git .mc-card[data-state='open'],
+.pm-root .pane-files .files-prompt-modal[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.pm-root .pm-modal[data-state='exit'],
+.pm-root .pm-settings-card[data-state='exit'],
+.pm-root .pm-shortcuts-card[data-state='exit'],
+.pm-root .pane-git .mc-card[data-state='exit'],
+.pm-root .pane-files .files-prompt-modal[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(4px) scale(0.976);
+  transition:
+    opacity 145ms cubic-bezier(0.4, 0, 1, 1),
+    transform 145ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* 顶部悬浮命令面板 / 快速定位 / 步骤搜索 */
+.pm-root .pm-palette,
+.pm-root .pane-files .files-quick-modal,
+.pm-root .pane-steps .steps-search-modal {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.975);
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pm-palette[data-state='open'],
+.pm-root .pane-files .files-quick-modal[data-state='open'],
+.pm-root .pane-steps .steps-search-modal[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.pm-root .pm-palette[data-state='exit'],
+.pm-root .pane-files .files-quick-modal[data-state='exit'],
+.pm-root .pane-steps .steps-search-modal[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(-5px) scale(0.98);
+  transition:
+    opacity 130ms cubic-bezier(0.4, 0, 1, 1),
+    transform 130ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* ==========================================================================
+   2. 侧边抽屉 / 工作流浮层 / 预检横幅（边缘滑入滑出）
+   ========================================================================== */
+.pm-root .pm-chat-drawer[data-state] {
+  opacity: 0;
+  transform: translateX(22px);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 190ms ease;
+}
+
+.pm-root .pm-chat-drawer[data-state='open'] {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.pm-root .pm-chat-drawer[data-state='exit'] {
+  opacity: 0;
+  transform: translateX(24px);
+  pointer-events: none;
+  transition:
+    transform 170ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 150ms ease;
+}
+
+.pm-root .pm-wf-drawer[data-state] {
+  opacity: 0;
+  transform: translateY(14px) scale(0.98);
+  transition:
+    transform 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 190ms ease;
+}
+
+.pm-root .pm-wf-drawer[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.pm-root .pm-wf-drawer[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(10px) scale(0.985);
+  pointer-events: none;
+  transition:
+    transform 160ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 145ms ease;
+}
+
+.pm-root .pm-preflight-banner[data-state] {
+  opacity: 0;
+  transform: translate(-50%, -10px) scale(0.98);
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 170ms ease;
+}
+
+.pm-root .pm-preflight-banner[data-state='open'] {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.pm-root .pm-preflight-banner[data-state='exit'] {
+  opacity: 0;
+  transform: translate(-50%, -8px) scale(0.985);
+  pointer-events: none;
+  transition-duration: 140ms;
+}
+
+/* ==========================================================================
+   3. 下拉气泡 / 右键菜单（按锚点方向缩放淡入淡出）
+   ========================================================================== */
+.pm-root .pm-sort-menu[data-state],
+.pm-root .pane-git .popover[data-state] {
+  transform-origin: var(--pop-origin, top right);
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pane-git .popover[data-state] {
+  transform-origin: var(--pop-origin, top left);
+}
+
+.pm-root .pm-sort-menu[data-state='open'],
+.pm-root .pane-git .popover[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.pm-root .pm-sort-menu[data-state='exit'],
+.pm-root .pane-git .popover[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(-3px) scale(0.97);
+  pointer-events: none;
+  transition-duration: 115ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+}
+
+.pm-root .pm-ctx-menu {
+  transform-origin: var(--pop-origin, top left);
+  opacity: 0;
+  transform: translateY(-3px) scale(0.96);
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pm-ctx-menu[data-state='open'] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.pm-root .pm-ctx-menu[data-state='exit'] {
+  opacity: 0;
+  transform: translateY(-2px) scale(0.97);
+  pointer-events: none;
+  transition-duration: 110ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* ==========================================================================
+   4. Toast 通知栈：滑入 + Grid 1fr -> 0fr 零跳动收拢
+   ========================================================================== */
+.pm-root .pm-toast-shell {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 190ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pm-toast-shell-inner {
+  min-height: 0;
+  overflow: visible;
+}
+
+.pm-root .pm-toast-shell[data-state='exit'] {
+  grid-template-rows: 0fr;
+  margin-bottom: -6px;
+  pointer-events: none;
+}
+
+.pm-root .pm-toast-shell[data-state='exit'] > .pm-toast-shell-inner {
+  overflow: hidden;
+}
+
+.pm-root .pm-toast {
+  animation: pm-toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: opacity 150ms ease, transform 150ms cubic-bezier(0.4, 0, 1, 1);
+}
+
+.pm-root .pm-toast-shell[data-state='exit'] .pm-toast {
+  opacity: 0;
+  transform: translateX(12px) scale(0.98);
+}
+
+@keyframes pm-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ==========================================================================
+   5. 页签滑移指示器 + 面板轻淡入 + 桌面首帧轻淡入
+   ========================================================================== */
+.pm-root .pm-topic-tabs,
+.pm-root .pm-modal-tabs-rail {
+  position: relative;
+}
+
+.pm-root .pm-tab-indicator {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.pm-root .pm-tab-indicator.is-animated {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root[data-theme='clean_white'] .pm-tab-indicator {
+  background: var(--bg-surface);
+}
+
+.pm-root .pm-topic-tabs.has-indicator .pm-topic-tab {
+  position: relative;
+  z-index: 1;
+}
+
+.pm-root .pm-topic-tabs.has-indicator .pm-topic-tab.is-active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.pm-root .pm-modal-tabs-rail.has-indicator .pm-modal-seg-btn {
+  position: relative;
+  z-index: 1;
+}
+
+.pm-root .pm-modal-tabs-rail.has-indicator .pm-modal-seg-btn.is-active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.pm-root .pm-panel-enter {
+  animation: pm-panel-soft-enter 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pm-root .pm-settings-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pm-root .pm-settings-tab-body > * {
+  flex-shrink: 0;
+}
+
+.pm-root .pm-workbench-ready {
+  animation: pm-app-soft-fade 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes pm-panel-soft-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pm-app-soft-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   6. 侧栏收展 / 拖拽防拖影隔离 / 三主题短暂平滑过渡 / 通用 Grid 折叠
+   ========================================================================== */
+.pm-root .pm-sidebar-shell {
+  flex: none;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  transition:
+    width 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.pm-root .pm-sidebar-shell.is-collapsed {
+  width: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pm-root.is-resizing .pm-sidebar-shell,
+.pm-root.is-resizing .pm-sidebar,
+.pm-root.is-resizing .pm-split-primary,
+.pm-root.is-resizing .pm-split-secondary,
+.pm-root.is-resizing .pm-chat-drawer {
+  transition: none !important;
+}
+
+.pm-root.is-theme-switching,
+.pm-root.is-theme-switching .pm-topbar,
+.pm-root.is-theme-switching .pm-sidebar,
+.pm-root.is-theme-switching .pm-main,
+.pm-root.is-theme-switching .pm-statusbar,
+.pm-root.is-theme-switching .pm-settings-card,
+.pm-root.is-theme-switching .pm-settings-nav,
+.pm-root.is-theme-switching .pm-settings-content,
+.pm-root.is-theme-switching .pm-ai-section,
+.pm-root.is-theme-switching .pm-ov-hero,
+.pm-root.is-theme-switching .pm-ov-card,
+.pm-root.is-theme-switching .pm-pc-card {
+  transition:
+    background-color 220ms ease,
+    border-color 220ms ease,
+    color 180ms ease;
+}
+
+/* 通用 Grid 0fr <-> 1fr 折叠动画（步骤分段、已收官折叠、提交正文、Git 变更分组、侧栏搜索条） */
+.pm-root .pm-grid-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 210ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.pm-root .pm-grid-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.pm-root .pm-grid-collapse > .pm-grid-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pm-root .pm-rotate-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pm-rotate-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+/* ==========================================================================
+   7. 操作成功原地确认 / 新项目落位高亮 / 100% 里程碑边沿扫光
+   ========================================================================== */
+.pm-root .pm-action-succeeded,
+.pm-root .pane-files .fv-btn.pm-action-succeeded,
+.pm-root .pane-steps .git-copy-mini-btn.pm-action-succeeded {
+  border-color: color-mix(in srgb, var(--success) 58%, var(--border)) !important;
+  background: var(--success-soft) !important;
+  color: var(--success) !important;
+}
+
+.pm-root .pm-btn.pm-action-succeeded:disabled,
+.pm-root .pane-files .fv-btn.pm-action-succeeded:disabled {
+  opacity: 1;
+}
+
+.pm-root .pane-files .fv-save-btn {
+  min-width: 72px;
+  justify-content: center;
+}
+
+.pm-root .pm-card-arriving {
+  animation: pm-card-arrive 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pm-root .pm-card-just-succeeded {
+  animation: pm-success-outline-flash 720ms ease-out 1;
+}
+
+@keyframes pm-card-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pm-success-outline-flash {
+  0% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--success) 56%, transparent);
+    background: color-mix(in srgb, var(--success) 10%, var(--bg-surface));
+  }
+  100% {
+    box-shadow: var(--shadow-card);
+  }
+}
+
+/* 里程碑达成（进度由未满跃迁至 100% 瞬间触发一次扫光与微弹） */
+.pm-root .pane-steps .progress-seg.progress-done {
+  position: relative;
+  overflow: hidden;
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pm-root .pane-steps .progress-seg.progress-done.is-milestone-complete::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.5) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: pm-milestone-sheen 580ms cubic-bezier(0.22, 1, 0.36, 1) 120ms 1 forwards;
+  pointer-events: none;
+}
+
+.pm-root .pane-steps .hero-pct.is-just-achieved {
+  color: var(--st-done);
+  animation: pm-milestone-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+@keyframes pm-milestone-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pm-milestone-pop {
+  0% {
+    transform: scale(0.86);
+  }
+  48% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ==========================================================================
+   8. 全局 prefers-reduced-motion 无障碍降级（瞬达终态、关闭位移与扫光）
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .pm-root .pm-modal-backdrop,
+  .pm-root .pm-palette-backdrop,
+  .pm-root .pane-git .mc-backdrop,
+  .pm-root .pane-files .files-modal-backdrop,
+  .pm-root .pane-steps .steps-modal-backdrop,
+  .pm-root .pm-modal,
+  .pm-root .pm-settings-card,
+  .pm-root .pm-shortcuts-card,
+  .pm-root .pane-git .mc-card,
+  .pm-root .pane-files .files-prompt-modal,
+  .pm-root .pm-palette,
+  .pm-root .pane-files .files-quick-modal,
+  .pm-root .pane-steps .steps-search-modal,
+  .pm-root .pm-chat-drawer,
+  .pm-root .pm-wf-drawer,
+  .pm-root .pm-preflight-banner,
+  .pm-root .pm-sort-menu,
+  .pm-root .pane-git .popover,
+  .pm-root .pm-ctx-menu,
+  .pm-root .pm-toast-shell,
+  .pm-root .pm-toast,
+  .pm-root .pm-tab-indicator,
+  .pm-root .pm-sidebar-shell,
+  .pm-root .pm-grid-collapse,
+  .pm-root .pm-collapsible-body,
+  .pm-root .pm-collapsible-chevron,
+  .pm-root .pm-rotate-chevron,
+  .pm-root .pm-switch-track,
+  .pm-root .pm-switch-thumb,
+  .pm-root .pm-clone-bar-fill,
+  .pm-root .pane-steps .progress-seg.progress-done {
+    transition: none !important;
+  }
+
+  .pm-root .pm-toast,
+  .pm-root .pm-panel-enter,
+  .pm-root .pm-workbench-ready,
+  .pm-root .pm-card-arriving,
+  .pm-root .pm-card-just-succeeded,
+  .pm-root .pane-steps .progress-seg.progress-done.is-milestone-complete::after,
+  .pm-root .pane-steps .hero-pct.is-just-achieved {
+    animation: none !important;
+  }
+}

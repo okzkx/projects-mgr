@@ -95,6 +95,8 @@ import type {
   AddProjectResultDto,
   BatchAddResultDto,
   BootstrapDto,
+  GitCloneJobDto,
+  GitCloneStartReq,
   ImportLegacyResultDto,
   LegacyImportPreview,
   ProjectSummary,
@@ -133,6 +135,9 @@ export interface ProjectsMgrTransport {
   saveUiState(uiState: UiLayoutState): Promise<UiLayoutState>;
   getCacheStats(): Promise<SharedCacheStatsDto>;
   clearCache(repoPath?: string | null): Promise<SharedCacheStatsDto>;
+  cloneRepoStart(req: GitCloneStartReq): Promise<GitCloneJobDto>;
+  cloneRepoStatus(jobId: string): Promise<GitCloneJobDto>;
+  cloneRepoCancel(jobId: string): Promise<GitCloneJobDto>;
   subscribeProjectUpdates(handler: (event: ProjectUpdatedEvent) => void): () => void;
 
   // Git 专题

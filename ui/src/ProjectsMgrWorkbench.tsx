@@ -3,7 +3,8 @@ import './styles/fonts.css';
 import './styles/theme.css';
 import './styles/shell.css';
 import './styles/ai.css';
-import { AddProjectModal } from './components/AddProjectModal';
+import './styles/motion.css';
+import { AddProjectModal, type AddProjectModalMode } from './components/AddProjectModal';
 import { AiChatDrawer } from './components/AiChatDrawer';
 import {
   AiWorkflowDrawer,
@@ -49,13 +50,21 @@ import {
   DEFAULT_UI_ZOOM,
   UI_ZOOM_STEP,
   clampUiZoom,
+  normalizeThemeId,
   pathCompareKey,
   type ActiveTopic,
+  type GitCloneJobDto,
   type ProjectSummary,
   type ThemeId,
   type UiLayoutState,
   type WorkspaceSnapshotDto,
 } from './types/workspace';
+import {
+  prefersReducedMotion,
+  usePresence,
+  useRetainedValue,
+  useTransientFlag,
+} from './utils/usePresence';
 
 export interface ProjectsMgrWorkbenchProps {
   transport: ProjectsMgrTransport;
@@ -112,6 +121,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalMode, setAddModalMode] = useState<AddProjectModalMode>('local');
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
   const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
@@ -140,11 +150,39 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [quickOpenNonce, setQuickOpenNonce] = useState(0);
   const [contentSearchNonce, setContentSearchNonce] = useState(0);
 
-  // 可拖拽左右主副分屏状态
+  // 可拖拽左右主副分屏与交互隔离状态
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitRatio, setSplitRatio] = useState(0.54);
   const [splitDragging, setSplitDragging] = useState(false);
+  const [sidebarResizing, setSidebarResizing] = useState(false);
+  const [chatResizing, setChatResizing] = useState(false);
   const [splitFileFocus, setSplitFileFocus] = useState<FileFocusRequest | null>(null);
+  const [themeSwitching, triggerThemeSwitch] = useTransientFlag(260);
+  const [recentlyAddedPath, setRecentlyAddedPath] = useState<string | null>(null);
+  const recentlyAddedTimerRef = useRef<number | null>(null);
+  const [enteringView, setEnteringView] = useState<'steps' | 'git' | 'files' | 'overview' | null>(
+    null,
+  );
+  const prevViewKeyRef = useRef<string | null>(null);
+
+  const markRecentlyAdded = useCallback((projectPath: string) => {
+    setRecentlyAddedPath(projectPath);
+    if (recentlyAddedTimerRef.current !== null) {
+      window.clearTimeout(recentlyAddedTimerRef.current);
+    }
+    recentlyAddedTimerRef.current = window.setTimeout(() => {
+      recentlyAddedTimerRef.current = null;
+      setRecentlyAddedPath(null);
+    }, 1200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (recentlyAddedTimerRef.current !== null) {
+        window.clearTimeout(recentlyAddedTimerRef.current);
+      }
+    };
+  }, []);
 
   // 全局命令面板 / 跨专题搜索 + 全量 Fetch / Pull / Push 状态
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -163,16 +201,23 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsModalTab>(defaultSettingsTab);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [primaryDirtyFiles, setPrimaryDirtyFiles] = useState(0);
+  const [splitDirtyFiles, setSplitDirtyFiles] = useState(0);
+  const [closeGuardOpen, setCloseGuardOpen] = useState(false);
+  const closeGuardPresence = usePresence(closeGuardOpen, 150);
   const [activeWorkflowRun, setActiveWorkflowRun] = useState<ActiveWorkflowRunState | null>(null);
   const [lastWorkflowReq, setLastWorkflowReq] = useState<AiStartWorkflowReq | null>(null);
   const [preflightMissing, setPreflightMissing] = useState<{
     req: AiStartWorkflowReq;
     missing: SkillPreflightDto[];
   } | null>(null);
+  const preflightPresence = usePresence(Boolean(preflightMissing), 150);
+  const activePreflight = useRetainedValue(preflightMissing);
   const [aiCommitDraft, setAiCommitDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [pendingChatChips, setPendingChatChips] = useState<ChatContextChipInput[]>([]);
 
   const toastIdRef = useRef(1);
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
   const focusSeqRef = useRef(1);
   const saveTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -181,6 +226,27 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   uiStateRef.current = uiState;
   const activeWorkflowRunRef = useRef<ActiveWorkflowRunState | null>(activeWorkflowRun);
   activeWorkflowRunRef.current = activeWorkflowRun;
+  const totalDirtyFiles = primaryDirtyFiles + splitDirtyFiles;
+  const totalDirtyFilesRef = useRef(totalDirtyFiles);
+  totalDirtyFilesRef.current = totalDirtyFiles;
+
+  const dismissToast = useCallback((id: number) => {
+    const existingTimer = toastTimersRef.current.get(id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+      toastTimersRef.current.delete(id);
+    }
+    if (prefersReducedMotion()) {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+      return;
+    }
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, closing: true } : t)));
+    const removeTimer = window.setTimeout(() => {
+      toastTimersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 200);
+    toastTimersRef.current.set(id, removeTimer);
+  }, []);
 
   const pushToast = useCallback(
     (
@@ -189,16 +255,36 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     ) => {
       const id = toastIdRef.current++;
       setToasts((prev) => [...prev.slice(-3), { id, message, ...opts }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
+      const autoTimer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        dismissToast(id);
       }, 6000);
+      toastTimersRef.current.set(id, autoTimer);
     },
-    [],
+    [dismissToast],
   );
 
-  const dismissToast = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
   }, []);
+
+  useEffect(() => {
+    if (!closeGuardOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCloseGuardOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [closeGuardOpen]);
 
   const persistUiPatch = useCallback(
     (patch: Partial<UiLayoutState>, immediate = false) => {
@@ -223,9 +309,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [transport],
   );
 
-  // 同步文档 colorScheme（原生滚动条/表单控件与明暗主题一致）
+  // 同步文档 data-theme 与 colorScheme（确保首帧底色与原生滚动条/表单控件和主题一致）
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = uiState.theme_id;
     document.documentElement.style.colorScheme = uiState.theme_id === 'dark' ? 'dark' : 'light';
   }, [uiState.theme_id]);
 
@@ -257,6 +344,15 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     });
   }, [hostBridge]);
 
+  // 订阅桌面端关窗防误关守卫：干净态直接放行秒退，存在未保存文件改动时弹出应用内确认窗
+  useEffect(() => {
+    if (!hostBridge.canControlWindow || !hostBridge.subscribeWindowCloseGuard) return;
+    return hostBridge.subscribeWindowCloseGuard(
+      () => totalDirtyFilesRef.current > 0,
+      () => setCloseGuardOpen(true),
+    );
+  }, [hostBridge]);
+
   // 首次引导加载 + 订阅后端防抖文件监听推送
   useEffect(() => {
     let active = true;
@@ -281,7 +377,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         const resolvedTheme =
           !hostBridge.canToggleTheme && hostMode !== null
             ? hostMode
-            : (hostMode ?? boot.ui_state.theme_id);
+            : (hostMode ?? normalizeThemeId(boot.ui_state.theme_id));
         const narrowEmbedded =
           hostBridge.hostKind === 'agy' &&
           typeof window !== 'undefined' &&
@@ -857,24 +953,78 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [persistUiPatch, pushToast, transport],
   );
 
+  const handleOpenAddModal = useCallback((mode: AddProjectModalMode = 'local') => {
+    setAddModalMode(mode);
+    setAddModalOpen(true);
+  }, []);
+
+  const defaultCloneParentDir = useMemo(() => {
+    const counts = new Map<string, { dir: string; count: number }>();
+    for (const p of workspace?.projects ?? []) {
+      const cleaned = p.path.trim().replace(/[\\/]+$/, '');
+      const idx = Math.max(cleaned.lastIndexOf('\\'), cleaned.lastIndexOf('/'));
+      if (idx <= 2) continue;
+      const dir = cleaned.slice(0, idx);
+      const key = dir.toLowerCase();
+      const cur = counts.get(key);
+      if (cur) {
+        cur.count += 1;
+      } else {
+        counts.set(key, { dir, count: 1 });
+      }
+    }
+    let best = '';
+    let bestCount = 0;
+    for (const item of counts.values()) {
+      if (item.count > bestCount) {
+        best = item.dir;
+        bestCount = item.count;
+      }
+    }
+    return best;
+  }, [workspace?.projects]);
+
+  const handleClonedProject = useCallback(
+    async (job: GitCloneJobDto) => {
+      if (job.addedProject) {
+        const snap = await transport.listProjects();
+        setWorkspace(snap);
+        setOverviewOpen(false);
+        persistUiPatch({ last_selected_project: job.addedProject.path }, true);
+        markRecentlyAdded(job.addedProject.path);
+        setLastUpdatedAt(Date.now());
+        pushToast(`已克隆并加入项目「${job.addedProject.name}」`);
+      } else {
+        pushToast(`仓库已克隆到：${job.targetPath}`);
+      }
+    },
+    [markRecentlyAdded, persistUiPatch, pushToast, transport],
+  );
+
   const handleAddedSingle = useCallback(
     async (path: string) => {
       const res = await transport.addProject(path);
       setWorkspace(res.workspace);
       setOverviewOpen(false);
       persistUiPatch({ last_selected_project: res.entry.path }, true);
+      if (res.is_new) {
+        markRecentlyAdded(res.entry.path);
+      }
       setLastUpdatedAt(Date.now());
       pushToast(res.is_new ? `已加入项目「${res.entry.name}」` : `已切换到项目「${res.entry.name}」`);
     },
-    [persistUiPatch, pushToast, transport],
+    [markRecentlyAdded, persistUiPatch, pushToast, transport],
   );
 
   const handleChangeTheme = useCallback(
     (theme: ThemeId) => {
       if (!hostBridge.canToggleTheme) return;
+      if (theme !== uiStateRef.current.theme_id) {
+        triggerThemeSwitch();
+      }
       persistUiPatch({ theme_id: theme }, true);
     },
-    [hostBridge.canToggleTheme, persistUiPatch],
+    [hostBridge.canToggleTheme, persistUiPatch, triggerThemeSwitch],
   );
 
   const handleFetchAllRepos = useCallback(() => {
@@ -1340,7 +1490,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           handlePushAllRepos();
           break;
         case 'open_add_project':
-          setAddModalOpen(true);
+          handleOpenAddModal('local');
+          break;
+        case 'open_clone_repo':
+          handleOpenAddModal('clone');
           break;
         case 'switch_theme':
           handleChangeTheme(action.theme_id);
@@ -1463,6 +1616,28 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     setMountedTopics((prev) => (prev[topic] ? prev : { ...prev, [topic]: true }));
   }, [activeProject, overviewOpen, uiState.active_topic]);
 
+  // 切换顶部专题或总览时触发轻柔和淡入（保持保活容器零卸载，不丢失草稿与滚动位置）
+  useEffect(() => {
+    if (loading) return;
+    const viewKey: 'steps' | 'git' | 'files' | 'overview' = overviewOpen
+      ? 'overview'
+      : uiState.active_topic;
+    if (prevViewKeyRef.current === null) {
+      prevViewKeyRef.current = viewKey;
+      return;
+    }
+    if (prevViewKeyRef.current === viewKey) return;
+    prevViewKeyRef.current = viewKey;
+    if (prefersReducedMotion()) return;
+    setEnteringView(viewKey);
+    const timer = window.setTimeout(() => {
+      setEnteringView((cur) => (cur === viewKey ? null : cur));
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [loading, overviewOpen, uiState.active_topic]);
+
+  const anyResizing = sidebarResizing || splitDragging || chatResizing;
+
   const renderPrimaryTopicPane = () => {
     if (!activeProject) return null;
     const showSteps = mountedTopics.steps || uiState.active_topic === 'steps';
@@ -1475,7 +1650,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     return (
       <>
         {showSteps && (
-          <div className={`pm-topic-host ${stepsVisible ? '' : 'is-hidden'}`}>
+          <div
+            className={`pm-topic-host ${stepsVisible ? '' : 'is-hidden'} ${
+              stepsVisible && enteringView === 'steps' ? 'pm-panel-enter' : ''
+            }`}
+          >
             <StepsPane
               projectPath={activeProject.path}
               transport={transport}
@@ -1516,7 +1695,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           </div>
         )}
         {showGit && (
-          <div className={`pm-topic-host ${gitVisible ? '' : 'is-hidden'}`}>
+          <div
+            className={`pm-topic-host ${gitVisible ? '' : 'is-hidden'} ${
+              gitVisible && enteringView === 'git' ? 'pm-panel-enter' : ''
+            }`}
+          >
             <GitPane
               projectPath={activeProject.path}
               transport={transport}
@@ -1564,7 +1747,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           </div>
         )}
         {showFiles && (
-          <div className={`pm-topic-host ${filesVisible ? '' : 'is-hidden'}`}>
+          <div
+            className={`pm-topic-host ${filesVisible ? '' : 'is-hidden'} ${
+              filesVisible && enteringView === 'files' ? 'pm-panel-enter' : ''
+            }`}
+          >
             <FilesPane
               projectPath={activeProject.path}
               transport={transport}
@@ -1601,6 +1788,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               }
               onOpenHostFile={openHostFileHandler}
               onFileSaved={() => handleRefreshOne(activeProject.path)}
+              onDirtyCountChange={setPrimaryDirtyFiles}
               onAttachAiContext={attachContextHandler}
               onToast={pushToast}
             />
@@ -1613,7 +1801,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   return (
     <div
       ref={rootRef}
-      className="pm-root"
+      className={`pm-root ${anyResizing ? 'is-resizing' : ''} ${
+        themeSwitching ? 'is-theme-switching' : ''
+      }`}
       data-theme={uiState.theme_id}
       style={hostCssVars as React.CSSProperties}
     >
@@ -1654,7 +1844,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           }
         }}
         onRefreshAll={handleRefreshAll}
-        onOpenAddModal={() => setAddModalOpen(true)}
+        onOpenAddModal={() => handleOpenAddModal('local')}
         onOpenPalette={(mode) => {
           setPaletteMode(mode);
           setPaletteOpen(true);
@@ -1683,14 +1873,19 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         }}
       />
 
-      <div className="pm-body">
-        {!uiState.sidebar_collapsed && (
+      <div className={`pm-body ${!loading ? 'pm-workbench-ready' : ''}`}>
+        <div
+          className={`pm-sidebar-shell ${uiState.sidebar_collapsed ? 'is-collapsed' : ''}`}
+          style={{ width: uiState.sidebar_width }}
+          aria-hidden={uiState.sidebar_collapsed || undefined}
+        >
           <ProjectSidebar
             width={uiState.sidebar_width}
             projects={workspace?.projects ?? []}
             summaries={workspace?.summaries ?? {}}
             parentHints={workspace?.parent_hints ?? {}}
             selectedProjectPath={activeProject?.path ?? null}
+            recentlyAddedPath={recentlyAddedPath}
             sort={uiState.sidebar_sort ?? 'default'}
             refreshing={refreshing}
             fetchingAll={fetchingAll}
@@ -1700,6 +1895,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onChangeSort={(nextSort) => persistUiPatch({ sidebar_sort: nextSort }, true)}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, sidebar_width: w }))}
             onResizeCommit={(w) => persistUiPatch({ sidebar_width: w }, true)}
+            onResizingChange={setSidebarResizing}
             onSelectProject={handleSelectProject}
             onSelectProjectToGit={(projectPath) =>
               applyNavigationTarget({
@@ -1735,9 +1931,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onGitPushOne={handleGitPushOne}
             onRefreshOne={handleRefreshOne}
             onRemoveProject={handleRemoveProject}
-            onOpenAddModal={() => setAddModalOpen(true)}
+            onOpenAddModal={() => handleOpenAddModal('local')}
+            onOpenCloneModal={() => handleOpenAddModal('clone')}
           />
-        )}
+        </div>
 
         <main
           className={`pm-main ${
@@ -1790,6 +1987,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
                     }
                     onOpenHostFile={openHostFileHandler}
                     onFileSaved={() => handleRefreshOne(activeProject.path)}
+                    onDirtyCountChange={setSplitDirtyFiles}
                     onAttachAiContext={attachContextHandler}
                     onToast={pushToast}
                   />
@@ -1799,6 +1997,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               renderPrimaryTopicPane()
             )
           ) : overviewOpen ? (
+            <div className={enteringView === 'overview' ? 'pm-panel-enter' : undefined}>
             <OverviewPane
               projects={workspace?.projects ?? []}
               summaries={workspace?.summaries ?? {}}
@@ -1811,7 +2010,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               onFetchAll={handleFetchAllRepos}
               onPullAll={handlePullAllRepos}
               onPushAll={handlePushAllRepos}
-              onOpenAddModal={() => setAddModalOpen(true)}
+              onOpenAddModal={() => handleOpenAddModal('local')}
+              onOpenCloneModal={() => handleOpenAddModal('clone')}
               onOpenProjectTopic={(projectPath, topic) =>
                 applyNavigationTarget({
                   kind: 'project_topic',
@@ -1829,6 +2029,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               onGitPushOne={handleGitPushOne}
               onRemoveProject={handleRemoveProject}
             />
+            </div>
           ) : (
             <TopicPlaceholder
               activeTopic={uiState.active_topic}
@@ -1836,13 +2037,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               project={activeProject}
               summary={activeSummary}
               totalProjects={workspace?.projects.length ?? 0}
-              onOpenAddModal={() => setAddModalOpen(true)}
+              onOpenAddModal={() => handleOpenAddModal('local')}
             />
           )}
         </main>
 
-        {hostBridge.aiMode === 'builtin' && uiState.chat_drawer_open && activeProject && (
+        {hostBridge.aiMode === 'builtin' && activeProject && (
           <AiChatDrawer
+            open={uiState.chat_drawer_open}
             projectPath={activeProject.path}
             projectName={activeProject.name}
             width={uiState.chat_drawer_width}
@@ -1854,6 +2056,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onClearChips={() => setPendingChatChips([])}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, chat_drawer_width: w }))}
             onResizeCommit={(w) => persistUiPatch({ chat_drawer_width: w }, true)}
+            onResizingChange={setChatResizing}
             onClose={() => persistUiPatch({ chat_drawer_open: false }, true)}
             onNavigateTarget={(target) => applyNavigationTarget(target)}
             onToast={pushToast}
@@ -1882,9 +2085,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
       <AddProjectModal
         open={addModalOpen}
+        initialMode={addModalMode}
+        defaultCloneParentDir={defaultCloneParentDir}
+        transport={transport}
         hostBridge={hostBridge}
         onClose={() => setAddModalOpen(false)}
         onAddedSingle={handleAddedSingle}
+        onClonedProject={handleClonedProject}
       />
 
       <PaletteModal
@@ -1935,14 +2142,64 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onClose={() => setShortcutsOpen(false)}
       />
 
-      {preflightMissing && (
-        <div className="pm-preflight-banner" role="alert">
+      {closeGuardPresence.mounted && (
+        <div
+          className="pm-modal-backdrop"
+          data-state={closeGuardPresence.dataState}
+          aria-hidden={closeGuardPresence.dataState === 'exit' || undefined}
+          role="dialog"
+          aria-modal="true"
+          aria-label="未保存文件关闭确认"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setCloseGuardOpen(false);
+          }}
+        >
+          <div className="pm-modal pm-confirm-modal" data-state={closeGuardPresence.dataState}>
+            <div className="pm-modal-header">
+              <span className="pm-modal-title">还有未保存的文件改动</span>
+            </div>
+            <div className="pm-modal-body">
+              <div className="pm-stat-sub">
+                当前有 <strong>{totalDirtyFiles}</strong> 个已编辑的文件尚未保存（可在文件专题按{' '}
+                <kbd className="pm-kbd">Ctrl+S</kbd> 保存）。确定要放弃未保存的改动并关闭窗口吗？
+              </div>
+              <div className="pm-modal-footer-row">
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-subtle"
+                  onClick={() => setCloseGuardOpen(false)}
+                >
+                  留下来继续编辑
+                </button>
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-danger-outline"
+                  onClick={() => {
+                    setCloseGuardOpen(false);
+                    void hostBridge.forceCloseWindow?.();
+                  }}
+                >
+                  放弃改动并关闭
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {preflightPresence.mounted && activePreflight && (
+        <div
+          className="pm-preflight-banner"
+          data-state={preflightPresence.dataState}
+          aria-hidden={preflightPresence.dataState === 'exit' || undefined}
+          role="alert"
+        >
           <div style={{ fontWeight: 600, fontSize: 13 }}>
             启动工作流前检测到缺失核心技能：
-            {preflightMissing.missing.map((m) => m.skillName).join('、')}
+            {activePreflight.missing.map((m) => m.skillName).join('、')}
           </div>
           <div className="pm-ai-muted">
-            {preflightMissing.missing[0]?.summaryCn}。建议先一键安装到用户全局{' '}
+            {activePreflight.missing[0]?.summaryCn}。建议先一键安装到用户全局{' '}
             <code>~/.agents/skills</code> 后再继续执行。
           </div>
           <div className="pm-ai-actions-row">
@@ -1950,7 +2207,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               type="button"
               className="pm-btn"
               onClick={() => {
-                const { req, missing } = preflightMissing;
+                const { req, missing } = activePreflight;
                 setPreflightMissing(null);
                 void Promise.all(
                   missing.map((m) =>
@@ -1991,7 +2248,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               type="button"
               className="pm-btn pm-btn-subtle"
               onClick={() => {
-                const { req } = preflightMissing;
+                const { req } = activePreflight;
                 setPreflightMissing(null);
                 void launchBuiltinWorkflow(req);
               }}

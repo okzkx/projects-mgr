@@ -32,8 +32,10 @@ export interface HostBridge {
   minimizeWindow?(): Promise<void>;
   toggleMaximizeWindow?(): Promise<boolean>;
   closeWindow?(): Promise<void>;
+  forceCloseWindow?(): Promise<void>;
   isWindowMaximized?(): Promise<boolean>;
   subscribeWindowMaximized?(cb: (maximized: boolean) => void): () => void;
+  subscribeWindowCloseGuard?(hasDirty: () => boolean, onBlocked: () => void): () => void;
   dispatchHostPrompt?(payload: HostPromptDispatchPayload): Promise<void>;
   openHostFile?(absPath: string): Promise<boolean>;
   getHostThemeVariables?(): Record<string, string>;

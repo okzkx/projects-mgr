@@ -1,6 +1,13 @@
 export type ActiveTopic = 'steps' | 'git' | 'files';
 
-export type ThemeId = 'light' | 'dark' | 'warm_beige';
+export type ThemeId = 'light' | 'dark' | 'clean_white';
+
+/** 规范化历史主题键名（旧版 warm_beige 自动无损升迁为 clean_white） */
+export function normalizeThemeId(raw: string | undefined | null): ThemeId {
+  if (raw === 'dark') return 'dark';
+  if (raw === 'clean_white' || raw === 'warm_beige') return 'clean_white';
+  return 'light';
+}
 
 export type SidebarFilter =
   | 'all'
@@ -192,6 +199,32 @@ export interface SharedCacheStatsDto {
   entryCount: number;
   totalBytes: number;
   hasSummariesCache: boolean;
+}
+
+export interface GitCloneStartReq {
+  url: string;
+  parentDir: string;
+  folderName?: string | null;
+  branch?: string | null;
+  depth?: number | null;
+  recurseSubmodules?: boolean;
+  autoAdd?: boolean;
+}
+
+export interface GitCloneJobDto {
+  jobId: string;
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled';
+  displayUrl: string;
+  targetPath: string;
+  folderName: string;
+  phase: string;
+  progressPct: number | null;
+  logLines: string[];
+  error: string | null;
+  autoAdd: boolean;
+  addedProject: ProjectEntry | null;
+  startedAt: number;
+  finishedAt: number | null;
 }
 
 export function pathCompareKey(raw: string | null | undefined): string {
