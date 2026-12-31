@@ -144,6 +144,10 @@
   gap: 14px;
 }
 
+.pm-root .pm-overview-inner > * {
+  flex-shrink: 0;
+}
+
 .pm-root .pm-ov-hero {
   padding: 16px 18px;
   border-radius: var(--radius-lg);
@@ -492,6 +496,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.pm-root .pm-palette-list > * {
+  flex-shrink: 0;
 }
 
 .pm-root .pm-palette-item {
@@ -1225,6 +1233,10 @@
   flex-direction: column;
   gap: 3px;
   padding: 0 6px;
+}
+
+.pm-root .pm-ps-card-list > * {
+  flex-shrink: 0;
 }
 
 .pm-root .pm-pc-card {
@@ -2102,6 +2114,14 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.pm-root .pm-modal-body > * {
+  flex-shrink: 0;
+}
+
+.pm-root .pm-confirm-modal {
+  width: min(440px, 92vw);
 }
 
 .pm-root .pm-input-row {

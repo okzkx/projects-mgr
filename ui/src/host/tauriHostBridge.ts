@@ -72,8 +72,16 @@ export class TauriHostBridge implements HostBridge {
     try {
       await getCurrentWindow().close();
     } catch {
+      await this.forceCloseWindow();
+    }
+  }
+
+  async forceCloseWindow(): Promise<void> {
+    try {
+      await invoke('force_close_window');
+    } catch {
       try {
-        await invoke('force_close_window');
+        await getCurrentWindow().destroy();
       } catch {
         // 忽略测试环境无原生窗体时的异常
       }
@@ -86,6 +94,33 @@ export class TauriHostBridge implements HostBridge {
     } catch {
       return false;
     }
+  }
+
+  subscribeWindowCloseGuard(hasDirty: () => boolean, onBlocked: () => void): () => void {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+
+    void getCurrentWindow()
+      .onCloseRequested((ev) => {
+        if (disposed) return;
+        if (hasDirty()) {
+          ev.preventDefault();
+          onBlocked();
+        }
+      })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   }
 
   subscribeWindowMaximized(cb: (maximized: boolean) => void): () => void {
