@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { copyTextToClipboard } from '../../components/ContextMenu';
 import type { ProjectsMgrTransport } from '../../transport/types';
 import type { ChatContextChipInput } from '../../types/ai';
 import type {
@@ -12,6 +13,7 @@ import { renderInlineMarkdownSafe, renderMarkdownSafe } from './markdown';
 import {
   IconBook,
   IconBranch,
+  IconCheck,
   IconChevronRight,
   IconCommit,
   IconCopy,
@@ -75,6 +77,7 @@ const SegmentCard: React.FC<{
   onJumpToGitCommit?: (oid: string) => void;
   onRunStepWorkflow?: (kind: 'step_work' | 'step_finish', targetId: string, title: string) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
+  copiedSha: string | null;
   onCopySha: (sha: string) => void;
 }> = ({
   seg,
@@ -86,6 +89,7 @@ const SegmentCard: React.FC<{
   onJumpToGitCommit,
   onRunStepWorkflow,
   onAttachAiContext,
+  copiedSha,
   onCopySha,
 }) => {
   const [expandedTaskCommits, setExpandedTaskCommits] = useState<Record<string, boolean>>({});
@@ -248,11 +252,21 @@ const SegmentCard: React.FC<{
                       </button>
                       <button
                         type="button"
-                        className="git-copy-mini-btn"
-                        title={`复制合入提交 SHA：${seg.git.mergedShortOid}`}
+                        className={`git-copy-mini-btn ${
+                          copiedSha === seg.git.mergedShortOid ? 'pm-action-succeeded' : ''
+                        }`}
+                        title={
+                          copiedSha === seg.git.mergedShortOid
+                            ? '已复制提交号'
+                            : `复制合入提交 SHA：${seg.git.mergedShortOid}`
+                        }
                         onClick={() => onCopySha(seg.git!.mergedShortOid!)}
                       >
-                        <IconCopy size={10} />
+                        {copiedSha === seg.git.mergedShortOid ? (
+                          <IconCheck size={10} />
+                        ) : (
+                          <IconCopy size={10} />
+                        )}
                       </button>
                     </>
                   )}
@@ -543,11 +557,21 @@ const SegmentCard: React.FC<{
                                     )}
                                     <button
                                       type="button"
-                                      className="git-copy-mini-btn"
-                                      title={`复制提交 ${c.shortOid}`}
+                                      className={`git-copy-mini-btn ${
+                                        copiedSha === c.shortOid ? 'pm-action-succeeded' : ''
+                                      }`}
+                                      title={
+                                        copiedSha === c.shortOid
+                                          ? '已复制提交号'
+                                          : `复制提交 ${c.shortOid}`
+                                      }
                                       onClick={() => onCopySha(c.shortOid)}
                                     >
-                                      <IconCopy size={10} />
+                                      {copiedSha === c.shortOid ? (
+                                        <IconCheck size={10} />
+                                      ) : (
+                                        <IconCopy size={10} />
+                                      )}
                                     </button>
                                   </div>
                                   {c.body && c.body.trim() ? (
@@ -621,6 +645,16 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
     step.status === 'completed' && step.resultMd.trim() ? 'result' : 'plan',
   );
   const [proseExpanded, setProseExpanded] = useState(false);
+  const [copiedSha, setCopiedSha] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setSubTab('overview');
@@ -673,11 +707,18 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
   );
 
   const handleCopySha = (sha: string) => {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(sha).then(() => {
-        onToast?.(`已复制提交号 ${sha}`);
-      });
-    }
+    void copyTextToClipboard(sha).then((ok) => {
+      if (!ok) return;
+      setCopiedSha(sha);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedSha(null);
+      }, 1350);
+      onToast?.(`已复制提交号 ${sha}`);
+    });
   };
 
   return (
@@ -842,11 +883,21 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            className="git-copy-mini-btn"
-                            title={`复制合并提交 SHA：${step.git.mergedShortOid}`}
+                            className={`git-copy-mini-btn ${
+                              copiedSha === step.git.mergedShortOid ? 'pm-action-succeeded' : ''
+                            }`}
+                            title={
+                              copiedSha === step.git.mergedShortOid
+                                ? '已复制提交号'
+                                : `复制合并提交 SHA：${step.git.mergedShortOid}`
+                            }
                             onClick={() => handleCopySha(step.git!.mergedShortOid!)}
                           >
-                            <IconCopy size={10} />
+                            {copiedSha === step.git.mergedShortOid ? (
+                              <IconCheck size={10} />
+                            ) : (
+                              <IconCopy size={10} />
+                            )}
                           </button>
                         </>
                       )}
@@ -958,6 +1009,7 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                         onJumpToGitCommit={onJumpToGitCommit}
                         onRunStepWorkflow={onRunStepWorkflow}
                         onAttachAiContext={onAttachAiContext}
+                        copiedSha={copiedSha}
                         onCopySha={handleCopySha}
                       />
                     ))

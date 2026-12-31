@@ -158,10 +158,31 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [chatResizing, setChatResizing] = useState(false);
   const [splitFileFocus, setSplitFileFocus] = useState<FileFocusRequest | null>(null);
   const [themeSwitching, triggerThemeSwitch] = useTransientFlag(260);
+  const [recentlyAddedPath, setRecentlyAddedPath] = useState<string | null>(null);
+  const recentlyAddedTimerRef = useRef<number | null>(null);
   const [enteringView, setEnteringView] = useState<'steps' | 'git' | 'files' | 'overview' | null>(
     null,
   );
   const prevViewKeyRef = useRef<string | null>(null);
+
+  const markRecentlyAdded = useCallback((projectPath: string) => {
+    setRecentlyAddedPath(projectPath);
+    if (recentlyAddedTimerRef.current !== null) {
+      window.clearTimeout(recentlyAddedTimerRef.current);
+    }
+    recentlyAddedTimerRef.current = window.setTimeout(() => {
+      recentlyAddedTimerRef.current = null;
+      setRecentlyAddedPath(null);
+    }, 1200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (recentlyAddedTimerRef.current !== null) {
+        window.clearTimeout(recentlyAddedTimerRef.current);
+      }
+    };
+  }, []);
 
   // 全局命令面板 / 跨专题搜索 + 全量 Fetch / Pull / Push 状态
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -970,13 +991,14 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         setWorkspace(snap);
         setOverviewOpen(false);
         persistUiPatch({ last_selected_project: job.addedProject.path }, true);
+        markRecentlyAdded(job.addedProject.path);
         setLastUpdatedAt(Date.now());
         pushToast(`已克隆并加入项目「${job.addedProject.name}」`);
       } else {
         pushToast(`仓库已克隆到：${job.targetPath}`);
       }
     },
-    [persistUiPatch, pushToast, transport],
+    [markRecentlyAdded, persistUiPatch, pushToast, transport],
   );
 
   const handleAddedSingle = useCallback(
@@ -985,10 +1007,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
       setWorkspace(res.workspace);
       setOverviewOpen(false);
       persistUiPatch({ last_selected_project: res.entry.path }, true);
+      if (res.is_new) {
+        markRecentlyAdded(res.entry.path);
+      }
       setLastUpdatedAt(Date.now());
       pushToast(res.is_new ? `已加入项目「${res.entry.name}」` : `已切换到项目「${res.entry.name}」`);
     },
-    [persistUiPatch, pushToast, transport],
+    [markRecentlyAdded, persistUiPatch, pushToast, transport],
   );
 
   const handleChangeTheme = useCallback(
@@ -1860,6 +1885,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             summaries={workspace?.summaries ?? {}}
             parentHints={workspace?.parent_hints ?? {}}
             selectedProjectPath={activeProject?.path ?? null}
+            recentlyAddedPath={recentlyAddedPath}
             sort={uiState.sidebar_sort ?? 'default'}
             refreshing={refreshing}
             fetchingAll={fetchingAll}

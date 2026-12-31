@@ -34,6 +34,7 @@ interface ProjectSidebarProps {
   summaries: Record<string, ProjectSummary>;
   parentHints: Record<string, string>;
   selectedProjectPath: string | null;
+  recentlyAddedPath?: string | null;
   sort?: SidebarSort;
   refreshing: boolean;
   fetchingAll?: boolean;
@@ -234,6 +235,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   summaries,
   parentHints,
   selectedProjectPath,
+  recentlyAddedPath = null,
   sort: controlledSort,
   refreshing,
   fetchingAll = false,
@@ -315,6 +317,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   }, [searchOpen]);
 
   const selectedKey = pathCompareKey(selectedProjectPath);
+  const recentlyAddedKey = pathCompareKey(recentlyAddedPath);
 
   const fleetStats = useMemo(() => {
     let roadmap = 0;
@@ -844,6 +847,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               const key = pathCompareKey(proj.path);
               const sum = summaries[key];
               const isSelected = key === selectedKey;
+              const isRecentlyAdded = Boolean(recentlyAddedKey) && key === recentlyAddedKey;
               const hint = parentHints[key];
               const showParentHint = duplicateNames.has(proj.name.toLowerCase()) && Boolean(hint);
               const health = resolveCardHealth(sum);
@@ -934,7 +938,9 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                   title={cardTooltip}
                   className={`pm-pc-card ${isSelected ? 'is-active' : ''} ${
                     proj.pinned ? 'is-pinned' : ''
-                  } ${health === 'missing' ? 'is-missing' : ''}`}
+                  } ${health === 'missing' ? 'is-missing' : ''} ${
+                    isRecentlyAdded ? 'pm-card-arriving pm-card-just-succeeded' : ''
+                  }`}
                   onClick={() => onSelectProject(proj.path)}
                   onContextMenu={(e) => {
                     const items = buildProjectContextMenuItems(proj, sum, {

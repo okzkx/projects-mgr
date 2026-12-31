@@ -454,9 +454,9 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   );
 
   const handleSaveTab = useCallback(
-    async (relPath: string, forceOverwrite = false) => {
+    async (relPath: string, forceOverwrite = false): Promise<boolean> => {
       const target = tabsRef.current.find((t) => t.relPath === relPath);
-      if (!target || target.draft === null || !target.data) return;
+      if (!target || target.draft === null || !target.data) return false;
 
       setTabs((prev) =>
         prev.map((t) => (t.relPath === relPath ? { ...t, saving: true } : t)),
@@ -478,6 +478,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
             ),
           );
           onToast('保存已拦截：磁盘文件已被外部修改，请先决定重载或强制覆盖。', { tone: 'error' });
+          return false;
         } else {
           const savedContent = target.draft;
           const nextMtime = res.newMtimeMs ?? target.data.mtimeMs;
@@ -501,6 +502,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
           onToast(`已保存 ${relPath}`);
           onFileSaved?.();
           void refreshTreeAndBadges(showHidden);
+          return true;
         }
       } catch (err) {
         setTabs((prev) =>
@@ -509,6 +511,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
         onToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, {
           tone: 'error',
         });
+        return false;
       }
     },
     [onFileSaved, onToast, projectPath, refreshTreeAndBadges, showHidden, transport],
