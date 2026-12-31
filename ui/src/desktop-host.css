@@ -1,4 +1,4 @@
-/* 仅独立桌面入口 main.tsx 加载：铺满 Tauri 窗体容器；嵌入其他宿主时不加载本文件 */
+/* 仅独立桌面入口 main.tsx 加载：铺满 Tauri 窗体容器并预置三主题首帧底色防白闪；嵌入其他宿主时不加载本文件 */
 html,
 body,
 #root {
@@ -7,4 +7,17 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
+  background: var(--color-background-primary, #f8f4d8);
+}
+
+html[data-theme='dark'],
+html[data-theme='dark'] body,
+html[data-theme='dark'] #root {
+  background: var(--color-background-primary, #121418);
+}
+
+html[data-theme='clean_white'],
+html[data-theme='clean_white'] body,
+html[data-theme='clean_white'] #root {
+  background: #f8f9fb;
 }

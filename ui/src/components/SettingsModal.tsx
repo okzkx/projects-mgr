@@ -108,7 +108,7 @@ const THEME_CARD_SPECS: ThemeCardSpec[] = [
     id: 'light',
     title: '暖纸浅色',
     badge: '默认推荐',
-    desc: '低反光暖米画布配象牙白浮卡与深墨蓝主色，久看不刺眼',
+    desc: '暖米画布配象牙白浮卡',
     preview: {
       canvas: '#f8f4d8',
       topbar: '#f2eccd',
@@ -122,7 +122,7 @@ const THEME_CARD_SPECS: ThemeCardSpec[] = [
   {
     id: 'dark',
     title: '深色模式',
-    desc: '柔和炭黑画布配冷蓝高亮与低眩光层次，适合暗环境与夜间',
+    desc: '低眩光炭黑工作台',
     preview: {
       canvas: '#121418',
       topbar: '#16191f',
@@ -134,17 +134,17 @@ const THEME_CARD_SPECS: ThemeCardSpec[] = [
     },
   },
   {
-    id: 'warm_beige',
-    title: '米黄羊皮纸',
-    desc: '更温润柔和的羊皮纸纸感色板，长时间阅读文档与代码护眼',
+    id: 'clean_white',
+    title: '浅白模式',
+    desc: '清爽浅白配纯白浮卡',
     preview: {
-      canvas: '#fbf8ee',
-      topbar: '#f2ead6',
-      rail: '#f5efe0',
-      card: '#fdf9ed',
-      border: '#e1d6b8',
-      accent: '#1e6a9e',
-      text: '#252017',
+      canvas: '#f8f9fb',
+      topbar: '#f0f3f7',
+      rail: '#f2f4f8',
+      card: '#ffffff',
+      border: '#dce1e9',
+      accent: '#1f5fa6',
+      text: '#1a1d22',
     },
   },
 ];
@@ -1025,15 +1025,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         控制左侧项目监控栏展开状态及宽度（也可直接拖拽右侧分隔线或按 Ctrl+B 切换）。
                       </span>
                     </div>
-                    <div className="pm-ai-actions-row">
-                      <button
-                        type="button"
-                        className={`pm-btn ${sidebarCollapsed ? 'pm-btn-subtle' : 'pm-btn-primary'}`}
-                        onClick={onToggleSidebar}
-                      >
-                        {sidebarCollapsed ? '已收起（点击展开）' : '已展开（点击收起）'}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={!sidebarCollapsed}
+                      aria-label="展开左侧多项目监控栏"
+                      className={`pm-switch ${!sidebarCollapsed ? 'is-on' : ''}`}
+                      onClick={onToggleSidebar}
+                    >
+                      <span className="pm-switch-track">
+                        <span className="pm-switch-thumb" />
+                      </span>
+                      <span className="pm-switch-label">{sidebarCollapsed ? '已收起' : '已展开'}</span>
+                    </button>
                   </div>
 
                   {!sidebarCollapsed && (
@@ -1070,11 +1074,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <button
                       type="button"
-                      className={`pm-btn ${splitOpen ? 'pm-btn-primary' : 'pm-btn-subtle'}`}
+                      role="switch"
+                      aria-checked={splitOpen}
+                      aria-label="开启右侧文件分屏对照"
+                      className={`pm-switch ${splitOpen ? 'is-on' : ''}`}
                       disabled={!activeProjectPath}
                       onClick={onToggleSplit}
                     >
-                      {splitOpen ? '分屏已开启' : '开启分屏对照'}
+                      <span className="pm-switch-track">
+                        <span className="pm-switch-thumb" />
+                      </span>
+                      <span className="pm-switch-label">{splitOpen ? '已开启' : '未开启'}</span>
                     </button>
                   </div>
 
@@ -1088,11 +1098,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                       <button
                         type="button"
-                        className={`pm-btn ${chatDrawerOpen ? 'pm-btn-primary' : 'pm-btn-subtle'}`}
+                        role="switch"
+                        aria-checked={chatDrawerOpen}
+                        aria-label="展开右侧上下文 AI 对话抽屉"
+                        className={`pm-switch ${chatDrawerOpen ? 'is-on' : ''}`}
                         disabled={!activeProjectPath}
                         onClick={onToggleChatDrawer}
                       >
-                        {chatDrawerOpen ? '抽屉已展开' : '展开 AI 抽屉'}
+                        <span className="pm-switch-track">
+                          <span className="pm-switch-thumb" />
+                        </span>
+                        <span className="pm-switch-label">{chatDrawerOpen ? '已展开' : '已收起'}</span>
                       </button>
                     </div>
                   )}

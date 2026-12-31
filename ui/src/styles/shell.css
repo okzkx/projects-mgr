@@ -144,6 +144,10 @@
   gap: 14px;
 }
 
+.pm-root .pm-overview-inner > * {
+  flex-shrink: 0;
+}
+
 .pm-root .pm-ov-hero {
   padding: 16px 18px;
   border-radius: var(--radius-lg);
@@ -494,6 +498,10 @@
   gap: 2px;
 }
 
+.pm-root .pm-palette-list > * {
+  flex-shrink: 0;
+}
+
 .pm-root .pm-palette-item {
   width: 100%;
   display: flex;
@@ -754,6 +762,13 @@
   border-color: var(--border);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   font-weight: 600;
+}
+
+/* 浅白模式下激活 Tab、弹窗分段与弹层提亮为纯白微浮，与雾白底形成通透景深 */
+.pm-root[data-theme='clean_white'] .pm-topic-tab.is-active,
+.pm-root[data-theme='clean_white'] .pm-sort-menu,
+.pm-root[data-theme='clean_white'] .pm-modal-seg-btn.is-active {
+  background: var(--bg-surface);
 }
 
 /* 预留激活态 600 字重宽度，避免切换专题/总览时标签产生 1-2px 横向微抖 */
@@ -1220,6 +1235,10 @@
   padding: 0 6px;
 }
 
+.pm-root .pm-ps-card-list > * {
+  flex-shrink: 0;
+}
+
 .pm-root .pm-pc-card {
   --pc-bg: color-mix(in srgb, var(--bg-rail) 86%, var(--bg-elevated));
   --pc-rail: transparent;
@@ -1287,6 +1306,13 @@
   background: var(--pc-bg);
   border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.pm-root[data-theme='clean_white'] .pm-pc-card.is-active,
+.pm-root[data-theme='clean_white'] .pm-pc-card.is-active:hover,
+.pm-root[data-theme='clean_white'] .pm-pc-card.is-active:focus-within {
+  --pc-bg: color-mix(in srgb, var(--accent) 5%, var(--bg-surface));
+  background: var(--pc-bg);
 }
 
 .pm-root .pm-pc-card.is-active::before {
@@ -2088,6 +2114,14 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.pm-root .pm-modal-body > * {
+  flex-shrink: 0;
+}
+
+.pm-root .pm-confirm-modal {
+  width: min(440px, 92vw);
 }
 
 .pm-root .pm-input-row {

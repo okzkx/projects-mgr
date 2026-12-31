@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// 主题标识（默认清爽浅色对齐 agy-* 视觉，内置深色与米黄羊皮纸，向下兼容旧版 ui_state.json 键名）
+/// 主题标识（暖纸浅色默认、深色模式、清爽浅白模式；向下兼容旧版 `zed_warm_gray`/`zed_dark`/`warm_beige` 键名）
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeId {
@@ -11,19 +11,20 @@ pub enum ThemeId {
     Light,
     #[serde(alias = "zed_dark")]
     Dark,
-    WarmBeige,
+    #[serde(alias = "warm_beige")]
+    CleanWhite,
 }
 
 impl ThemeId {
     pub const fn all_presets() -> &'static [Self] {
-        &[Self::Light, Self::Dark, Self::WarmBeige]
+        &[Self::Light, Self::Dark, Self::CleanWhite]
     }
 
     pub const fn short_label(self) -> &'static str {
         match self {
             Self::Light => "暖纸浅色（默认）",
-            Self::Dark => "深色",
-            Self::WarmBeige => "米黄羊皮纸",
+            Self::Dark => "深色模式",
+            Self::CleanWhite => "浅白模式",
         }
     }
 
@@ -163,40 +164,40 @@ impl ThemePalette {
         }
     }
 
-    /// 米黄羊皮纸预设（延续 Zed 暖米黄高对比护眼体系）
-    pub const fn warm_beige() -> Self {
+    /// 浅白模式预设（极浅雾白顶栏/侧栏 + 素净浅白画布 + 纯白正向浮卡 + 深邃青蓝主色）
+    pub const fn clean_white() -> Self {
         Self {
-            id: ThemeId::WarmBeige,
-            name: "米黄羊皮纸",
+            id: ThemeId::CleanWhite,
+            name: "浅白模式",
 
-            bg_canvas: 0xFBF8EE,
-            bg_topbar: 0xF2EAD6,
-            bg_sidebar: 0xF5EFE0,
-            bg_statusbar: 0xEFE6CE,
-            bg_panel: 0xFFFDF7,
-            bg_card: 0xFDF9ED,
-            bg_card_hover: 0xF2E8CE,
-            bg_card_active: 0xEBDDBB,
-            bg_input: 0xFFFDF8,
-            bg_track: 0xE7DCC0,
-            bg_modal_backdrop: 0x262118,
+            bg_canvas: 0xF8F9FB,
+            bg_topbar: 0xF0F3F7,
+            bg_sidebar: 0xF2F4F8,
+            bg_statusbar: 0xEDF0F5,
+            bg_panel: 0xFFFFFF,
+            bg_card: 0xFFFFFF,
+            bg_card_hover: 0xF2F5F9,
+            bg_card_active: 0xE6EEF8,
+            bg_input: 0xFFFFFF,
+            bg_track: 0xDCE1E9,
+            bg_modal_backdrop: 0x0F172A,
 
-            border_subtle: 0xE1D6B8,
-            border_strong: 0xC4B288,
+            border_subtle: 0xE8ECF2,
+            border_strong: 0xDCE1E9,
 
-            text_primary: 0x252017,
-            text_secondary: 0x5A503E,
-            text_muted: 0x827660,
-            text_on_accent: 0xFFFDF8,
+            text_primary: 0x1A1D22,
+            text_secondary: 0x4F5664,
+            text_muted: 0x7B8392,
+            text_on_accent: 0xFFFFFF,
 
-            accent_primary: 0x1E6A9E,
-            accent_emerald: 0x157A55,
-            accent_amber: 0xA8600B,
-            accent_rose: 0xBE2A46,
-            accent_violet: 0x6A4CA8,
+            accent_primary: 0x1F5FA6,
+            accent_emerald: 0x157F56,
+            accent_amber: 0xB05A0C,
+            accent_rose: 0xC42B3C,
+            accent_violet: 0x6D47A8,
 
-            font_ui: "Segoe UI Variable",
-            font_mono: "Cascadia Code",
+            font_ui: "Inter Variable",
+            font_mono: "JetBrains Mono Variable",
         }
     }
 
@@ -204,7 +205,7 @@ impl ThemePalette {
         match id {
             ThemeId::Light => Self::light(),
             ThemeId::Dark => Self::dark(),
-            ThemeId::WarmBeige => Self::warm_beige(),
+            ThemeId::CleanWhite => Self::clean_white(),
         }
     }
 
@@ -251,13 +252,16 @@ mod tests {
         assert_eq!(ThemeId::default(), ThemeId::Light);
         assert_eq!(ThemePalette::default().id, ThemeId::Light);
 
-        // 向下兼容 GPUI 版 ui_state.json 主题名
+        // 向下兼容旧版 ui_state.json 主题名（含 warm_beige 无损映射到 clean_white）
         let legacy_gray: ThemeId = serde_json::from_str("\"zed_warm_gray\"").unwrap();
         let legacy_dark: ThemeId = serde_json::from_str("\"zed_dark\"").unwrap();
         let legacy_beige: ThemeId = serde_json::from_str("\"warm_beige\"").unwrap();
+        let clean_white: ThemeId = serde_json::from_str("\"clean_white\"").unwrap();
         assert_eq!(legacy_gray, ThemeId::Light);
         assert_eq!(legacy_dark, ThemeId::Dark);
-        assert_eq!(legacy_beige, ThemeId::WarmBeige);
+        assert_eq!(legacy_beige, ThemeId::CleanWhite);
+        assert_eq!(clean_white, ThemeId::CleanWhite);
+        assert_eq!(serde_json::to_string(&ThemeId::CleanWhite).unwrap(), "\"clean_white\"");
 
         for &id in ThemeId::all_presets() {
             let p = ThemePalette::for_id(id);

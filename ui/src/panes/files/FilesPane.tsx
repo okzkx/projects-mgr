@@ -50,6 +50,7 @@ export interface FilesPaneProps {
   onOpenInSplit?: (relPath: string, line?: number | null) => void;
   onOpenHostFile?: (relPath: string) => void;
   onFileSaved?: () => void;
+  onDirtyCountChange?: (dirtyCount: number) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
 }
@@ -83,6 +84,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   onOpenInSplit,
   onOpenHostFile,
   onFileSaved,
+  onDirtyCountChange,
   onAttachAiContext,
   onToast,
 }) => {
@@ -115,6 +117,26 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   rootEntriesRef.current = rootEntries;
   const gitBadgesRef = useRef<FilesGitBadgesDto | null>(gitBadges);
   gitBadgesRef.current = gitBadges;
+
+  // 实时同步未保存编辑器文件数，供桌面端关窗防误关守卫使用
+  useEffect(() => {
+    if (!onDirtyCountChange) return;
+    const dirtyCount = tabs.reduce((acc, t) => {
+      const dirty =
+        t.draft !== null &&
+        t.data?.content !== null &&
+        t.data?.content !== undefined &&
+        t.draft !== t.data.content;
+      return acc + (dirty ? 1 : 0);
+    }, 0);
+    onDirtyCountChange(dirtyCount);
+  }, [onDirtyCountChange, tabs]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyCountChange?.(0);
+    };
+  }, [onDirtyCountChange]);
 
   const loadDirectory = useCallback(
     async (relDir: string, hiddenFlag: boolean) => {

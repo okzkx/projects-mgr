@@ -28,8 +28,8 @@ interface StatusBarProps {
 
 const THEME_LABELS: Record<ThemeId, string> = {
   light: '暖纸浅色',
-  dark: '深色',
-  warm_beige: '米黄羊皮纸',
+  dark: '深色模式',
+  clean_white: '浅白模式',
 };
 
 function formatClock(tsMs: number | null): string {

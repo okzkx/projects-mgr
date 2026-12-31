@@ -49,6 +49,7 @@ import {
   DEFAULT_UI_ZOOM,
   UI_ZOOM_STEP,
   clampUiZoom,
+  normalizeThemeId,
   pathCompareKey,
   type ActiveTopic,
   type GitCloneJobDto,
@@ -165,6 +166,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsModalTab>(defaultSettingsTab);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [primaryDirtyFiles, setPrimaryDirtyFiles] = useState(0);
+  const [splitDirtyFiles, setSplitDirtyFiles] = useState(0);
+  const [closeGuardOpen, setCloseGuardOpen] = useState(false);
   const [activeWorkflowRun, setActiveWorkflowRun] = useState<ActiveWorkflowRunState | null>(null);
   const [lastWorkflowReq, setLastWorkflowReq] = useState<AiStartWorkflowReq | null>(null);
   const [preflightMissing, setPreflightMissing] = useState<{
@@ -183,6 +187,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   uiStateRef.current = uiState;
   const activeWorkflowRunRef = useRef<ActiveWorkflowRunState | null>(activeWorkflowRun);
   activeWorkflowRunRef.current = activeWorkflowRun;
+  const totalDirtyFiles = primaryDirtyFiles + splitDirtyFiles;
+  const totalDirtyFilesRef = useRef(totalDirtyFiles);
+  totalDirtyFilesRef.current = totalDirtyFiles;
 
   const pushToast = useCallback(
     (
@@ -225,9 +232,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [transport],
   );
 
-  // 同步文档 colorScheme（原生滚动条/表单控件与明暗主题一致）
+  // 同步文档 data-theme 与 colorScheme（确保首帧底色与原生滚动条/表单控件和主题一致）
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = uiState.theme_id;
     document.documentElement.style.colorScheme = uiState.theme_id === 'dark' ? 'dark' : 'light';
   }, [uiState.theme_id]);
 
@@ -259,6 +267,15 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     });
   }, [hostBridge]);
 
+  // 订阅桌面端关窗防误关守卫：干净态直接放行秒退，存在未保存文件改动时弹出应用内确认窗
+  useEffect(() => {
+    if (!hostBridge.canControlWindow || !hostBridge.subscribeWindowCloseGuard) return;
+    return hostBridge.subscribeWindowCloseGuard(
+      () => totalDirtyFilesRef.current > 0,
+      () => setCloseGuardOpen(true),
+    );
+  }, [hostBridge]);
+
   // 首次引导加载 + 订阅后端防抖文件监听推送
   useEffect(() => {
     let active = true;
@@ -283,7 +300,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         const resolvedTheme =
           !hostBridge.canToggleTheme && hostMode !== null
             ? hostMode
-            : (hostMode ?? boot.ui_state.theme_id);
+            : (hostMode ?? normalizeThemeId(boot.ui_state.theme_id));
         const narrowEmbedded =
           hostBridge.hostKind === 'agy' &&
           typeof window !== 'undefined' &&
@@ -1653,6 +1670,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               }
               onOpenHostFile={openHostFileHandler}
               onFileSaved={() => handleRefreshOne(activeProject.path)}
+              onDirtyCountChange={setPrimaryDirtyFiles}
               onAttachAiContext={attachContextHandler}
               onToast={pushToast}
             />
@@ -1843,6 +1861,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
                     }
                     onOpenHostFile={openHostFileHandler}
                     onFileSaved={() => handleRefreshOne(activeProject.path)}
+                    onDirtyCountChange={setSplitDirtyFiles}
                     onAttachAiContext={attachContextHandler}
                     onToast={pushToast}
                   />
@@ -1992,6 +2011,49 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         transport={transport}
         onClose={() => setShortcutsOpen(false)}
       />
+
+      {closeGuardOpen && (
+        <div
+          className="pm-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="未保存文件关闭确认"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setCloseGuardOpen(false);
+          }}
+        >
+          <div className="pm-modal pm-confirm-modal">
+            <div className="pm-modal-header">
+              <span className="pm-modal-title">还有未保存的文件改动</span>
+            </div>
+            <div className="pm-modal-body">
+              <div className="pm-stat-sub">
+                当前有 <strong>{totalDirtyFiles}</strong> 个已编辑的文件尚未保存（可在文件专题按{' '}
+                <kbd className="pm-kbd">Ctrl+S</kbd> 保存）。确定要放弃未保存的改动并关闭窗口吗？
+              </div>
+              <div className="pm-modal-footer-row">
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-subtle"
+                  onClick={() => setCloseGuardOpen(false)}
+                >
+                  留下来继续编辑
+                </button>
+                <button
+                  type="button"
+                  className="pm-btn pm-btn-danger-outline"
+                  onClick={() => {
+                    setCloseGuardOpen(false);
+                    void hostBridge.forceCloseWindow?.();
+                  }}
+                >
+                  放弃改动并关闭
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {preflightMissing && (
         <div className="pm-preflight-banner" role="alert">
