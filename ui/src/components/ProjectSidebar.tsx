@@ -8,6 +8,7 @@ import {
   type SidebarSort,
 } from '../types/workspace';
 import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { usePresence } from '../utils/usePresence';
 import {
   IconAlert,
   IconBranch,
@@ -33,6 +34,7 @@ interface ProjectSidebarProps {
   summaries: Record<string, ProjectSummary>;
   parentHints: Record<string, string>;
   selectedProjectPath: string | null;
+  recentlyAddedPath?: string | null;
   sort?: SidebarSort;
   refreshing: boolean;
   fetchingAll?: boolean;
@@ -42,6 +44,7 @@ interface ProjectSidebarProps {
   onChangeSort?: (sort: SidebarSort) => void;
   onResizeWidth: (width: number) => void;
   onResizeCommit: (width: number) => void;
+  onResizingChange?: (resizing: boolean) => void;
   onSelectProject: (path: string) => void;
   onSelectProjectToGit?: (path: string) => void;
   onSelectProjectToFixes?: (path: string) => void;
@@ -232,6 +235,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   summaries,
   parentHints,
   selectedProjectPath,
+  recentlyAddedPath = null,
   sort: controlledSort,
   refreshing,
   fetchingAll = false,
@@ -241,6 +245,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   onChangeSort,
   onResizeWidth,
   onResizeCommit,
+  onResizingChange,
   onSelectProject,
   onSelectProjectToGit,
   onSelectProjectToFixes,
@@ -268,6 +273,8 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   const [filterOpen, setFilterOpen] = useState(false);
   const [localSort, setLocalSort] = useState<SidebarSort>(controlledSort ?? 'default');
   const [sortOpen, setSortOpen] = useState(false);
+  const filterPresence = usePresence(filterOpen, 120);
+  const sortPresence = usePresence(sortOpen, 120);
   const [resizing, setResizing] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
@@ -289,8 +296,18 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         setFilterOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSortOpen(false);
+        setFilterOpen(false);
+      }
+    };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [sortOpen, filterOpen]);
 
   useEffect(() => {
@@ -300,6 +317,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   }, [searchOpen]);
 
   const selectedKey = pathCompareKey(selectedProjectPath);
+  const recentlyAddedKey = pathCompareKey(recentlyAddedPath);
 
   const fleetStats = useMemo(() => {
     let roadmap = 0;
@@ -412,6 +430,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     const startW = width;
     let latest = startW;
     setResizing(true);
+    onResizingChange?.(true);
 
     const onMove = (ev: PointerEvent) => {
       latest = Math.max(210, Math.min(440, Math.round(startW + (ev.clientX - startX))));
@@ -419,6 +438,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     };
     const onUp = () => {
       setResizing(false);
+      onResizingChange?.(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -566,8 +586,14 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               <IconFilter size={12} />
               {filter !== 'all' && <span className="pm-sb-action-dot" aria-hidden="true" />}
             </button>
-            {filterOpen && (
-              <div className="pm-sort-menu pm-filter-menu" role="menu" aria-label="按项目状态筛选">
+            {filterPresence.mounted && (
+              <div
+                className="pm-sort-menu pm-filter-menu"
+                data-state={filterPresence.dataState}
+                aria-hidden={filterPresence.dataState === 'exit' || undefined}
+                role="menu"
+                aria-label="按项目状态筛选"
+              >
                 <div className="pm-sort-menu-label">分类筛选</div>
                 {[
                   { id: 'all' as SidebarFilter, label: '全部', count: fleetStats.total, show: true },
@@ -675,8 +701,13 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             >
               <IconSort size={13} />
             </button>
-            {sortOpen && (
-              <div className="pm-sort-menu" role="menu">
+            {sortPresence.mounted && (
+              <div
+                className="pm-sort-menu"
+                data-state={sortPresence.dataState}
+                aria-hidden={sortPresence.dataState === 'exit' || undefined}
+                role="menu"
+              >
                 <div className="pm-sort-menu-label">排序方式（置顶始终最前）</div>
                 {SORT_DEFS.map((item) => (
                   <button
@@ -700,74 +731,80 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         </div>
       </div>
 
-      {/* 默认收起不占空间：仅在点击搜索图标或激活分类筛选时按需展开 */}
-      {(searchOpen || query || filter !== 'all') && (
-        <div className="pm-sb-controls">
-          {(searchOpen || query) && (
-            <div className="pm-ps-search-box">
-              <IconSearch size={12} className="pm-ps-search-icon" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                className="pm-ps-search-input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
+      {/* 默认收起不占空间：仅在点击搜索图标或激活分类筛选时按需 Grid 平滑展开 */}
+      <div
+        className="pm-grid-collapse"
+        data-open={searchOpen || Boolean(query) || filter !== 'all' ? 'true' : 'false'}
+        aria-hidden={!(searchOpen || query || filter !== 'all') || undefined}
+      >
+        <div className="pm-grid-collapse-inner">
+          <div className="pm-sb-controls">
+            {(searchOpen || query) && (
+              <div className="pm-ps-search-box">
+                <IconSearch size={12} className="pm-ps-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  className="pm-ps-search-input"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setQuery('');
+                      setSearchOpen(false);
+                    }
+                  }}
+                  placeholder="搜索项目、步骤或路径..."
+                  aria-label="搜索监控项目"
+                />
+                <button
+                  type="button"
+                  className="pm-icon-btn pm-ps-clear-btn"
+                  onClick={() => {
                     setQuery('');
                     setSearchOpen(false);
-                  }
-                }}
-                placeholder="搜索项目、步骤或路径..."
-                aria-label="搜索监控项目"
-              />
-              <button
-                type="button"
-                className="pm-icon-btn pm-ps-clear-btn"
-                onClick={() => {
-                  setQuery('');
-                  setSearchOpen(false);
-                }}
-                title="清空并收起搜索"
-                aria-label="关闭搜索"
-              >
-                <IconX size={11} />
-              </button>
-            </div>
-          )}
+                  }}
+                  title="清空并收起搜索"
+                  aria-label="关闭搜索"
+                >
+                  <IconX size={11} />
+                </button>
+              </div>
+            )}
 
-          {filter !== 'all' && (
-            <div className="pm-sb-active-filter">
-              <span>
-                分类：
-                <strong>
-                  {filter === 'has_steps'
-                    ? '路线图'
-                    : filter === 'active_steps'
-                      ? '进行中'
-                      : filter === 'has_fixes'
-                        ? '待修'
-                        : filter === 'dirty_git'
-                          ? '未提交'
-                          : '待同步'}
-                </strong>
-                <span className="pm-mono" style={{ marginLeft: 4 }}>
-                  ({visibleProjects.length})
+            {filter !== 'all' && (
+              <div className="pm-sb-active-filter">
+                <span>
+                  分类：
+                  <strong>
+                    {filter === 'has_steps'
+                      ? '路线图'
+                      : filter === 'active_steps'
+                        ? '进行中'
+                        : filter === 'has_fixes'
+                          ? '待修'
+                          : filter === 'dirty_git'
+                            ? '未提交'
+                            : '待同步'}
+                  </strong>
+                  <span className="pm-mono" style={{ marginLeft: 4 }}>
+                    ({visibleProjects.length})
+                  </span>
                 </span>
-              </span>
-              <button
-                type="button"
-                className="pm-icon-btn pm-ps-clear-btn"
-                onClick={() => setFilter('all')}
-                title="恢复显示全部项目"
-                aria-label="清除分类筛选"
-              >
-                <IconX size={11} />
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  className="pm-icon-btn pm-ps-clear-btn"
+                  onClick={() => setFilter('all')}
+                  title="恢复显示全部项目"
+                  aria-label="清除分类筛选"
+                >
+                  <IconX size={11} />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
 
       {/* Main Scrollable Project List */}
       <div className="pm-ps-scroll" onContextMenu={handleOpenSidebarBgMenu}>
@@ -810,6 +847,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               const key = pathCompareKey(proj.path);
               const sum = summaries[key];
               const isSelected = key === selectedKey;
+              const isRecentlyAdded = Boolean(recentlyAddedKey) && key === recentlyAddedKey;
               const hint = parentHints[key];
               const showParentHint = duplicateNames.has(proj.name.toLowerCase()) && Boolean(hint);
               const health = resolveCardHealth(sum);
@@ -900,7 +938,9 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
                   title={cardTooltip}
                   className={`pm-pc-card ${isSelected ? 'is-active' : ''} ${
                     proj.pinned ? 'is-pinned' : ''
-                  } ${health === 'missing' ? 'is-missing' : ''}`}
+                  } ${health === 'missing' ? 'is-missing' : ''} ${
+                    isRecentlyAdded ? 'pm-card-arriving pm-card-just-succeeded' : ''
+                  }`}
                   onClick={() => onSelectProject(proj.path)}
                   onContextMenu={(e) => {
                     const items = buildProjectContextMenuItems(proj, sum, {

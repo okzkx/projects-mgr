@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { HostBridge } from '../host/types';
 import type { ProjectsMgrTransport } from '../transport/types';
 import type {
@@ -28,6 +28,7 @@ import {
   clearAllFrontendSnapshots,
   invalidateProjectFrontendSnapshots,
 } from '../utils/topicSnapshotCache';
+import { usePresence, useTransientFlag } from '../utils/usePresence';
 import {
   IconCheck,
   IconCpu,
@@ -284,6 +285,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [cacheLoading, setCacheLoading] = useState(false);
   const [cacheClearing, setCacheClearing] = useState(false);
 
+  // 原地成功微确认反馈（保存配置 / 更新凭据 / 清空缓存）
+  const [profileSavedOk, triggerProfileSaved] = useTransientFlag(1400);
+  const [secretSavedOk, triggerSecretSaved] = useTransientFlag(1400);
+  const [cacheClearedScope, setCacheClearedScope] = useState<'current' | 'all' | null>(null);
+  const cacheClearedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (cacheClearedTimerRef.current !== null) {
+        window.clearTimeout(cacheClearedTimerRef.current);
+      }
+    };
+  }, []);
+
   const safeZoom = clampUiZoom(uiZoom);
   const zoomPercent = Math.round(safeZoom * 100);
   const safeSidebarWidth = Math.min(
@@ -317,6 +332,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           clearAllFrontendSnapshots();
           onToast('已清空全部跨平台共享缓存与前端快照');
         }
+        setCacheClearedScope(scope);
+        if (cacheClearedTimerRef.current !== null) {
+          window.clearTimeout(cacheClearedTimerRef.current);
+        }
+        cacheClearedTimerRef.current = window.setTimeout(() => {
+          cacheClearedTimerRef.current = null;
+          setCacheClearedScope(null);
+        }, 1400);
       } catch (err) {
         onToast(`清空共享缓存失败：${err instanceof Error ? err.message : String(err)}`, {
           tone: 'error',
@@ -451,6 +474,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       });
       setAiOverview(ov);
       setSelectedProfileId(form.id.trim());
+      triggerProfileSaved();
       onToast(setAsDefault ? '已保存 Profile 并设为默认' : '已保存 AI Profile');
     } catch (err) {
       onToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, { tone: 'error' });
@@ -472,6 +496,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (secretMode === 'dpapi_key') {
         setSecretInput('');
       }
+      triggerSecretSaved();
       onToast(
         secretMode === 'dpapi_key'
           ? '已通过 Windows DPAPI 加密保存 API Key（绝不落明文）'
@@ -656,12 +681,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     [hostBridge],
   );
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 155);
+  if (!mounted) return null;
 
   return (
-    <div className="pm-modal-backdrop" onClick={onClose}>
+    <div
+      className="pm-modal-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
+      onClick={onClose}
+    >
       <div
         className="pm-settings-card"
+        data-state={dataState}
         role="dialog"
         aria-modal="true"
         aria-label="开发平台统一设置面板"
@@ -767,6 +799,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </aside>
 
           <div className="pm-settings-content">
+            <div key={tab} className="pm-panel-enter pm-settings-tab-body">
             {tab === 'appearance' && (
               <>
                 <div className="pm-settings-page-head">
@@ -1362,11 +1395,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="pm-ai-actions-row">
                         <button
                           type="button"
-                          className="pm-btn"
+                          className={`pm-btn ${profileSavedOk ? 'pm-action-succeeded' : ''}`}
                           disabled={savingProfile}
                           onClick={() => void handleSaveProfile(false)}
                         >
-                          保存配置
+                          {profileSavedOk ? '✓ 已保存' : '保存配置'}
                         </button>
                         <button
                           type="button"
@@ -1454,11 +1487,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <div className="pm-ai-actions-row">
                             <button
                               type="button"
-                              className="pm-btn pm-btn-subtle"
+                              className={`pm-btn pm-btn-subtle ${
+                                secretSavedOk ? 'pm-action-succeeded' : ''
+                              }`}
                               disabled={savingProfile}
                               onClick={() => void handleSaveSecret()}
                             >
-                              更新安全凭据
+                              {secretSavedOk ? '✓ 凭据已更新' : '更新安全凭据'}
                             </button>
                             <span className="pm-ai-muted">
                               凭据密文仅保存在独立数据目录 secrets.dat，绝不写入项目仓库或日志。
@@ -1807,22 +1842,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {activeProjectPath && (
                         <button
                           type="button"
-                          className="pm-btn pm-btn-subtle"
+                          className={`pm-btn pm-btn-subtle ${
+                            cacheClearedScope === 'current' ? 'pm-action-succeeded' : ''
+                          }`}
                           disabled={cacheClearing}
                           onClick={() => void handleClearCache('current')}
                           title={`仅清理当前项目（${activeProjectPath}）的共享缓存分片`}
                         >
-                          清空当前项目缓存
+                          {cacheClearedScope === 'current' ? '✓ 已清空当前项目' : '清空当前项目缓存'}
                         </button>
                       )}
                       <button
                         type="button"
-                        className="pm-btn pm-btn-subtle"
+                        className={`pm-btn pm-btn-subtle ${
+                          cacheClearedScope === 'all' ? 'pm-action-succeeded' : ''
+                        }`}
                         disabled={cacheClearing}
                         onClick={() => void handleClearCache('all')}
                         title="清空本机所有项目的跨平台共享缓存，下次打开自动重建"
                       >
-                        {cacheClearing ? '清理中...' : '清空全部缓存'}
+                        {cacheClearing
+                          ? '清理中...'
+                          : cacheClearedScope === 'all'
+                            ? '✓ 已清空全部'
+                            : '清空全部缓存'}
                       </button>
                     </div>
                   </div>
@@ -1850,6 +1893,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </section>
               </>
             )}
+            </div>
           </div>
         </div>
       </div>

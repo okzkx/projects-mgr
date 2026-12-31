@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostBridge } from '../host/types';
 import type { ProjectsMgrTransport } from '../transport/types';
 import type { GitCloneJobDto } from '../types/workspace';
+import { usePresence, useSlidingIndicator } from '../utils/usePresence';
 import {
   IconChevronRight,
   IconFolderOpen,
@@ -99,11 +100,23 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   const localInputRef = useRef<HTMLInputElement | null>(null);
   const cloneUrlInputRef = useRef<HTMLInputElement | null>(null);
   const logBoxRef = useRef<HTMLPreElement | null>(null);
+  const tabsRailRef = useRef<HTMLDivElement | null>(null);
   const pickControllerRef = useRef<AbortController | null>(null);
   const handledJobDoneRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+  const wasOpenRef = useRef(false);
+  const isCloningRef = useRef(false);
 
   const isCloning = cloneJob?.status === 'running';
+  isCloningRef.current = isCloning;
   const modalBusy = busy || isCloning;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const derivedFolder = useMemo(() => deriveFolderNameFromUrl(cloneUrl), [cloneUrl]);
   const effectiveFolderName = folderNameTouched ? folderName.trim() : derivedFolder;
@@ -112,18 +125,21 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
     [effectiveFolderName, parentDir],
   );
 
-  // 打开弹窗时初始化页签与智能默认父目录
+  // 仅在弹窗由关闭转为打开的边沿初始化页签与智能默认父目录，避免克隆结束瞬间被误切回本地页签
   useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
     if (!open) {
       pickControllerRef.current?.abort();
       pickControllerRef.current = null;
       setPicking(false);
       return;
     }
+    if (!justOpened) return;
     setMode(initialMode);
     setError(null);
     setCancellingClone(false);
-    if (!isCloning) {
+    if (!isCloningRef.current) {
       setCloneJob(null);
       handledJobDoneRef.current = null;
     }
@@ -131,7 +147,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
       if (prev.trim()) return prev;
       return readStoredCloneParent() || defaultCloneParentDir || '';
     });
-  }, [defaultCloneParentDir, initialMode, isCloning, open]);
+  }, [defaultCloneParentDir, initialMode, open]);
 
   // 切换模式时聚焦主输入框
   useEffect(() => {
@@ -183,22 +199,24 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   // 轮询后台非阻塞克隆任务（260ms 刷新阶段与进度条）
   useEffect(() => {
     if (!cloneJob || cloneJob.status !== 'running') return;
-    let disposed = false;
+    let pollStopped = false;
     const jobId = cloneJob.jobId;
 
     const timer = window.setInterval(() => {
       void transport
         .cloneRepoStatus(jobId)
         .then((next) => {
-          if (disposed) return;
+          if (pollStopped || !isMountedRef.current) return;
           setCloneJob(next);
           if (next.status !== 'running') {
+            pollStopped = true;
+            window.clearInterval(timer);
             setCancellingClone(false);
             if (next.status === 'succeeded' && handledJobDoneRef.current !== next.jobId) {
               handledJobDoneRef.current = next.jobId;
               void onClonedProject(next)
                 .then(() => {
-                  if (!disposed) {
+                  if (isMountedRef.current) {
                     setCloneUrl('');
                     setFolderName('');
                     setFolderNameTouched(false);
@@ -208,7 +226,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   }
                 })
                 .catch((err) => {
-                  if (!disposed) {
+                  if (isMountedRef.current) {
                     setError(err instanceof Error ? err.message : String(err));
                   }
                 });
@@ -218,19 +236,24 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           }
         })
         .catch((err) => {
-          if (!disposed) {
+          if (!pollStopped && isMountedRef.current) {
             setError(err instanceof Error ? err.message : String(err));
           }
         });
     }, 260);
 
     return () => {
-      disposed = true;
+      pollStopped = true;
       window.clearInterval(timer);
     };
   }, [cloneJob, onClonedProject, onClose, transport]);
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 155);
+  const tabIndicator = useSlidingIndicator(tabsRailRef, '.pm-modal-seg-btn.is-active', [
+    mode,
+    mounted,
+  ]);
+  if (!mounted) return null;
 
   const handlePickFolder = async (target: 'local' | 'cloneParent') => {
     if (modalBusy) return;
@@ -328,6 +351,8 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   return (
     <div
       className="pm-modal-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'local' ? '添加本地项目' : '克隆 Git 仓库'}
@@ -335,7 +360,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
         if (e.target === e.currentTarget && !modalBusy) onClose();
       }}
     >
-      <div className="pm-modal pm-add-modal">
+      <div className="pm-modal pm-add-modal" data-state={dataState}>
         <div className="pm-modal-header">
           <div className="pm-modal-head-left">
             <span className="pm-modal-title">
@@ -354,38 +379,56 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           </button>
         </div>
 
-        <div className="pm-modal-tabs-bar" role="tablist" aria-label="添加项目方式">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'local'}
-            className={`pm-modal-seg-btn ${mode === 'local' ? 'is-active' : ''}`}
-            disabled={isCloning}
-            onClick={() => {
-              setError(null);
-              setMode('local');
-            }}
+        <div className="pm-modal-tabs-bar">
+          <div
+            ref={tabsRailRef}
+            className={`pm-modal-tabs-rail ${tabIndicator.visible ? 'has-indicator' : ''}`}
+            role="tablist"
+            aria-label="添加项目方式"
           >
-            <IconPlus size={12} />
-            <span>添加本地项目</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'clone'}
-            className={`pm-modal-seg-btn ${mode === 'clone' ? 'is-active' : ''}`}
-            disabled={isCloning}
-            onClick={() => {
-              setError(null);
-              setMode('clone');
-            }}
-          >
-            <IconGitClone size={12} />
-            <span>克隆 Git 仓库</span>
-          </button>
+            {tabIndicator.visible && (
+              <span
+                className={`pm-tab-indicator ${tabIndicator.animated ? 'is-animated' : ''}`}
+                style={{
+                  width: tabIndicator.width,
+                  transform: `translateX(${tabIndicator.left}px)`,
+                }}
+                aria-hidden="true"
+              />
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'local'}
+              className={`pm-modal-seg-btn ${mode === 'local' ? 'is-active' : ''}`}
+              disabled={isCloning}
+              onClick={() => {
+                setError(null);
+                setMode('local');
+              }}
+            >
+              <IconPlus size={12} />
+              <span>添加本地项目</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'clone'}
+              className={`pm-modal-seg-btn ${mode === 'clone' ? 'is-active' : ''}`}
+              disabled={isCloning}
+              onClick={() => {
+                setError(null);
+                setMode('clone');
+              }}
+            >
+              <IconGitClone size={12} />
+              <span>克隆 Git 仓库</span>
+            </button>
+          </div>
         </div>
 
         <div className="pm-modal-body">
+          <div key={mode} className="pm-panel-enter">
           {mode === 'local' ? (
             <form className="pm-modal-form" onSubmit={handleSubmitSingle}>
               <div className="pm-stat-sub">
@@ -635,6 +678,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
               </div>
             </form>
           )}
+          </div>
 
           {error && <div className="pm-inline-error">{error}</div>}
         </div>

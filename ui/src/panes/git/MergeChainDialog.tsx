@@ -4,6 +4,7 @@ import type {
   GitMergeChainPreviewDto,
   GitRepoOverviewDto,
 } from '../../types/git';
+import { usePresence, useRetainedValue } from '../../utils/usePresence';
 import { IconBranch, IconMerge, IconX } from './GitIcons';
 
 export interface MergeChainCutoff {
@@ -110,9 +111,11 @@ export const MergeChainDialog: React.FC<MergeChainDialogProps> = ({
     void fetchPreview();
   }, [fetchPreview, open]);
 
-  if (!open || !overview) return null;
+  const { mounted, dataState } = usePresence(open && Boolean(overview), 155);
+  const displayOverview = useRetainedValue(overview);
+  if (!mounted || !displayOverview) return null;
 
-  const effectiveSource = preview?.sourceBranch || overview.branch;
+  const effectiveSource = preview?.sourceBranch || displayOverview.branch;
   const effectiveTarget = target || preview?.detectedBase || '';
   const effectiveDeleteSource = Boolean(preview?.canDeleteSource && deleteSource);
   const effectivePushTarget = Boolean(preview?.pushRemote && pushTarget);
@@ -145,6 +148,8 @@ export const MergeChainDialog: React.FC<MergeChainDialogProps> = ({
   return (
     <div
       className="mc-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
       role="dialog"
       aria-modal="true"
       aria-label="Merge Chain 分支合并"
@@ -152,7 +157,7 @@ export const MergeChainDialog: React.FC<MergeChainDialogProps> = ({
         if (e.target === e.currentTarget && !running) onClose();
       }}
     >
-      <div className="mc-card">
+      <div className="mc-card" data-state={dataState}>
         <div className="mc-header">
           <div className="mc-title-wrap">
             <IconMerge size={14} className="mc-title-icon" />
@@ -210,7 +215,7 @@ export const MergeChainDialog: React.FC<MergeChainDialogProps> = ({
             <span className="mc-field-label">截止提交</span>
             <div className="mc-cutoff-val">
               <span className="mc-sha-chip mono">
-                {preview?.cutoffShort || activeCutoff?.shortHash || overview.headHash}
+                {preview?.cutoffShort || activeCutoff?.shortHash || displayOverview.headHash}
               </span>
               <span
                 className="mc-cutoff-subj"

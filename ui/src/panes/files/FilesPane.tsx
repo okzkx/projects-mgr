@@ -14,6 +14,7 @@ import {
   getCachedFilesRootSnapshot,
   setCachedFilesRootSnapshot,
 } from '../../utils/topicSnapshotCache';
+import { usePresence, useRetainedValue } from '../../utils/usePresence';
 import {
   IconClose,
   IconEye,
@@ -104,6 +105,11 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   const [promptDialog, setPromptDialog] = useState<PromptDialogState | null>(null);
   const [promptInput, setPromptInput] = useState('');
   const [promptBusy, setPromptBusy] = useState(false);
+  const { mounted: promptMounted, dataState: promptState } = usePresence(
+    Boolean(promptDialog),
+    150,
+  );
+  const activePrompt = useRetainedValue(promptDialog);
 
   const lastProjectKeyRef = useRef<string>('');
   const expandedRef = useRef<Set<string>>(expandedDirs);
@@ -448,9 +454,9 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   );
 
   const handleSaveTab = useCallback(
-    async (relPath: string, forceOverwrite = false) => {
+    async (relPath: string, forceOverwrite = false): Promise<boolean> => {
       const target = tabsRef.current.find((t) => t.relPath === relPath);
-      if (!target || target.draft === null || !target.data) return;
+      if (!target || target.draft === null || !target.data) return false;
 
       setTabs((prev) =>
         prev.map((t) => (t.relPath === relPath ? { ...t, saving: true } : t)),
@@ -472,6 +478,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
             ),
           );
           onToast('保存已拦截：磁盘文件已被外部修改，请先决定重载或强制覆盖。', { tone: 'error' });
+          return false;
         } else {
           const savedContent = target.draft;
           const nextMtime = res.newMtimeMs ?? target.data.mtimeMs;
@@ -495,6 +502,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
           onToast(`已保存 ${relPath}`);
           onFileSaved?.();
           void refreshTreeAndBadges(showHidden);
+          return true;
         }
       } catch (err) {
         setTabs((prev) =>
@@ -503,6 +511,7 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
         onToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, {
           tone: 'error',
         });
+        return false;
       }
     },
     [onFileSaved, onToast, projectPath, refreshTreeAndBadges, showHidden, transport],
@@ -814,22 +823,34 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
         }}
       />
 
-      {promptDialog && (
-        <div className="files-modal-backdrop" onClick={() => setPromptDialog(null)}>
+      {promptMounted && activePrompt && (
+        <div
+          className="files-modal-backdrop"
+          data-state={promptState}
+          aria-hidden={promptState === 'exit' || undefined}
+          onClick={() => setPromptDialog(null)}
+        >
           <form
             className="files-prompt-modal"
+            data-state={promptState}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setPromptDialog(null);
+              }
+            }}
             onSubmit={(e) => void submitPrompt(e)}
           >
             <h4 className="files-prompt-title">
-              {promptDialog.mode === 'create_file'
+              {activePrompt.mode === 'create_file'
                 ? '新建文件'
-                : promptDialog.mode === 'create_folder'
+                : activePrompt.mode === 'create_folder'
                   ? '新建文件夹'
                   : '重命名'}
             </h4>
-            {promptDialog.parentRelDir && (
-              <div className="files-prompt-hint">父目录：{promptDialog.parentRelDir}</div>
+            {activePrompt.parentRelDir && (
+              <div className="files-prompt-hint">父目录：{activePrompt.parentRelDir}</div>
             )}
             <input
               autoFocus

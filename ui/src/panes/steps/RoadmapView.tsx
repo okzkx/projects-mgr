@@ -1,10 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { StepStatusKey, StepsStepDto, StepsWorkspaceDto } from '../../types/steps';
+import { prefersReducedMotion, useTransientFlag } from '../../utils/usePresence';
 import {
   IconBook,
   IconBranch,
   IconCheck,
-  IconChevronDown,
   IconChevronRight,
   IconCommit,
 } from './StepsIcons';
@@ -51,7 +51,27 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
   onJumpToGitCommit,
 }) => {
   const [filter, setFilter] = useState<StatusFilter>('all');
+  const [milestoneJustAchieved, triggerMilestoneAchieved] = useTransientFlag(1200);
+  const prevMilestoneRef = useRef<{ rootKey: string; allDone: boolean } | null>(null);
   const { stats, steps } = workspace;
+
+  const isAllSegmentsDone = stats.totalSegments > 0 && stats.progressPct >= 100;
+
+  // 严格边沿触发：仅当同一项目从「未满 100%」实时跃迁到「100%」时触发一次里程碑扫光，绝不在冷启动/切项目/刷新时误触发
+  useEffect(() => {
+    const rootKey = workspace.rootPath.trim().toLowerCase();
+    const prev = prevMilestoneRef.current;
+    if (
+      prev &&
+      prev.rootKey === rootKey &&
+      !prev.allDone &&
+      isAllSegmentsDone &&
+      !prefersReducedMotion()
+    ) {
+      triggerMilestoneAchieved();
+    }
+    prevMilestoneRef.current = { rootKey, allDone: isAllSegmentsDone };
+  }, [isAllSegmentsDone, triggerMilestoneAchieved, workspace.rootPath]);
 
   const doneRatio =
     stats.totalSegments > 0 ? (stats.completedSegments / stats.totalSegments) * 100 : 0;
@@ -249,7 +269,9 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
             <h2 className="hero-title">{workspace.title || '开发目标实现步骤'}</h2>
           </div>
           <div className="hero-ratio">
-            <span className="hero-pct mono">{stats.progressPct}%</span>
+            <span className={`hero-pct mono ${milestoneJustAchieved ? 'is-just-achieved' : ''}`}>
+              {stats.progressPct}%
+            </span>
             <span className="hero-ratio-sub mono">
               {stats.completedSteps}/{stats.totalSteps} 步 · {stats.completedSegments}/
               {stats.totalSegments} 段
@@ -258,7 +280,12 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
         </div>
 
         <div className="progress-track" aria-label={`总体进度 ${stats.progressPct}%`}>
-          <div className="progress-seg progress-done" style={{ width: `${doneRatio}%` }} />
+          <div
+            className={`progress-seg progress-done ${
+              milestoneJustAchieved ? 'is-milestone-complete' : ''
+            }`}
+            style={{ width: `${doneRatio}%` }}
+          />
           <div className="progress-seg progress-active" style={{ width: `${activeRatio}%` }} />
         </div>
 
@@ -396,12 +423,12 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 onClick={onToggleCompletedFold}
               >
                 <div className="fold-main">
-                  <span className="fold-chevron">
-                    {completedFoldExpanded ? (
-                      <IconChevronDown size={13} />
-                    ) : (
-                      <IconChevronRight size={13} />
-                    )}
+                  <span
+                    className={`fold-chevron pm-rotate-chevron ${
+                      completedFoldExpanded ? 'is-open' : ''
+                    }`}
+                  >
+                    <IconChevronRight size={13} />
                   </span>
                   <span className="fold-label">已收官步骤</span>
                   <span className="fold-range mono">
@@ -419,13 +446,20 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 <span className="fold-action">{completedFoldExpanded ? '收起' : '展开'}</span>
               </button>
             </div>
-            {completedFoldExpanded &&
-              completedLeading.map((step, idx) =>
-                renderStepRow(
-                  step,
-                  remainingSteps.length === 0 && idx === completedLeading.length - 1,
-                ),
-              )}
+            <div
+              className="pm-grid-collapse"
+              data-open={completedFoldExpanded ? 'true' : 'false'}
+              aria-hidden={!completedFoldExpanded || undefined}
+            >
+              <div className="pm-grid-collapse-inner">
+                {completedLeading.map((step, idx) =>
+                  renderStepRow(
+                    step,
+                    remainingSteps.length === 0 && idx === completedLeading.length - 1,
+                  ),
+                )}
+              </div>
+            </div>
           </>
         )}
 

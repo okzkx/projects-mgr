@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ProjectsMgrTransport } from '../../transport/types';
 import type { FilesFuzzyMatchDto } from '../../types/files';
+import { usePresence } from '../../utils/usePresence';
 import { IconClose, IconSearch } from './FilesIcons';
 
 interface QuickOpenModalProps {
@@ -51,7 +52,8 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
     };
   }, [open, query, repoPath, transport]);
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 140);
+  if (!mounted) return null;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -71,8 +73,14 @@ export const QuickOpenModal: React.FC<QuickOpenModalProps> = ({
   };
 
   return (
-    <div className="files-modal-backdrop" onClick={onClose} onKeyDown={handleKeyDown}>
-      <div className="files-quick-modal" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="files-modal-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
+      onClick={onClose}
+      onKeyDown={handleKeyDown}
+    >
+      <div className="files-quick-modal" data-state={dataState} onClick={(e) => e.stopPropagation()}>
         <div className="files-quick-head">
           <IconSearch size={14} className="fsp-icon" />
           <input

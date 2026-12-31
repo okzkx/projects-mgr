@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { ShortcutProfile } from '../host/types';
 import type { ProjectsMgrTransport } from '../transport/types';
 import type { ShortcutEntryDto } from '../types/navigation';
+import { usePresence } from '../utils/usePresence';
 
 interface ShortcutsModalProps {
   open: boolean;
@@ -48,12 +49,19 @@ export const ShortcutsModal: React.FC<ShortcutsModalProps> = ({
     return Array.from(map.entries());
   }, [items]);
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 155);
+  if (!mounted) return null;
 
   return (
-    <div className="pm-modal-backdrop" onClick={onClose}>
+    <div
+      className="pm-modal-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
+      onClick={onClose}
+    >
       <div
         className="pm-shortcuts-card"
+        data-state={dataState}
         role="dialog"
         aria-modal="true"
         aria-label="全局快捷键速查表"

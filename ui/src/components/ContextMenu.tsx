@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { usePresence, useRetainedValue } from '../utils/usePresence';
 
 export type ContextMenuEntry =
   | {
@@ -148,9 +149,12 @@ export const ContextMenuProvider: React.FC<{
   onFallbackContextMenu?: (e: React.MouseEvent) => ContextMenuEntry[] | null | undefined;
 }> = ({ children, onFallbackContextMenu }) => {
   const [menu, setMenu] = useState<OpenMenuState | null>(null);
-  const [pos, setPos] = useState<{ left: number; top: number; ready: boolean }>({
+  const { mounted, dataState } = usePresence(Boolean(menu), 115);
+  const displayMenu = useRetainedValue(menu);
+  const [pos, setPos] = useState<{ left: number; top: number; origin: string; ready: boolean }>({
     left: 0,
     top: 0,
+    origin: 'top left',
     ready: false,
   });
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
@@ -171,7 +175,7 @@ export const ContextMenuProvider: React.FC<{
       return;
     }
     setActiveItemId(null);
-    setPos({ left: e.clientX, top: e.clientY, ready: false });
+    setPos({ left: e.clientX, top: e.clientY, origin: 'top left', ready: false });
     setMenu({
       x: e.clientX,
       y: e.clientY,
@@ -197,9 +201,12 @@ export const ContextMenuProvider: React.FC<{
 
     let left = menu.x;
     let top = menu.y;
+    let flipX = false;
+    let flipY = false;
 
     if (left + rect.width > vw - pad) {
       left = menu.x - rect.width;
+      flipX = true;
     }
     if (left + rect.width > vw - pad) {
       left = vw - rect.width - pad;
@@ -208,13 +215,15 @@ export const ContextMenuProvider: React.FC<{
 
     if (top + rect.height > vh - pad) {
       top = menu.y - rect.height;
+      flipY = true;
     }
     if (top + rect.height > vh - pad) {
       top = vh - rect.height - pad;
     }
     top = Math.max(pad, top);
 
-    setPos({ left: Math.round(left), top: Math.round(top), ready: true });
+    const origin = `${flipY ? 'bottom' : 'top'} ${flipX ? 'right' : 'left'}`;
+    setPos({ left: Math.round(left), top: Math.round(top), origin, ready: true });
   }, [menu]);
 
   // 外部点击、滚轮/滚动、窗口失焦、尺寸变化与键盘导航
@@ -347,19 +356,27 @@ export const ContextMenuProvider: React.FC<{
       <div className="pm-ctx-surface" onContextMenu={handleSurfaceContextMenu}>
         {children}
       </div>
-      {menu && (
+      {mounted && displayMenu && (
         <div
           ref={menuRef}
-          className={`pm-ctx-menu ${pos.ready ? 'is-ready' : ''}`}
+          className="pm-ctx-menu"
+          data-state={dataState === 'exit' ? 'exit' : pos.ready ? dataState : 'enter'}
+          aria-hidden={dataState === 'exit' || undefined}
           role="menu"
-          aria-label={menu.ariaLabel}
-          style={{ left: pos.left, top: pos.top }}
+          aria-label={displayMenu.ariaLabel}
+          style={
+            {
+              left: pos.left,
+              top: pos.top,
+              '--pop-origin': pos.origin,
+            } as React.CSSProperties
+          }
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
           }}
         >
-          {menu.items.map((entry) => {
+          {displayMenu.items.map((entry) => {
             if (entry.kind === 'header') {
               return (
                 <div key={entry.id} className="pm-ctx-header" role="presentation">

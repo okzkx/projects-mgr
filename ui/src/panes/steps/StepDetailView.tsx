@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { copyTextToClipboard } from '../../components/ContextMenu';
 import type { ProjectsMgrTransport } from '../../transport/types';
 import type { ChatContextChipInput } from '../../types/ai';
 import type {
@@ -12,7 +13,7 @@ import { renderInlineMarkdownSafe, renderMarkdownSafe } from './markdown';
 import {
   IconBook,
   IconBranch,
-  IconChevronDown,
+  IconCheck,
   IconChevronRight,
   IconCommit,
   IconCopy,
@@ -76,6 +77,7 @@ const SegmentCard: React.FC<{
   onJumpToGitCommit?: (oid: string) => void;
   onRunStepWorkflow?: (kind: 'step_work' | 'step_finish', targetId: string, title: string) => void;
   onAttachAiContext?: (chip: ChatContextChipInput) => void;
+  copiedSha: string | null;
   onCopySha: (sha: string) => void;
 }> = ({
   seg,
@@ -87,6 +89,7 @@ const SegmentCard: React.FC<{
   onJumpToGitCommit,
   onRunStepWorkflow,
   onAttachAiContext,
+  copiedSha,
   onCopySha,
 }) => {
   const [expandedTaskCommits, setExpandedTaskCommits] = useState<Record<string, boolean>>({});
@@ -130,8 +133,8 @@ const SegmentCard: React.FC<{
       }`}
     >
       <button type="button" className="seg-card-head" onClick={onToggle}>
-        <span className="seg-expand-icon">
-          {expanded ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+        <span className={`seg-expand-icon pm-rotate-chevron ${expanded ? 'is-open' : ''}`}>
+          <IconChevronRight size={13} />
         </span>
         <span className="seg-id mono">{seg.id}</span>
         <span className="seg-name" title={seg.title}>
@@ -184,15 +187,28 @@ const SegmentCard: React.FC<{
         <span className={`seg-badge seg-badge-${seg.status}`}>{seg.statusLabel}</span>
       </button>
 
-      {!expanded && seg.summary && (
+      {seg.summary && (
         <div
-          className="seg-preview-summary"
-          dangerouslySetInnerHTML={{ __html: summaryHtml }}
-        />
+          className="pm-grid-collapse"
+          data-open={!expanded ? 'true' : 'false'}
+          aria-hidden={expanded || undefined}
+        >
+          <div className="pm-grid-collapse-inner">
+            <div
+              className="seg-preview-summary"
+              dangerouslySetInnerHTML={{ __html: summaryHtml }}
+            />
+          </div>
+        </div>
       )}
 
-      {expanded && (
-        <div className="seg-body">
+      <div
+        className="pm-grid-collapse"
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded || undefined}
+      >
+        <div className="pm-grid-collapse-inner">
+          <div className="seg-body">
           {/* Optional Git Trace Bar */}
           {showGitBar && seg.git && (
             <div
@@ -236,11 +252,21 @@ const SegmentCard: React.FC<{
                       </button>
                       <button
                         type="button"
-                        className="git-copy-mini-btn"
-                        title={`复制合入提交 SHA：${seg.git.mergedShortOid}`}
+                        className={`git-copy-mini-btn ${
+                          copiedSha === seg.git.mergedShortOid ? 'pm-action-succeeded' : ''
+                        }`}
+                        title={
+                          copiedSha === seg.git.mergedShortOid
+                            ? '已复制提交号'
+                            : `复制合入提交 SHA：${seg.git.mergedShortOid}`
+                        }
                         onClick={() => onCopySha(seg.git!.mergedShortOid!)}
                       >
-                        <IconCopy size={10} />
+                        {copiedSha === seg.git.mergedShortOid ? (
+                          <IconCheck size={10} />
+                        ) : (
+                          <IconCopy size={10} />
+                        )}
                       </button>
                     </>
                   )}
@@ -271,12 +297,18 @@ const SegmentCard: React.FC<{
               )}
               {hasExtraPlanDetail && (
                 <>
-                  {extraPlanOpen && (
-                    <div
-                      className="seg-kv-extra md-body md-compact"
-                      dangerouslySetInnerHTML={{ __html: planMdHtml }}
-                    />
-                  )}
+                  <div
+                    className="pm-grid-collapse"
+                    data-open={extraPlanOpen ? 'true' : 'false'}
+                    aria-hidden={!extraPlanOpen || undefined}
+                  >
+                    <div className="pm-grid-collapse-inner">
+                      <div
+                        className="seg-kv-extra md-body md-compact"
+                        dangerouslySetInnerHTML={{ __html: planMdHtml }}
+                      />
+                    </div>
+                  </div>
                   <button
                     type="button"
                     className="seg-kv-more-btn"
@@ -453,11 +485,11 @@ const SegmentCard: React.FC<{
                                   {primaryCommit.shortOid.slice(0, 7)}
                                   {extraCommits > 0 ? ` +${extraCommits}` : ''}
                                 </span>
-                                {isCommitOpen ? (
-                                  <IconChevronDown size={10} />
-                                ) : (
+                                <span
+                                  className={`pm-rotate-chevron ${isCommitOpen ? 'is-open' : ''}`}
+                                >
                                   <IconChevronRight size={10} />
-                                )}
+                                </span>
                               </button>
                               {onJumpToGitCommit && (
                                 <button
@@ -483,61 +515,79 @@ const SegmentCard: React.FC<{
                         </div>
                       </div>
 
-                      {isCommitOpen && commits.length > 0 && (
-                        <div className="task-commit-drawer">
-                          {commits.map((c) => (
-                            <div key={c.oid} className="commit-msg-card">
-                              <div className="commit-msg-head">
-                                <button
-                                  type="button"
-                                  className="commit-msg-sha is-clickable mono"
-                                  title={`在 Git 管理中查看提交 ${c.shortOid} 的改动与 Diff`}
-                                  onClick={() =>
-                                    onJumpToGitCommit
-                                      ? onJumpToGitCommit(c.oid)
-                                      : onCopySha(c.shortOid)
-                                  }
-                                >
-                                  {c.shortOid.slice(0, 7)}
-                                </button>
-                                <span className="commit-msg-subject" title={c.subject}>
-                                  {c.subject}
-                                </span>
-                                {c.dateShort && (
-                                  <span className="commit-msg-time muted-tiny mono">
-                                    {c.dateShort}
-                                  </span>
-                                )}
-                                {onJumpToGitCommit && (
-                                  <button
-                                    type="button"
-                                    className="commit-msg-git-btn"
-                                    onClick={() => onJumpToGitCommit(c.oid)}
-                                  >
-                                    看 Diff →
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="git-copy-mini-btn"
-                                  title={`复制提交 ${c.shortOid}`}
-                                  onClick={() => onCopySha(c.shortOid)}
-                                >
-                                  <IconCopy size={10} />
-                                </button>
-                              </div>
-                              {c.body && c.body.trim() ? (
-                                <div
-                                  className="commit-msg-body md-body md-compact"
-                                  dangerouslySetInnerHTML={{
-                                    __html: renderMarkdownSafe(c.body).html,
-                                  }}
-                                />
-                              ) : (
-                                <div className="commit-msg-empty">仅单行提交标题（无正文说明）</div>
-                              )}
+                      {commits.length > 0 && (
+                        <div
+                          className="pm-grid-collapse"
+                          data-open={isCommitOpen ? 'true' : 'false'}
+                          aria-hidden={!isCommitOpen || undefined}
+                        >
+                          <div className="pm-grid-collapse-inner">
+                            <div className="task-commit-drawer">
+                              {commits.map((c) => (
+                                <div key={c.oid} className="commit-msg-card">
+                                  <div className="commit-msg-head">
+                                    <button
+                                      type="button"
+                                      className="commit-msg-sha is-clickable mono"
+                                      title={`在 Git 管理中查看提交 ${c.shortOid} 的改动与 Diff`}
+                                      onClick={() =>
+                                        onJumpToGitCommit
+                                          ? onJumpToGitCommit(c.oid)
+                                          : onCopySha(c.shortOid)
+                                      }
+                                    >
+                                      {c.shortOid.slice(0, 7)}
+                                    </button>
+                                    <span className="commit-msg-subject" title={c.subject}>
+                                      {c.subject}
+                                    </span>
+                                    {c.dateShort && (
+                                      <span className="commit-msg-time muted-tiny mono">
+                                        {c.dateShort}
+                                      </span>
+                                    )}
+                                    {onJumpToGitCommit && (
+                                      <button
+                                        type="button"
+                                        className="commit-msg-git-btn"
+                                        onClick={() => onJumpToGitCommit(c.oid)}
+                                      >
+                                        看 Diff →
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className={`git-copy-mini-btn ${
+                                        copiedSha === c.shortOid ? 'pm-action-succeeded' : ''
+                                      }`}
+                                      title={
+                                        copiedSha === c.shortOid
+                                          ? '已复制提交号'
+                                          : `复制提交 ${c.shortOid}`
+                                      }
+                                      onClick={() => onCopySha(c.shortOid)}
+                                    >
+                                      {copiedSha === c.shortOid ? (
+                                        <IconCheck size={10} />
+                                      ) : (
+                                        <IconCopy size={10} />
+                                      )}
+                                    </button>
+                                  </div>
+                                  {c.body && c.body.trim() ? (
+                                    <div
+                                      className="commit-msg-body md-body md-compact"
+                                      dangerouslySetInnerHTML={{
+                                        __html: renderMarkdownSafe(c.body).html,
+                                      }}
+                                    />
+                                  ) : (
+                                    <div className="commit-msg-empty">仅单行提交标题（无正文说明）</div>
+                                  )}
+                                </div>
+                              ))}
                             </div>
-                          ))}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -566,8 +616,9 @@ const SegmentCard: React.FC<{
               </div>
             </div>
           )}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };
@@ -594,6 +645,16 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
     step.status === 'completed' && step.resultMd.trim() ? 'result' : 'plan',
   );
   const [proseExpanded, setProseExpanded] = useState(false);
+  const [copiedSha, setCopiedSha] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setSubTab('overview');
@@ -646,11 +707,18 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
   );
 
   const handleCopySha = (sha: string) => {
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(sha).then(() => {
-        onToast?.(`已复制提交号 ${sha}`);
-      });
-    }
+    void copyTextToClipboard(sha).then((ok) => {
+      if (!ok) return;
+      setCopiedSha(sha);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedSha(null);
+      }, 1350);
+      onToast?.(`已复制提交号 ${sha}`);
+    });
   };
 
   return (
@@ -815,11 +883,21 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            className="git-copy-mini-btn"
-                            title={`复制合并提交 SHA：${step.git.mergedShortOid}`}
+                            className={`git-copy-mini-btn ${
+                              copiedSha === step.git.mergedShortOid ? 'pm-action-succeeded' : ''
+                            }`}
+                            title={
+                              copiedSha === step.git.mergedShortOid
+                                ? '已复制提交号'
+                                : `复制合并提交 SHA：${step.git.mergedShortOid}`
+                            }
                             onClick={() => handleCopySha(step.git!.mergedShortOid!)}
                           >
-                            <IconCopy size={10} />
+                            {copiedSha === step.git.mergedShortOid ? (
+                              <IconCheck size={10} />
+                            ) : (
+                              <IconCopy size={10} />
+                            )}
                           </button>
                         </>
                       )}
@@ -931,6 +1009,7 @@ export const StepDetailView: React.FC<StepDetailViewProps> = ({
                         onJumpToGitCommit={onJumpToGitCommit}
                         onRunStepWorkflow={onRunStepWorkflow}
                         onAttachAiContext={onAttachAiContext}
+                        copiedSha={copiedSha}
                         onCopySha={handleCopySha}
                       />
                     ))

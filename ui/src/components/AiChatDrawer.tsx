@@ -7,10 +7,12 @@ import type {
   ChatContextChipInput,
 } from '../types/ai';
 import type { NavigationTarget } from '../types/files';
+import { usePresence } from '../utils/usePresence';
 
 const MAX_CHIP_BUDGET = 12_000;
 
 interface AiChatDrawerProps {
+  open: boolean;
   projectPath: string;
   projectName: string;
   width: number;
@@ -20,6 +22,7 @@ interface AiChatDrawerProps {
   onClearChips: () => void;
   onResizeWidth: (w: number) => void;
   onResizeCommit: (w: number) => void;
+  onResizingChange?: (resizing: boolean) => void;
   onClose: () => void;
   onNavigateTarget: (target: NavigationTarget) => void;
   onToast: (message: string, opts?: { tone?: 'info' | 'error' }) => void;
@@ -35,6 +38,7 @@ const CHIP_TAG_MAP: Record<ChatContextChipInput['kind'], string> = {
 };
 
 export const AiChatDrawer: React.FC<AiChatDrawerProps> = ({
+  open,
   projectPath,
   projectName,
   width,
@@ -44,10 +48,12 @@ export const AiChatDrawer: React.FC<AiChatDrawerProps> = ({
   onClearChips,
   onResizeWidth,
   onResizeCommit,
+  onResizingChange,
   onClose,
   onNavigateTarget,
   onToast,
 }) => {
+  const { mounted, dataState } = usePresence(open, 175);
   const [store, setStore] = useState<AiChatStoreDto | null>(null);
   const [profiles, setProfiles] = useState<AiProfileDto[]>([]);
   const [selectedProfileId, setSelectedProfileId] = useState<string>('');
@@ -78,18 +84,20 @@ export const AiChatDrawer: React.FC<AiChatDrawerProps> = ({
     }
   }, [onToast, projectPath, transport]);
 
-  // 切换项目时严格按项目隔离重新加载会话
+  // 切换项目或展开抽屉时严格按项目隔离加载会话（收起态零无谓 IPC）
   useEffect(() => {
+    if (!open) return;
     setActiveRunId(null);
     setStreamText('');
     setStreamStage(null);
     setStreamLinks([]);
     setSending(false);
     void loadChat();
-  }, [loadChat]);
+  }, [loadChat, open]);
 
   // 加载可用模型 Profile 下拉
   useEffect(() => {
+    if (!open) return;
     void transport
       .aiGetOverview()
       .then((ov) => {
@@ -100,7 +108,7 @@ export const AiChatDrawer: React.FC<AiChatDrawerProps> = ({
         );
       })
       .catch(() => {});
-  }, [transport]);
+  }, [open, transport]);
 
   // 订阅流式回复事件
   useEffect(() => {
@@ -170,6 +178,7 @@ export const AiChatDrawer: React.FC<AiChatDrawerProps> = ({
   const handleStartResize = (e: React.MouseEvent) => {
     e.preventDefault();
     setDragging(true);
+    onResizingChange?.(true);
     const startX = e.clientX;
     const startW = width;
     let latestW = startW;
@@ -179,6 +188,7 @@ export const AiChatDrawer: React.FC<AiChatDrawerProps> = ({
     };
     const onUp = () => {
       setDragging(false);
+      onResizingChange?.(false);
       onResizeCommit(latestW);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
@@ -215,9 +225,13 @@ export const AiChatDrawer: React.FC<AiChatDrawerProps> = ({
     }
   };
 
+  if (!mounted) return null;
+
   return (
     <aside
       className="pm-chat-drawer"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
       style={{ width }}
       aria-label="项目上下文 AI 对话抽屉"
     >

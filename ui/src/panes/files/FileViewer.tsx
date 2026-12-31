@@ -4,6 +4,7 @@ import type { ChatContextChipInput } from '../../types/ai';
 import type { FilesReadDto, NavigationTarget } from '../../types/files';
 import { escapeHtml, highlightCode } from '../steps/highlight';
 import { renderMarkdownSafe, resolveRelativeDocPath } from '../steps/markdown';
+import { useTransientFlag } from '../../utils/usePresence';
 import {
   IconBranch,
   IconClose,
@@ -46,7 +47,7 @@ interface FileViewerProps {
   onChangeViewMode: (relPath: string, mode: FileViewMode) => void;
   onDraftChange: (relPath: string, nextText: string) => void;
   onDiscardDraft: (relPath: string) => void;
-  onSaveTab: (relPath: string, forceOverwrite?: boolean) => Promise<void>;
+  onSaveTab: (relPath: string, forceOverwrite?: boolean) => Promise<boolean | void>;
   onReloadTab: (relPath: string) => Promise<void>;
   onRevealInExplorer: (relPath: string) => void;
   onOpenLocalFile: (relPath: string, line?: number | null) => void;
@@ -145,10 +146,23 @@ export const FileViewer: React.FC<FileViewerProps> = ({
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findCursor, setFindCursor] = useState(0);
+  const [justSaved, triggerJustSaved] = useTransientFlag(1400);
+  const savedRelPathRef = useRef<string | null>(null);
 
   const mdRef = useRef<HTMLDivElement | null>(null);
   const codeWrapRef = useRef<HTMLDivElement | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSaveWithFeedback = useCallback(
+    async (relPath: string, forceOverwrite = false) => {
+      const ok = await onSaveTab(relPath, forceOverwrite);
+      if (ok !== false) {
+        savedRelPathRef.current = relPath;
+        triggerJustSaved();
+      }
+    },
+    [onSaveTab, triggerJustSaved],
+  );
 
   const activeTab = useMemo(
     () => tabs.find((t) => t.relPath === activeRelPath) ?? tabs[0] ?? null,
@@ -172,7 +186,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
         const k = e.key.toLowerCase();
         if (k === 's' && activeTab.viewMode === 'edit' && isDirty) {
           e.preventDefault();
-          void onSaveTab(activeTab.relPath, false);
+          void handleSaveWithFeedback(activeTab.relPath, false);
         } else if (k === 'f') {
           e.preventDefault();
           setFindOpen(true);
@@ -182,7 +196,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTab, isDirty, onSaveTab]);
+  }, [activeTab, handleSaveWithFeedback, isDirty]);
 
   // 定位并滚至指定高亮行
   useEffect(() => {
@@ -424,13 +438,23 @@ export const FileViewer: React.FC<FileViewerProps> = ({
             <>
               <button
                 type="button"
-                className="fv-btn is-primary"
+                className={`fv-btn fv-save-btn is-primary ${
+                  justSaved && savedRelPathRef.current === activeTab.relPath && !isDirty && !activeTab.saving
+                    ? 'pm-action-succeeded'
+                    : ''
+                }`}
                 disabled={!isDirty || activeTab.saving}
-                onClick={() => void onSaveTab(activeTab.relPath, false)}
+                onClick={() => void handleSaveWithFeedback(activeTab.relPath, false)}
                 title="保存改动（Ctrl+S，带外部改动防覆盖校验）"
               >
-                <IconSave size={12} />
-                <span>{activeTab.saving ? '保存中...' : '保存'}</span>
+                {justSaved && savedRelPathRef.current === activeTab.relPath && !isDirty && !activeTab.saving ? (
+                  <span>✓ 已保存</span>
+                ) : (
+                  <>
+                    <IconSave size={12} />
+                    <span>{activeTab.saving ? '保存中...' : '保存'}</span>
+                  </>
+                )}
               </button>
               {isDirty && (
                 <button
@@ -583,7 +607,7 @@ export const FileViewer: React.FC<FileViewerProps> = ({
             <button
               type="button"
               className="fv-btn is-danger"
-              onClick={() => void onSaveTab(activeTab.relPath, true)}
+              onClick={() => void handleSaveWithFeedback(activeTab.relPath, true)}
             >
               强制覆盖保存
             </button>

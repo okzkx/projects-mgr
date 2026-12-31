@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { StepsWorkspaceDto } from '../../types/steps';
+import { usePresence } from '../../utils/usePresence';
 import { IconClose, IconSearch } from './StepsIcons';
 
 export interface SearchHit {
@@ -123,7 +124,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     setActiveIdx(0);
   }, [query]);
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 140);
+  if (!mounted) return null;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
@@ -143,8 +145,14 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   };
 
   return (
-    <div className="steps-modal-backdrop" onClick={onClose} onKeyDown={handleKeyDown}>
-      <div className="steps-search-modal" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="steps-modal-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
+      onClick={onClose}
+      onKeyDown={handleKeyDown}
+    >
+      <div className="steps-search-modal" data-state={dataState} onClick={(e) => e.stopPropagation()}>
         <div className="steps-search-head">
           <IconSearch size={15} className="steps-search-icon" />
           <input
