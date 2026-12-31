@@ -775,6 +775,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </aside>
 
           <div className="pm-settings-content">
+            <div key={tab} className="pm-panel-enter pm-settings-tab-body">
             {tab === 'appearance' && (
               <>
                 <div className="pm-settings-page-head">
@@ -1858,6 +1859,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </section>
               </>
             )}
+            </div>
           </div>
         </div>
       </div>

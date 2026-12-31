@@ -2173,13 +2173,20 @@
 }
 
 .pm-root .pm-modal-tabs-bar {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
   padding: 6px 14px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   flex: none;
+}
+
+.pm-root .pm-modal-tabs-rail {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
 }
 
 .pm-root .pm-modal-seg-btn {

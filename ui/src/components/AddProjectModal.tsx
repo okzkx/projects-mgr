@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostBridge } from '../host/types';
 import type { ProjectsMgrTransport } from '../transport/types';
 import type { GitCloneJobDto } from '../types/workspace';
-import { usePresence } from '../utils/usePresence';
+import { usePresence, useSlidingIndicator } from '../utils/usePresence';
 import {
   IconChevronRight,
   IconFolderOpen,
@@ -100,6 +100,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   const localInputRef = useRef<HTMLInputElement | null>(null);
   const cloneUrlInputRef = useRef<HTMLInputElement | null>(null);
   const logBoxRef = useRef<HTMLPreElement | null>(null);
+  const tabsRailRef = useRef<HTMLDivElement | null>(null);
   const pickControllerRef = useRef<AbortController | null>(null);
   const handledJobDoneRef = useRef<string | null>(null);
 
@@ -232,6 +233,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   }, [cloneJob, onClonedProject, onClose, transport]);
 
   const { mounted, dataState } = usePresence(open, 155);
+  const tabIndicator = useSlidingIndicator(tabsRailRef, '.pm-modal-seg-btn.is-active', [
+    mode,
+    mounted,
+  ]);
   if (!mounted) return null;
 
   const handlePickFolder = async (target: 'local' | 'cloneParent') => {
@@ -358,38 +363,56 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           </button>
         </div>
 
-        <div className="pm-modal-tabs-bar" role="tablist" aria-label="添加项目方式">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'local'}
-            className={`pm-modal-seg-btn ${mode === 'local' ? 'is-active' : ''}`}
-            disabled={isCloning}
-            onClick={() => {
-              setError(null);
-              setMode('local');
-            }}
+        <div className="pm-modal-tabs-bar">
+          <div
+            ref={tabsRailRef}
+            className={`pm-modal-tabs-rail ${tabIndicator.visible ? 'has-indicator' : ''}`}
+            role="tablist"
+            aria-label="添加项目方式"
           >
-            <IconPlus size={12} />
-            <span>添加本地项目</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'clone'}
-            className={`pm-modal-seg-btn ${mode === 'clone' ? 'is-active' : ''}`}
-            disabled={isCloning}
-            onClick={() => {
-              setError(null);
-              setMode('clone');
-            }}
-          >
-            <IconGitClone size={12} />
-            <span>克隆 Git 仓库</span>
-          </button>
+            {tabIndicator.visible && (
+              <span
+                className={`pm-tab-indicator ${tabIndicator.animated ? 'is-animated' : ''}`}
+                style={{
+                  width: tabIndicator.width,
+                  transform: `translateX(${tabIndicator.left}px)`,
+                }}
+                aria-hidden="true"
+              />
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'local'}
+              className={`pm-modal-seg-btn ${mode === 'local' ? 'is-active' : ''}`}
+              disabled={isCloning}
+              onClick={() => {
+                setError(null);
+                setMode('local');
+              }}
+            >
+              <IconPlus size={12} />
+              <span>添加本地项目</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'clone'}
+              className={`pm-modal-seg-btn ${mode === 'clone' ? 'is-active' : ''}`}
+              disabled={isCloning}
+              onClick={() => {
+                setError(null);
+                setMode('clone');
+              }}
+            >
+              <IconGitClone size={12} />
+              <span>克隆 Git 仓库</span>
+            </button>
+          </div>
         </div>
 
         <div className="pm-modal-body">
+          <div key={mode} className="pm-panel-enter">
           {mode === 'local' ? (
             <form className="pm-modal-form" onSubmit={handleSubmitSingle}>
               <div className="pm-stat-sub">
@@ -639,6 +662,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
               </div>
             </form>
           )}
+          </div>
 
           {error && <div className="pm-inline-error">{error}</div>}
         </div>

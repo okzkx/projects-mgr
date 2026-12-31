@@ -4,7 +4,6 @@ import {
   IconBook,
   IconBranch,
   IconCheck,
-  IconChevronDown,
   IconChevronRight,
   IconCommit,
 } from './StepsIcons';
@@ -396,12 +395,12 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 onClick={onToggleCompletedFold}
               >
                 <div className="fold-main">
-                  <span className="fold-chevron">
-                    {completedFoldExpanded ? (
-                      <IconChevronDown size={13} />
-                    ) : (
-                      <IconChevronRight size={13} />
-                    )}
+                  <span
+                    className={`fold-chevron pm-rotate-chevron ${
+                      completedFoldExpanded ? 'is-open' : ''
+                    }`}
+                  >
+                    <IconChevronRight size={13} />
                   </span>
                   <span className="fold-label">已收官步骤</span>
                   <span className="fold-range mono">
@@ -419,13 +418,20 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({
                 <span className="fold-action">{completedFoldExpanded ? '收起' : '展开'}</span>
               </button>
             </div>
-            {completedFoldExpanded &&
-              completedLeading.map((step, idx) =>
-                renderStepRow(
-                  step,
-                  remainingSteps.length === 0 && idx === completedLeading.length - 1,
-                ),
-              )}
+            <div
+              className="pm-grid-collapse"
+              data-open={completedFoldExpanded ? 'true' : 'false'}
+              aria-hidden={!completedFoldExpanded || undefined}
+            >
+              <div className="pm-grid-collapse-inner">
+                {completedLeading.map((step, idx) =>
+                  renderStepRow(
+                    step,
+                    remainingSteps.length === 0 && idx === completedLeading.length - 1,
+                  ),
+                )}
+              </div>
+            </div>
           </>
         )}
 

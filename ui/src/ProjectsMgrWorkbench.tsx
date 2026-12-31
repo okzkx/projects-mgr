@@ -59,7 +59,12 @@ import {
   type UiLayoutState,
   type WorkspaceSnapshotDto,
 } from './types/workspace';
-import { prefersReducedMotion, usePresence, useRetainedValue } from './utils/usePresence';
+import {
+  prefersReducedMotion,
+  usePresence,
+  useRetainedValue,
+  useTransientFlag,
+} from './utils/usePresence';
 
 export interface ProjectsMgrWorkbenchProps {
   transport: ProjectsMgrTransport;
@@ -145,11 +150,18 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [quickOpenNonce, setQuickOpenNonce] = useState(0);
   const [contentSearchNonce, setContentSearchNonce] = useState(0);
 
-  // 可拖拽左右主副分屏状态
+  // 可拖拽左右主副分屏与交互隔离状态
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitRatio, setSplitRatio] = useState(0.54);
   const [splitDragging, setSplitDragging] = useState(false);
+  const [sidebarResizing, setSidebarResizing] = useState(false);
+  const [chatResizing, setChatResizing] = useState(false);
   const [splitFileFocus, setSplitFileFocus] = useState<FileFocusRequest | null>(null);
+  const [themeSwitching, triggerThemeSwitch] = useTransientFlag(260);
+  const [enteringView, setEnteringView] = useState<'steps' | 'git' | 'files' | 'overview' | null>(
+    null,
+  );
+  const prevViewKeyRef = useRef<string | null>(null);
 
   // 全局命令面板 / 跨专题搜索 + 全量 Fetch / Pull / Push 状态
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -982,9 +994,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const handleChangeTheme = useCallback(
     (theme: ThemeId) => {
       if (!hostBridge.canToggleTheme) return;
+      if (theme !== uiStateRef.current.theme_id) {
+        triggerThemeSwitch();
+      }
       persistUiPatch({ theme_id: theme }, true);
     },
-    [hostBridge.canToggleTheme, persistUiPatch],
+    [hostBridge.canToggleTheme, persistUiPatch, triggerThemeSwitch],
   );
 
   const handleFetchAllRepos = useCallback(() => {
@@ -1576,6 +1591,28 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     setMountedTopics((prev) => (prev[topic] ? prev : { ...prev, [topic]: true }));
   }, [activeProject, overviewOpen, uiState.active_topic]);
 
+  // 切换顶部专题或总览时触发轻柔和淡入（保持保活容器零卸载，不丢失草稿与滚动位置）
+  useEffect(() => {
+    if (loading) return;
+    const viewKey: 'steps' | 'git' | 'files' | 'overview' = overviewOpen
+      ? 'overview'
+      : uiState.active_topic;
+    if (prevViewKeyRef.current === null) {
+      prevViewKeyRef.current = viewKey;
+      return;
+    }
+    if (prevViewKeyRef.current === viewKey) return;
+    prevViewKeyRef.current = viewKey;
+    if (prefersReducedMotion()) return;
+    setEnteringView(viewKey);
+    const timer = window.setTimeout(() => {
+      setEnteringView((cur) => (cur === viewKey ? null : cur));
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [loading, overviewOpen, uiState.active_topic]);
+
+  const anyResizing = sidebarResizing || splitDragging || chatResizing;
+
   const renderPrimaryTopicPane = () => {
     if (!activeProject) return null;
     const showSteps = mountedTopics.steps || uiState.active_topic === 'steps';
@@ -1588,7 +1625,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     return (
       <>
         {showSteps && (
-          <div className={`pm-topic-host ${stepsVisible ? '' : 'is-hidden'}`}>
+          <div
+            className={`pm-topic-host ${stepsVisible ? '' : 'is-hidden'} ${
+              stepsVisible && enteringView === 'steps' ? 'pm-panel-enter' : ''
+            }`}
+          >
             <StepsPane
               projectPath={activeProject.path}
               transport={transport}
@@ -1629,7 +1670,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           </div>
         )}
         {showGit && (
-          <div className={`pm-topic-host ${gitVisible ? '' : 'is-hidden'}`}>
+          <div
+            className={`pm-topic-host ${gitVisible ? '' : 'is-hidden'} ${
+              gitVisible && enteringView === 'git' ? 'pm-panel-enter' : ''
+            }`}
+          >
             <GitPane
               projectPath={activeProject.path}
               transport={transport}
@@ -1677,7 +1722,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           </div>
         )}
         {showFiles && (
-          <div className={`pm-topic-host ${filesVisible ? '' : 'is-hidden'}`}>
+          <div
+            className={`pm-topic-host ${filesVisible ? '' : 'is-hidden'} ${
+              filesVisible && enteringView === 'files' ? 'pm-panel-enter' : ''
+            }`}
+          >
             <FilesPane
               projectPath={activeProject.path}
               transport={transport}
@@ -1727,7 +1776,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   return (
     <div
       ref={rootRef}
-      className="pm-root"
+      className={`pm-root ${anyResizing ? 'is-resizing' : ''} ${
+        themeSwitching ? 'is-theme-switching' : ''
+      }`}
       data-theme={uiState.theme_id}
       style={hostCssVars as React.CSSProperties}
     >
@@ -1797,8 +1848,12 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         }}
       />
 
-      <div className="pm-body">
-        {!uiState.sidebar_collapsed && (
+      <div className={`pm-body ${!loading ? 'pm-workbench-ready' : ''}`}>
+        <div
+          className={`pm-sidebar-shell ${uiState.sidebar_collapsed ? 'is-collapsed' : ''}`}
+          style={{ width: uiState.sidebar_width }}
+          aria-hidden={uiState.sidebar_collapsed || undefined}
+        >
           <ProjectSidebar
             width={uiState.sidebar_width}
             projects={workspace?.projects ?? []}
@@ -1814,6 +1869,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onChangeSort={(nextSort) => persistUiPatch({ sidebar_sort: nextSort }, true)}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, sidebar_width: w }))}
             onResizeCommit={(w) => persistUiPatch({ sidebar_width: w }, true)}
+            onResizingChange={setSidebarResizing}
             onSelectProject={handleSelectProject}
             onSelectProjectToGit={(projectPath) =>
               applyNavigationTarget({
@@ -1852,7 +1908,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onOpenAddModal={() => handleOpenAddModal('local')}
             onOpenCloneModal={() => handleOpenAddModal('clone')}
           />
-        )}
+        </div>
 
         <main
           className={`pm-main ${
@@ -1915,6 +1971,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               renderPrimaryTopicPane()
             )
           ) : overviewOpen ? (
+            <div className={enteringView === 'overview' ? 'pm-panel-enter' : undefined}>
             <OverviewPane
               projects={workspace?.projects ?? []}
               summaries={workspace?.summaries ?? {}}
@@ -1946,6 +2003,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               onGitPushOne={handleGitPushOne}
               onRemoveProject={handleRemoveProject}
             />
+            </div>
           ) : (
             <TopicPlaceholder
               activeTopic={uiState.active_topic}
@@ -1972,6 +2030,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onClearChips={() => setPendingChatChips([])}
             onResizeWidth={(w) => setUiState((prev) => ({ ...prev, chat_drawer_width: w }))}
             onResizeCommit={(w) => persistUiPatch({ chat_drawer_width: w }, true)}
+            onResizingChange={setChatResizing}
             onClose={() => persistUiPatch({ chat_drawer_open: false }, true)}
             onNavigateTarget={(target) => applyNavigationTarget(target)}
             onToast={pushToast}

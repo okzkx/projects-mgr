@@ -317,6 +317,16 @@
   animation: pm-panel-soft-enter 175ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.pm-root .pm-settings-tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pm-root .pm-settings-tab-body > * {
+  flex-shrink: 0;
+}
+
 .pm-root .pm-workbench-ready {
   animation: pm-app-soft-fade 150ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }

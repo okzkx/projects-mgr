@@ -728,74 +728,80 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         </div>
       </div>
 
-      {/* 默认收起不占空间：仅在点击搜索图标或激活分类筛选时按需展开 */}
-      {(searchOpen || query || filter !== 'all') && (
-        <div className="pm-sb-controls">
-          {(searchOpen || query) && (
-            <div className="pm-ps-search-box">
-              <IconSearch size={12} className="pm-ps-search-icon" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                className="pm-ps-search-input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
+      {/* 默认收起不占空间：仅在点击搜索图标或激活分类筛选时按需 Grid 平滑展开 */}
+      <div
+        className="pm-grid-collapse"
+        data-open={searchOpen || Boolean(query) || filter !== 'all' ? 'true' : 'false'}
+        aria-hidden={!(searchOpen || query || filter !== 'all') || undefined}
+      >
+        <div className="pm-grid-collapse-inner">
+          <div className="pm-sb-controls">
+            {(searchOpen || query) && (
+              <div className="pm-ps-search-box">
+                <IconSearch size={12} className="pm-ps-search-icon" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  className="pm-ps-search-input"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setQuery('');
+                      setSearchOpen(false);
+                    }
+                  }}
+                  placeholder="搜索项目、步骤或路径..."
+                  aria-label="搜索监控项目"
+                />
+                <button
+                  type="button"
+                  className="pm-icon-btn pm-ps-clear-btn"
+                  onClick={() => {
                     setQuery('');
                     setSearchOpen(false);
-                  }
-                }}
-                placeholder="搜索项目、步骤或路径..."
-                aria-label="搜索监控项目"
-              />
-              <button
-                type="button"
-                className="pm-icon-btn pm-ps-clear-btn"
-                onClick={() => {
-                  setQuery('');
-                  setSearchOpen(false);
-                }}
-                title="清空并收起搜索"
-                aria-label="关闭搜索"
-              >
-                <IconX size={11} />
-              </button>
-            </div>
-          )}
+                  }}
+                  title="清空并收起搜索"
+                  aria-label="关闭搜索"
+                >
+                  <IconX size={11} />
+                </button>
+              </div>
+            )}
 
-          {filter !== 'all' && (
-            <div className="pm-sb-active-filter">
-              <span>
-                分类：
-                <strong>
-                  {filter === 'has_steps'
-                    ? '路线图'
-                    : filter === 'active_steps'
-                      ? '进行中'
-                      : filter === 'has_fixes'
-                        ? '待修'
-                        : filter === 'dirty_git'
-                          ? '未提交'
-                          : '待同步'}
-                </strong>
-                <span className="pm-mono" style={{ marginLeft: 4 }}>
-                  ({visibleProjects.length})
+            {filter !== 'all' && (
+              <div className="pm-sb-active-filter">
+                <span>
+                  分类：
+                  <strong>
+                    {filter === 'has_steps'
+                      ? '路线图'
+                      : filter === 'active_steps'
+                        ? '进行中'
+                        : filter === 'has_fixes'
+                          ? '待修'
+                          : filter === 'dirty_git'
+                            ? '未提交'
+                            : '待同步'}
+                  </strong>
+                  <span className="pm-mono" style={{ marginLeft: 4 }}>
+                    ({visibleProjects.length})
+                  </span>
                 </span>
-              </span>
-              <button
-                type="button"
-                className="pm-icon-btn pm-ps-clear-btn"
-                onClick={() => setFilter('all')}
-                title="恢复显示全部项目"
-                aria-label="清除分类筛选"
-              >
-                <IconX size={11} />
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  className="pm-icon-btn pm-ps-clear-btn"
+                  onClick={() => setFilter('all')}
+                  title="恢复显示全部项目"
+                  aria-label="清除分类筛选"
+                >
+                  <IconX size={11} />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
 
       {/* Main Scrollable Project List */}
       <div className="pm-ps-scroll" onContextMenu={handleOpenSidebarBgMenu}>

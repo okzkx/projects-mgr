@@ -12,7 +12,6 @@ import { renderInlineMarkdownSafe, renderMarkdownSafe } from './markdown';
 import {
   IconBook,
   IconBranch,
-  IconChevronDown,
   IconChevronRight,
   IconCommit,
   IconCopy,
@@ -130,8 +129,8 @@ const SegmentCard: React.FC<{
       }`}
     >
       <button type="button" className="seg-card-head" onClick={onToggle}>
-        <span className="seg-expand-icon">
-          {expanded ? <IconChevronDown size={13} /> : <IconChevronRight size={13} />}
+        <span className={`seg-expand-icon pm-rotate-chevron ${expanded ? 'is-open' : ''}`}>
+          <IconChevronRight size={13} />
         </span>
         <span className="seg-id mono">{seg.id}</span>
         <span className="seg-name" title={seg.title}>
@@ -184,15 +183,28 @@ const SegmentCard: React.FC<{
         <span className={`seg-badge seg-badge-${seg.status}`}>{seg.statusLabel}</span>
       </button>
 
-      {!expanded && seg.summary && (
+      {seg.summary && (
         <div
-          className="seg-preview-summary"
-          dangerouslySetInnerHTML={{ __html: summaryHtml }}
-        />
+          className="pm-grid-collapse"
+          data-open={!expanded ? 'true' : 'false'}
+          aria-hidden={expanded || undefined}
+        >
+          <div className="pm-grid-collapse-inner">
+            <div
+              className="seg-preview-summary"
+              dangerouslySetInnerHTML={{ __html: summaryHtml }}
+            />
+          </div>
+        </div>
       )}
 
-      {expanded && (
-        <div className="seg-body">
+      <div
+        className="pm-grid-collapse"
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded || undefined}
+      >
+        <div className="pm-grid-collapse-inner">
+          <div className="seg-body">
           {/* Optional Git Trace Bar */}
           {showGitBar && seg.git && (
             <div
@@ -271,12 +283,18 @@ const SegmentCard: React.FC<{
               )}
               {hasExtraPlanDetail && (
                 <>
-                  {extraPlanOpen && (
-                    <div
-                      className="seg-kv-extra md-body md-compact"
-                      dangerouslySetInnerHTML={{ __html: planMdHtml }}
-                    />
-                  )}
+                  <div
+                    className="pm-grid-collapse"
+                    data-open={extraPlanOpen ? 'true' : 'false'}
+                    aria-hidden={!extraPlanOpen || undefined}
+                  >
+                    <div className="pm-grid-collapse-inner">
+                      <div
+                        className="seg-kv-extra md-body md-compact"
+                        dangerouslySetInnerHTML={{ __html: planMdHtml }}
+                      />
+                    </div>
+                  </div>
                   <button
                     type="button"
                     className="seg-kv-more-btn"
@@ -453,11 +471,11 @@ const SegmentCard: React.FC<{
                                   {primaryCommit.shortOid.slice(0, 7)}
                                   {extraCommits > 0 ? ` +${extraCommits}` : ''}
                                 </span>
-                                {isCommitOpen ? (
-                                  <IconChevronDown size={10} />
-                                ) : (
+                                <span
+                                  className={`pm-rotate-chevron ${isCommitOpen ? 'is-open' : ''}`}
+                                >
                                   <IconChevronRight size={10} />
-                                )}
+                                </span>
                               </button>
                               {onJumpToGitCommit && (
                                 <button
@@ -483,61 +501,69 @@ const SegmentCard: React.FC<{
                         </div>
                       </div>
 
-                      {isCommitOpen && commits.length > 0 && (
-                        <div className="task-commit-drawer">
-                          {commits.map((c) => (
-                            <div key={c.oid} className="commit-msg-card">
-                              <div className="commit-msg-head">
-                                <button
-                                  type="button"
-                                  className="commit-msg-sha is-clickable mono"
-                                  title={`在 Git 管理中查看提交 ${c.shortOid} 的改动与 Diff`}
-                                  onClick={() =>
-                                    onJumpToGitCommit
-                                      ? onJumpToGitCommit(c.oid)
-                                      : onCopySha(c.shortOid)
-                                  }
-                                >
-                                  {c.shortOid.slice(0, 7)}
-                                </button>
-                                <span className="commit-msg-subject" title={c.subject}>
-                                  {c.subject}
-                                </span>
-                                {c.dateShort && (
-                                  <span className="commit-msg-time muted-tiny mono">
-                                    {c.dateShort}
-                                  </span>
-                                )}
-                                {onJumpToGitCommit && (
-                                  <button
-                                    type="button"
-                                    className="commit-msg-git-btn"
-                                    onClick={() => onJumpToGitCommit(c.oid)}
-                                  >
-                                    看 Diff →
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="git-copy-mini-btn"
-                                  title={`复制提交 ${c.shortOid}`}
-                                  onClick={() => onCopySha(c.shortOid)}
-                                >
-                                  <IconCopy size={10} />
-                                </button>
-                              </div>
-                              {c.body && c.body.trim() ? (
-                                <div
-                                  className="commit-msg-body md-body md-compact"
-                                  dangerouslySetInnerHTML={{
-                                    __html: renderMarkdownSafe(c.body).html,
-                                  }}
-                                />
-                              ) : (
-                                <div className="commit-msg-empty">仅单行提交标题（无正文说明）</div>
-                              )}
+                      {commits.length > 0 && (
+                        <div
+                          className="pm-grid-collapse"
+                          data-open={isCommitOpen ? 'true' : 'false'}
+                          aria-hidden={!isCommitOpen || undefined}
+                        >
+                          <div className="pm-grid-collapse-inner">
+                            <div className="task-commit-drawer">
+                              {commits.map((c) => (
+                                <div key={c.oid} className="commit-msg-card">
+                                  <div className="commit-msg-head">
+                                    <button
+                                      type="button"
+                                      className="commit-msg-sha is-clickable mono"
+                                      title={`在 Git 管理中查看提交 ${c.shortOid} 的改动与 Diff`}
+                                      onClick={() =>
+                                        onJumpToGitCommit
+                                          ? onJumpToGitCommit(c.oid)
+                                          : onCopySha(c.shortOid)
+                                      }
+                                    >
+                                      {c.shortOid.slice(0, 7)}
+                                    </button>
+                                    <span className="commit-msg-subject" title={c.subject}>
+                                      {c.subject}
+                                    </span>
+                                    {c.dateShort && (
+                                      <span className="commit-msg-time muted-tiny mono">
+                                        {c.dateShort}
+                                      </span>
+                                    )}
+                                    {onJumpToGitCommit && (
+                                      <button
+                                        type="button"
+                                        className="commit-msg-git-btn"
+                                        onClick={() => onJumpToGitCommit(c.oid)}
+                                      >
+                                        看 Diff →
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      className="git-copy-mini-btn"
+                                      title={`复制提交 ${c.shortOid}`}
+                                      onClick={() => onCopySha(c.shortOid)}
+                                    >
+                                      <IconCopy size={10} />
+                                    </button>
+                                  </div>
+                                  {c.body && c.body.trim() ? (
+                                    <div
+                                      className="commit-msg-body md-body md-compact"
+                                      dangerouslySetInnerHTML={{
+                                        __html: renderMarkdownSafe(c.body).html,
+                                      }}
+                                    />
+                                  ) : (
+                                    <div className="commit-msg-empty">仅单行提交标题（无正文说明）</div>
+                                  )}
+                                </div>
+                              ))}
                             </div>
-                          ))}
+                          </div>
                         </div>
                       )}
                     </div>
@@ -566,8 +592,9 @@ const SegmentCard: React.FC<{
               </div>
             </div>
           )}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 };
