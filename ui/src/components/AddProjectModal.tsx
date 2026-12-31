@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { HostBridge } from '../host/types';
 import type { ProjectsMgrTransport } from '../transport/types';
 import type { GitCloneJobDto } from '../types/workspace';
+import { usePresence } from '../utils/usePresence';
 import {
   IconChevronRight,
   IconFolderOpen,
@@ -230,7 +231,8 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
     };
   }, [cloneJob, onClonedProject, onClose, transport]);
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 155);
+  if (!mounted) return null;
 
   const handlePickFolder = async (target: 'local' | 'cloneParent') => {
     if (modalBusy) return;
@@ -328,6 +330,8 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   return (
     <div
       className="pm-modal-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
       role="dialog"
       aria-modal="true"
       aria-label={mode === 'local' ? '添加本地项目' : '克隆 Git 仓库'}
@@ -335,7 +339,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
         if (e.target === e.currentTarget && !modalBusy) onClose();
       }}
     >
-      <div className="pm-modal pm-add-modal">
+      <div className="pm-modal pm-add-modal" data-state={dataState}>
         <div className="pm-modal-header">
           <div className="pm-modal-head-left">
             <span className="pm-modal-title">

@@ -8,6 +8,7 @@ import {
   type SidebarSort,
 } from '../types/workspace';
 import { useContextMenu, type ContextMenuEntry } from './ContextMenu';
+import { usePresence } from '../utils/usePresence';
 import {
   IconAlert,
   IconBranch,
@@ -42,6 +43,7 @@ interface ProjectSidebarProps {
   onChangeSort?: (sort: SidebarSort) => void;
   onResizeWidth: (width: number) => void;
   onResizeCommit: (width: number) => void;
+  onResizingChange?: (resizing: boolean) => void;
   onSelectProject: (path: string) => void;
   onSelectProjectToGit?: (path: string) => void;
   onSelectProjectToFixes?: (path: string) => void;
@@ -241,6 +243,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   onChangeSort,
   onResizeWidth,
   onResizeCommit,
+  onResizingChange,
   onSelectProject,
   onSelectProjectToGit,
   onSelectProjectToFixes,
@@ -268,6 +271,8 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   const [filterOpen, setFilterOpen] = useState(false);
   const [localSort, setLocalSort] = useState<SidebarSort>(controlledSort ?? 'default');
   const [sortOpen, setSortOpen] = useState(false);
+  const filterPresence = usePresence(filterOpen, 120);
+  const sortPresence = usePresence(sortOpen, 120);
   const [resizing, setResizing] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
@@ -289,8 +294,18 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         setFilterOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSortOpen(false);
+        setFilterOpen(false);
+      }
+    };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [sortOpen, filterOpen]);
 
   useEffect(() => {
@@ -412,6 +427,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     const startW = width;
     let latest = startW;
     setResizing(true);
+    onResizingChange?.(true);
 
     const onMove = (ev: PointerEvent) => {
       latest = Math.max(210, Math.min(440, Math.round(startW + (ev.clientX - startX))));
@@ -419,6 +435,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
     };
     const onUp = () => {
       setResizing(false);
+      onResizingChange?.(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
@@ -566,8 +583,14 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
               <IconFilter size={12} />
               {filter !== 'all' && <span className="pm-sb-action-dot" aria-hidden="true" />}
             </button>
-            {filterOpen && (
-              <div className="pm-sort-menu pm-filter-menu" role="menu" aria-label="按项目状态筛选">
+            {filterPresence.mounted && (
+              <div
+                className="pm-sort-menu pm-filter-menu"
+                data-state={filterPresence.dataState}
+                aria-hidden={filterPresence.dataState === 'exit' || undefined}
+                role="menu"
+                aria-label="按项目状态筛选"
+              >
                 <div className="pm-sort-menu-label">分类筛选</div>
                 {[
                   { id: 'all' as SidebarFilter, label: '全部', count: fleetStats.total, show: true },
@@ -675,8 +698,13 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             >
               <IconSort size={13} />
             </button>
-            {sortOpen && (
-              <div className="pm-sort-menu" role="menu">
+            {sortPresence.mounted && (
+              <div
+                className="pm-sort-menu"
+                data-state={sortPresence.dataState}
+                aria-hidden={sortPresence.dataState === 'exit' || undefined}
+                role="menu"
+              >
                 <div className="pm-sort-menu-label">排序方式（置顶始终最前）</div>
                 {SORT_DEFS.map((item) => (
                   <button

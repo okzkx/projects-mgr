@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { GitRepoOverviewDto } from '../../types/git';
+import { usePresence } from '../../utils/usePresence';
 import {
   IconBranch,
   IconCheck,
@@ -32,6 +33,7 @@ export const BranchStashMenu: React.FC<BranchStashMenuProps> = ({
   onStashAction,
 }) => {
   const [open, setOpen] = useState(false);
+  const { mounted: popoverMounted, dataState: popoverState } = usePresence(open, 120);
   const [branchFilter, setBranchFilter] = useState('');
   const [newBranchName, setNewBranchName] = useState('');
   const [checkoutOnCreate, setCheckoutOnCreate] = useState(true);
@@ -118,8 +120,14 @@ export const BranchStashMenu: React.FC<BranchStashMenuProps> = ({
         <IconChevronDown size={12} className="pill-caret" />
       </button>
 
-      {open && (
-        <div className="popover branch-popover" role="dialog" aria-label="分支、Worktree 与 Stash">
+      {popoverMounted && (
+        <div
+          className="popover branch-popover"
+          data-state={popoverState}
+          aria-hidden={popoverState === 'exit' || undefined}
+          role="dialog"
+          aria-label="分支、Worktree 与 Stash"
+        >
           <div className="popover-section">
             <div className="popover-label-row">
               <span className="popover-label">本地分支 ({overview.localBranches.length})</span>

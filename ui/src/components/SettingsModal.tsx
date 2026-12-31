@@ -28,6 +28,7 @@ import {
   clearAllFrontendSnapshots,
   invalidateProjectFrontendSnapshots,
 } from '../utils/topicSnapshotCache';
+import { usePresence } from '../utils/usePresence';
 import {
   IconCheck,
   IconCpu,
@@ -656,12 +657,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     [hostBridge],
   );
 
-  if (!open) return null;
+  const { mounted, dataState } = usePresence(open, 155);
+  if (!mounted) return null;
 
   return (
-    <div className="pm-modal-backdrop" onClick={onClose}>
+    <div
+      className="pm-modal-backdrop"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
+      onClick={onClose}
+    >
       <div
         className="pm-settings-card"
+        data-state={dataState}
         role="dialog"
         aria-modal="true"
         aria-label="开发平台统一设置面板"

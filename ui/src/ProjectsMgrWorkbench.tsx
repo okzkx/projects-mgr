@@ -3,6 +3,7 @@ import './styles/fonts.css';
 import './styles/theme.css';
 import './styles/shell.css';
 import './styles/ai.css';
+import './styles/motion.css';
 import { AddProjectModal, type AddProjectModalMode } from './components/AddProjectModal';
 import { AiChatDrawer } from './components/AiChatDrawer';
 import {
@@ -58,6 +59,7 @@ import {
   type UiLayoutState,
   type WorkspaceSnapshotDto,
 } from './types/workspace';
+import { prefersReducedMotion, usePresence, useRetainedValue } from './utils/usePresence';
 
 export interface ProjectsMgrWorkbenchProps {
   transport: ProjectsMgrTransport;
@@ -169,16 +171,20 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [primaryDirtyFiles, setPrimaryDirtyFiles] = useState(0);
   const [splitDirtyFiles, setSplitDirtyFiles] = useState(0);
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
+  const closeGuardPresence = usePresence(closeGuardOpen, 150);
   const [activeWorkflowRun, setActiveWorkflowRun] = useState<ActiveWorkflowRunState | null>(null);
   const [lastWorkflowReq, setLastWorkflowReq] = useState<AiStartWorkflowReq | null>(null);
   const [preflightMissing, setPreflightMissing] = useState<{
     req: AiStartWorkflowReq;
     missing: SkillPreflightDto[];
   } | null>(null);
+  const preflightPresence = usePresence(Boolean(preflightMissing), 150);
+  const activePreflight = useRetainedValue(preflightMissing);
   const [aiCommitDraft, setAiCommitDraft] = useState<{ text: string; nonce: number } | null>(null);
   const [pendingChatChips, setPendingChatChips] = useState<ChatContextChipInput[]>([]);
 
   const toastIdRef = useRef(1);
+  const toastTimersRef = useRef<Map<number, number>>(new Map());
   const focusSeqRef = useRef(1);
   const saveTimerRef = useRef<number | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -191,6 +197,24 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const totalDirtyFilesRef = useRef(totalDirtyFiles);
   totalDirtyFilesRef.current = totalDirtyFiles;
 
+  const dismissToast = useCallback((id: number) => {
+    const existingTimer = toastTimersRef.current.get(id);
+    if (existingTimer !== undefined) {
+      window.clearTimeout(existingTimer);
+      toastTimersRef.current.delete(id);
+    }
+    if (prefersReducedMotion()) {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+      return;
+    }
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, closing: true } : t)));
+    const removeTimer = window.setTimeout(() => {
+      toastTimersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 200);
+    toastTimersRef.current.set(id, removeTimer);
+  }, []);
+
   const pushToast = useCallback(
     (
       message: string,
@@ -198,16 +222,36 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     ) => {
       const id = toastIdRef.current++;
       setToasts((prev) => [...prev.slice(-3), { id, message, ...opts }]);
-      window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
+      const autoTimer = window.setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        dismissToast(id);
       }, 6000);
+      toastTimersRef.current.set(id, autoTimer);
     },
-    [],
+    [dismissToast],
   );
 
-  const dismissToast = useCallback((id: number) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timer of timers.values()) {
+        window.clearTimeout(timer);
+      }
+      timers.clear();
+    };
   }, []);
+
+  useEffect(() => {
+    if (!closeGuardOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setCloseGuardOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [closeGuardOpen]);
 
   const persistUiPatch = useCallback(
     (patch: Partial<UiLayoutState>, immediate = false) => {
@@ -1914,8 +1958,9 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           )}
         </main>
 
-        {hostBridge.aiMode === 'builtin' && uiState.chat_drawer_open && activeProject && (
+        {hostBridge.aiMode === 'builtin' && activeProject && (
           <AiChatDrawer
+            open={uiState.chat_drawer_open}
             projectPath={activeProject.path}
             projectName={activeProject.name}
             width={uiState.chat_drawer_width}
@@ -2012,9 +2057,11 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         onClose={() => setShortcutsOpen(false)}
       />
 
-      {closeGuardOpen && (
+      {closeGuardPresence.mounted && (
         <div
           className="pm-modal-backdrop"
+          data-state={closeGuardPresence.dataState}
+          aria-hidden={closeGuardPresence.dataState === 'exit' || undefined}
           role="dialog"
           aria-modal="true"
           aria-label="未保存文件关闭确认"
@@ -2022,7 +2069,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             if (e.target === e.currentTarget) setCloseGuardOpen(false);
           }}
         >
-          <div className="pm-modal pm-confirm-modal">
+          <div className="pm-modal pm-confirm-modal" data-state={closeGuardPresence.dataState}>
             <div className="pm-modal-header">
               <span className="pm-modal-title">还有未保存的文件改动</span>
             </div>
@@ -2055,14 +2102,19 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         </div>
       )}
 
-      {preflightMissing && (
-        <div className="pm-preflight-banner" role="alert">
+      {preflightPresence.mounted && activePreflight && (
+        <div
+          className="pm-preflight-banner"
+          data-state={preflightPresence.dataState}
+          aria-hidden={preflightPresence.dataState === 'exit' || undefined}
+          role="alert"
+        >
           <div style={{ fontWeight: 600, fontSize: 13 }}>
             启动工作流前检测到缺失核心技能：
-            {preflightMissing.missing.map((m) => m.skillName).join('、')}
+            {activePreflight.missing.map((m) => m.skillName).join('、')}
           </div>
           <div className="pm-ai-muted">
-            {preflightMissing.missing[0]?.summaryCn}。建议先一键安装到用户全局{' '}
+            {activePreflight.missing[0]?.summaryCn}。建议先一键安装到用户全局{' '}
             <code>~/.agents/skills</code> 后再继续执行。
           </div>
           <div className="pm-ai-actions-row">
@@ -2070,7 +2122,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               type="button"
               className="pm-btn"
               onClick={() => {
-                const { req, missing } = preflightMissing;
+                const { req, missing } = activePreflight;
                 setPreflightMissing(null);
                 void Promise.all(
                   missing.map((m) =>
@@ -2111,7 +2163,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               type="button"
               className="pm-btn pm-btn-subtle"
               onClick={() => {
-                const { req } = preflightMissing;
+                const { req } = activePreflight;
                 setPreflightMissing(null);
                 void launchBuiltinWorkflow(req);
               }}

@@ -14,6 +14,7 @@ import {
   getCachedFilesRootSnapshot,
   setCachedFilesRootSnapshot,
 } from '../../utils/topicSnapshotCache';
+import { usePresence, useRetainedValue } from '../../utils/usePresence';
 import {
   IconClose,
   IconEye,
@@ -104,6 +105,11 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
   const [promptDialog, setPromptDialog] = useState<PromptDialogState | null>(null);
   const [promptInput, setPromptInput] = useState('');
   const [promptBusy, setPromptBusy] = useState(false);
+  const { mounted: promptMounted, dataState: promptState } = usePresence(
+    Boolean(promptDialog),
+    150,
+  );
+  const activePrompt = useRetainedValue(promptDialog);
 
   const lastProjectKeyRef = useRef<string>('');
   const expandedRef = useRef<Set<string>>(expandedDirs);
@@ -814,22 +820,34 @@ export const FilesPane: React.FC<FilesPaneProps> = ({
         }}
       />
 
-      {promptDialog && (
-        <div className="files-modal-backdrop" onClick={() => setPromptDialog(null)}>
+      {promptMounted && activePrompt && (
+        <div
+          className="files-modal-backdrop"
+          data-state={promptState}
+          aria-hidden={promptState === 'exit' || undefined}
+          onClick={() => setPromptDialog(null)}
+        >
           <form
             className="files-prompt-modal"
+            data-state={promptState}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                setPromptDialog(null);
+              }
+            }}
             onSubmit={(e) => void submitPrompt(e)}
           >
             <h4 className="files-prompt-title">
-              {promptDialog.mode === 'create_file'
+              {activePrompt.mode === 'create_file'
                 ? '新建文件'
-                : promptDialog.mode === 'create_folder'
+                : activePrompt.mode === 'create_folder'
                   ? '新建文件夹'
                   : '重命名'}
             </h4>
-            {promptDialog.parentRelDir && (
-              <div className="files-prompt-hint">父目录：{promptDialog.parentRelDir}</div>
+            {activePrompt.parentRelDir && (
+              <div className="files-prompt-hint">父目录：{activePrompt.parentRelDir}</div>
             )}
             <input
               autoFocus

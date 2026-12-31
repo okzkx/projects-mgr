@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { AiWorkflowKind } from '../types/ai';
+import { usePresence, useRetainedValue } from '../utils/usePresence';
 
 export interface ActiveWorkflowRunState {
   runId: string;
@@ -28,42 +29,51 @@ export const AiWorkflowDrawer: React.FC<AiWorkflowDrawerProps> = ({
   onRetry,
   onApplyCommitMessage,
 }) => {
+  const { mounted, dataState } = usePresence(Boolean(run), 165);
+  const displayRun = useRetainedValue(run);
   const logRef = useRef<HTMLPreElement | null>(null);
 
   useEffect(() => {
     if (logRef.current) {
       logRef.current.scrollTop = logRef.current.scrollHeight;
     }
-  }, [run?.output, run?.stage]);
+  }, [displayRun?.output, displayRun?.stage]);
 
-  if (!run) return null;
+  if (!mounted || !displayRun) return null;
 
   const statusBadge =
-    run.status === 'running'
-      ? { cls: 'is-updatable', label: run.stage || '执行中...' }
-      : run.status === 'succeeded'
+    displayRun.status === 'running'
+      ? { cls: 'is-updatable', label: displayRun.stage || '执行中...' }
+      : displayRun.status === 'succeeded'
         ? {
             cls: 'is-ready',
-            label: run.elapsedMs ? `已完成 (${(run.elapsedMs / 1000).toFixed(1)}s)` : '已完成',
+            label: displayRun.elapsedMs
+              ? `已完成 (${(displayRun.elapsedMs / 1000).toFixed(1)}s)`
+              : '已完成',
           }
-        : run.status === 'cancelled'
+        : displayRun.status === 'cancelled'
           ? { cls: 'is-customized', label: '已中止' }
           : { cls: 'is-missing', label: '失败' };
 
   return (
-    <aside className="pm-wf-drawer" aria-label="AI 工作流执行面板">
+    <aside
+      className="pm-wf-drawer"
+      data-state={dataState}
+      aria-hidden={dataState === 'exit' || undefined}
+      aria-label="AI 工作流执行面板"
+    >
       <div className="pm-wf-head">
         <div className="pm-wf-title">
-          <span>{run.title}</span>
+          <span>{displayRun.title}</span>
           <span className={`pm-ai-badge ${statusBadge.cls}`}>{statusBadge.label}</span>
         </div>
         <div className="pm-ai-actions-row">
-          <span className="pm-ai-muted">{run.profileName}</span>
-          {run.status === 'running' ? (
+          <span className="pm-ai-muted">{displayRun.profileName}</span>
+          {displayRun.status === 'running' ? (
             <button
               type="button"
               className="pm-btn pm-btn-subtle"
-              onClick={() => onCancel(run.runId)}
+              onClick={() => onCancel(displayRun.runId)}
             >
               中止执行
             </button>
@@ -76,45 +86,45 @@ export const AiWorkflowDrawer: React.FC<AiWorkflowDrawerProps> = ({
       </div>
 
       <pre className="pm-wf-log" ref={logRef}>
-        {run.output ||
-          (run.error
-            ? `执行失败：${run.error}`
-            : run.status === 'running'
+        {displayRun.output ||
+          (displayRun.error
+            ? `执行失败：${displayRun.error}`
+            : displayRun.status === 'running'
               ? '正在等待大模型流式返回...'
-              : run.status === 'cancelled'
+              : displayRun.status === 'cancelled'
                 ? '已按指令中止进程树 / 断开流式连接。'
                 : '（无输出正文）')}
       </pre>
 
       <div className="pm-wf-foot">
         <span className="pm-ai-muted">
-          {run.kind === 'git_commit_msg'
+          {displayRun.kind === 'git_commit_msg'
             ? '仅生成并回填提交框，绝不自动执行 git commit'
             : '安全隔离执行，输出与日志已自动脱敏'}
         </span>
         <div className="pm-ai-actions-row">
-          {run.kind === 'git_commit_msg' &&
-            run.status === 'succeeded' &&
-            run.output.trim() &&
+          {displayRun.kind === 'git_commit_msg' &&
+            displayRun.status === 'succeeded' &&
+            displayRun.output.trim() &&
             onApplyCommitMessage && (
               <button
                 type="button"
                 className="pm-btn"
-                onClick={() => onApplyCommitMessage(run.output)}
+                onClick={() => onApplyCommitMessage(displayRun.output)}
               >
                 回填到提交框
               </button>
             )}
-          {run.status !== 'running' && run.output.trim() && (
+          {displayRun.status !== 'running' && displayRun.output.trim() && (
             <button
               type="button"
               className="pm-btn pm-btn-subtle"
-              onClick={() => void navigator.clipboard?.writeText(run.output)}
+              onClick={() => void navigator.clipboard?.writeText(displayRun.output)}
             >
               复制输出
             </button>
           )}
-          {run.status !== 'running' && onRetry && (
+          {displayRun.status !== 'running' && onRetry && (
             <button type="button" className="pm-btn pm-btn-subtle" onClick={onRetry}>
               重试
             </button>
