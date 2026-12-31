@@ -4,8 +4,8 @@ use tauri::State;
 
 use projects_mgr::model::{ProjectSummary, ScannedProjectCandidate};
 use projects_mgr::service::{
-    AddProjectResultDto, BatchAddResultDto, BootstrapDto, ImportLegacyResultDto,
-    RemoveProjectResultDto, StateSignatureDto, WorkspaceSnapshotDto,
+    AddProjectResultDto, BatchAddResultDto, BootstrapDto, GitCloneJobDto, GitCloneStartReq,
+    ImportLegacyResultDto, RemoveProjectResultDto, StateSignatureDto, WorkspaceSnapshotDto,
 };
 use projects_mgr::storage::{LegacyImportPreview, SharedCacheStatsDto, UiLayoutState};
 
@@ -214,6 +214,42 @@ pub async fn pm_cache_clear(
 ) -> Result<SharedCacheStatsDto, String> {
     let svc = state.workspace.clone();
     tauri::async_runtime::spawn_blocking(move || svc.clear_cache(repo_path.as_deref()))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn workspace_clone_start(
+    state: State<'_, AppState>,
+    req: GitCloneStartReq,
+) -> Result<GitCloneJobDto, String> {
+    let svc = state.workspace.clone();
+    tauri::async_runtime::spawn_blocking(move || svc.clone_repo_start(&req))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn workspace_clone_status(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<GitCloneJobDto, String> {
+    let svc = state.workspace.clone();
+    tauri::async_runtime::spawn_blocking(move || svc.clone_repo_status(&job_id))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn workspace_clone_cancel(
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<GitCloneJobDto, String> {
+    let svc = state.workspace.clone();
+    tauri::async_runtime::spawn_blocking(move || svc.clone_repo_cancel(&job_id))
         .await
         .map_err(map_err)?
         .map_err(map_err)

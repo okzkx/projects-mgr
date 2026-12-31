@@ -97,6 +97,8 @@ import {
   type AddProjectResultDto,
   type BatchAddResultDto,
   type BootstrapDto,
+  type GitCloneJobDto,
+  type GitCloneStartReq,
   type ImportLegacyResultDto,
   type LegacyImportPreview,
   type ProjectSummary,
@@ -236,6 +238,18 @@ export class McpAppTransport implements ProjectsMgrTransport {
     return this.callTool<SharedCacheStatsDto>('pm_cache_clear', {
       repoPath: repoPath ?? null,
     });
+  }
+
+  cloneRepoStart(req: GitCloneStartReq): Promise<GitCloneJobDto> {
+    return this.callTool<GitCloneJobDto>('pm_workspace_clone_start', { req });
+  }
+
+  cloneRepoStatus(jobId: string): Promise<GitCloneJobDto> {
+    return this.callTool<GitCloneJobDto>('pm_workspace_clone_status', { jobId });
+  }
+
+  cloneRepoCancel(jobId: string): Promise<GitCloneJobDto> {
+    return this.callTool<GitCloneJobDto>('pm_workspace_clone_cancel', { jobId });
   }
 
   /**

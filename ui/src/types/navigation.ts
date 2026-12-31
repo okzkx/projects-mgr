@@ -28,6 +28,7 @@ export type PaletteActionDto =
   | { kind: 'pull_all' }
   | { kind: 'push_all' }
   | { kind: 'open_add_project' }
+  | { kind: 'open_clone_repo' }
   | { kind: 'open_settings' }
   | { kind: 'open_shortcuts' }
   | { kind: 'switch_theme'; theme_id: ThemeId }

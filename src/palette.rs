@@ -30,6 +30,7 @@ pub enum PaletteAction {
     PullAll,
     PushAll,
     OpenAddProject,
+    OpenCloneRepo,
     OpenSettings,
     OpenShortcuts,
     SwitchTheme(ThemeId),
@@ -197,6 +198,13 @@ pub fn build_command_palette_entries(
         subtitle: "输入或选择本地工程文件夹路径加入监控".to_string(),
         shortcut: None,
         action: PaletteAction::OpenAddProject,
+    });
+    raw.push(PaletteEntry {
+        category: "项目管理".to_string(),
+        title: "克隆 Git 远程仓库".to_string(),
+        subtitle: "从 HTTPS / SSH 仓库地址克隆到本地目录并自动加入监控".to_string(),
+        shortcut: None,
+        action: PaletteAction::OpenCloneRepo,
     });
     raw.push(PaletteEntry {
         category: "设置与 AI".to_string(),

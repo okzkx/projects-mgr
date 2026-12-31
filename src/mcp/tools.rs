@@ -14,12 +14,13 @@ use crate::service::{
     DirectoryPickerPollReq, DirectoryPickerStartReq, FilesContentSearchReq, FilesCreateReq,
     FilesFuzzySearchReq, FilesListDirReq, FilesPathReq, FilesReadReq, FilesRenameReq,
     FilesResolveLocationReq, FilesSaveReq, GitAutoCommitStartReq, GitBranchCheckoutReq,
-    GitBranchCreateReq, GitBranchDeleteReq, GitCommitDetailReq, GitCommitFileDiffReq,
-    GitCommitReq, GitDiscardReq, GitHistoryReq, GitLoadBundleReq, GitMergeChainExecuteReq,
-    GitMergeChainPreviewReq, GitRepoStateReq, GitStageReq, GitStashReq, GitWorkingDiffReq,
-    PaletteQueryReq, SkillCreateCustomReq, SkillTargetReq, SkillsPreflightReq, SkillsScanReq,
-    StepsDocReadReq, StepsLocalAssetReq, StepsWorkspaceReq, WorkspaceService, files as files_svc,
-    git as git_svc, navigation as nav_svc, skills as skills_svc, steps as steps_svc,
+    GitBranchCreateReq, GitBranchDeleteReq, GitCloneStartReq, GitCommitDetailReq,
+    GitCommitFileDiffReq, GitCommitReq, GitDiscardReq, GitHistoryReq, GitLoadBundleReq,
+    GitMergeChainExecuteReq, GitMergeChainPreviewReq, GitRepoStateReq, GitStageReq, GitStashReq,
+    GitWorkingDiffReq, PaletteQueryReq, SkillCreateCustomReq, SkillTargetReq, SkillsPreflightReq,
+    SkillsScanReq, StepsDocReadReq, StepsLocalAssetReq, StepsWorkspaceReq, WorkspaceService,
+    files as files_svc, git as git_svc, navigation as nav_svc, skills as skills_svc,
+    steps as steps_svc,
 };
 use crate::storage::UiLayoutState;
 
@@ -46,6 +47,9 @@ const APP_ONLY_TOOL_SPECS: &[(&str, &str)] = &[
     ("pm_cache_clear", "清空单个项目或全部跨宿主共享缓存"),
     ("pm_system_pick_directory_start", "异步打开系统原生文件夹选择窗口并返回会话 ID"),
     ("pm_system_pick_directory_poll", "非阻塞查询系统原生文件夹选择窗口的结果"),
+    ("pm_workspace_clone_start", "异步启动 Git 远程仓库克隆并在完成后可选自动加入监控"),
+    ("pm_workspace_clone_status", "非阻塞查询 Git 仓库克隆任务进度、阶段与脱敏日志"),
+    ("pm_workspace_clone_cancel", "取消正在进行的 Git 仓库克隆并清理本次新建残余目录"),
     // Git 可视化工作台（20）
     ("pm_git_load_bundle", "加载 Git 仓库概览、本地变更与首页提交历史"),
     ("pm_git_get_repo_state", "读取 Git 仓库轻量状态指纹"),
@@ -281,6 +285,18 @@ pub fn dispatch_tool_call(
         "pm_system_pick_directory_poll" => {
             let req: DirectoryPickerPollReq = parse_req(args)?;
             wrap_ok(svc.directory_picker_runner().poll(&req.job_id))
+        }
+        "pm_workspace_clone_start" => {
+            let req: GitCloneStartReq = parse_req(args)?;
+            wrap_ok(svc.clone_repo_start(&req).map_err(err_s)?)
+        }
+        "pm_workspace_clone_status" => {
+            let job_id = req_str(args, "jobId")?;
+            wrap_ok(svc.clone_repo_status(&job_id).map_err(err_s)?)
+        }
+        "pm_workspace_clone_cancel" => {
+            let job_id = req_str(args, "jobId")?;
+            wrap_ok(svc.clone_repo_cancel(&job_id).map_err(err_s)?)
         }
 
         // Git（20）
