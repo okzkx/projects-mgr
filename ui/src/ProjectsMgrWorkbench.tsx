@@ -49,6 +49,7 @@ import {
   DEFAULT_UI_ZOOM,
   UI_ZOOM_STEP,
   clampUiZoom,
+  normalizeThemeId,
   pathCompareKey,
   type ActiveTopic,
   type GitCloneJobDto,
@@ -283,7 +284,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
         const resolvedTheme =
           !hostBridge.canToggleTheme && hostMode !== null
             ? hostMode
-            : (hostMode ?? boot.ui_state.theme_id);
+            : (hostMode ?? normalizeThemeId(boot.ui_state.theme_id));
         const narrowEmbedded =
           hostBridge.hostKind === 'agy' &&
           typeof window !== 'undefined' &&

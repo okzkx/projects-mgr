@@ -972,10 +972,10 @@ mod tests {
         assert_eq!(batch.workspace.projects.len(), 2);
 
         let mut ui = svc.get_ui_state();
-        ui.theme_id = ThemeId::WarmBeige;
+        ui.theme_id = ThemeId::CleanWhite;
         ui.sidebar_width = 330.0;
         let saved = svc.save_ui_state(ui).unwrap();
-        assert_eq!(saved.theme_id, ThemeId::WarmBeige);
+        assert_eq!(saved.theme_id, ThemeId::CleanWhite);
         assert_eq!(svc.get_ui_state().sidebar_width, 330.0);
     }
 

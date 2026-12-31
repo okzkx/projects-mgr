@@ -345,7 +345,7 @@ mod tests {
             active_topic: ActiveTopic::Git,
             chat_drawer_open: true,
             chat_drawer_width: 400.0,
-            theme_id: ThemeId::WarmBeige,
+            theme_id: ThemeId::CleanWhite,
             ui_zoom: 1.2,
             sidebar_sort: SidebarSort::LatestGitCommit,
         };

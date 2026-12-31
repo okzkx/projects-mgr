@@ -108,7 +108,7 @@ const THEME_CARD_SPECS: ThemeCardSpec[] = [
     id: 'light',
     title: '暖纸浅色',
     badge: '默认推荐',
-    desc: '低反光暖米画布配象牙白浮卡与深墨蓝主色，久看不刺眼',
+    desc: '暖米画布配象牙白浮卡',
     preview: {
       canvas: '#f8f4d8',
       topbar: '#f2eccd',
@@ -122,7 +122,7 @@ const THEME_CARD_SPECS: ThemeCardSpec[] = [
   {
     id: 'dark',
     title: '深色模式',
-    desc: '柔和炭黑画布配冷蓝高亮与低眩光层次，适合暗环境与夜间',
+    desc: '低眩光炭黑工作台',
     preview: {
       canvas: '#121418',
       topbar: '#16191f',
@@ -134,17 +134,17 @@ const THEME_CARD_SPECS: ThemeCardSpec[] = [
     },
   },
   {
-    id: 'warm_beige',
-    title: '米黄羊皮纸',
-    desc: '更温润柔和的羊皮纸纸感色板，长时间阅读文档与代码护眼',
+    id: 'clean_white',
+    title: '浅白模式',
+    desc: '清爽浅白配纯白浮卡',
     preview: {
-      canvas: '#fbf8ee',
-      topbar: '#f2ead6',
-      rail: '#f5efe0',
-      card: '#fdf9ed',
-      border: '#e1d6b8',
-      accent: '#1e6a9e',
-      text: '#252017',
+      canvas: '#f8f9fb',
+      topbar: '#f0f3f7',
+      rail: '#f2f4f8',
+      card: '#ffffff',
+      border: '#dce1e9',
+      accent: '#1f5fa6',
+      text: '#1a1d22',
     },
   },
 ];
