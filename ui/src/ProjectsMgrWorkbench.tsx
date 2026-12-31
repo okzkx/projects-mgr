@@ -3,7 +3,7 @@ import './styles/fonts.css';
 import './styles/theme.css';
 import './styles/shell.css';
 import './styles/ai.css';
-import { AddProjectModal } from './components/AddProjectModal';
+import { AddProjectModal, type AddProjectModalMode } from './components/AddProjectModal';
 import { AiChatDrawer } from './components/AiChatDrawer';
 import {
   AiWorkflowDrawer,
@@ -51,6 +51,7 @@ import {
   clampUiZoom,
   pathCompareKey,
   type ActiveTopic,
+  type GitCloneJobDto,
   type ProjectSummary,
   type ThemeId,
   type UiLayoutState,
@@ -112,6 +113,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalMode, setAddModalMode] = useState<AddProjectModalMode>('local');
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   const [gitRefreshNonce, setGitRefreshNonce] = useState(0);
   const [stepsRefreshNonce, setStepsRefreshNonce] = useState(0);
@@ -857,6 +859,53 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [persistUiPatch, pushToast, transport],
   );
 
+  const handleOpenAddModal = useCallback((mode: AddProjectModalMode = 'local') => {
+    setAddModalMode(mode);
+    setAddModalOpen(true);
+  }, []);
+
+  const defaultCloneParentDir = useMemo(() => {
+    const counts = new Map<string, { dir: string; count: number }>();
+    for (const p of workspace?.projects ?? []) {
+      const cleaned = p.path.trim().replace(/[\\/]+$/, '');
+      const idx = Math.max(cleaned.lastIndexOf('\\'), cleaned.lastIndexOf('/'));
+      if (idx <= 2) continue;
+      const dir = cleaned.slice(0, idx);
+      const key = dir.toLowerCase();
+      const cur = counts.get(key);
+      if (cur) {
+        cur.count += 1;
+      } else {
+        counts.set(key, { dir, count: 1 });
+      }
+    }
+    let best = '';
+    let bestCount = 0;
+    for (const item of counts.values()) {
+      if (item.count > bestCount) {
+        best = item.dir;
+        bestCount = item.count;
+      }
+    }
+    return best;
+  }, [workspace?.projects]);
+
+  const handleClonedProject = useCallback(
+    async (job: GitCloneJobDto) => {
+      if (job.addedProject) {
+        const snap = await transport.listProjects();
+        setWorkspace(snap);
+        setOverviewOpen(false);
+        persistUiPatch({ last_selected_project: job.addedProject.path }, true);
+        setLastUpdatedAt(Date.now());
+        pushToast(`已克隆并加入项目「${job.addedProject.name}」`);
+      } else {
+        pushToast(`仓库已克隆到：${job.targetPath}`);
+      }
+    },
+    [persistUiPatch, pushToast, transport],
+  );
+
   const handleAddedSingle = useCallback(
     async (path: string) => {
       const res = await transport.addProject(path);
@@ -1340,7 +1389,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           handlePushAllRepos();
           break;
         case 'open_add_project':
-          setAddModalOpen(true);
+          handleOpenAddModal('local');
+          break;
+        case 'open_clone_repo':
+          handleOpenAddModal('clone');
           break;
         case 'switch_theme':
           handleChangeTheme(action.theme_id);
@@ -1654,7 +1706,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
           }
         }}
         onRefreshAll={handleRefreshAll}
-        onOpenAddModal={() => setAddModalOpen(true)}
+        onOpenAddModal={() => handleOpenAddModal('local')}
         onOpenPalette={(mode) => {
           setPaletteMode(mode);
           setPaletteOpen(true);
@@ -1735,7 +1787,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
             onGitPushOne={handleGitPushOne}
             onRefreshOne={handleRefreshOne}
             onRemoveProject={handleRemoveProject}
-            onOpenAddModal={() => setAddModalOpen(true)}
+            onOpenAddModal={() => handleOpenAddModal('local')}
+            onOpenCloneModal={() => handleOpenAddModal('clone')}
           />
         )}
 
@@ -1811,7 +1864,8 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               onFetchAll={handleFetchAllRepos}
               onPullAll={handlePullAllRepos}
               onPushAll={handlePushAllRepos}
-              onOpenAddModal={() => setAddModalOpen(true)}
+              onOpenAddModal={() => handleOpenAddModal('local')}
+              onOpenCloneModal={() => handleOpenAddModal('clone')}
               onOpenProjectTopic={(projectPath, topic) =>
                 applyNavigationTarget({
                   kind: 'project_topic',
@@ -1836,7 +1890,7 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
               project={activeProject}
               summary={activeSummary}
               totalProjects={workspace?.projects.length ?? 0}
-              onOpenAddModal={() => setAddModalOpen(true)}
+              onOpenAddModal={() => handleOpenAddModal('local')}
             />
           )}
         </main>
@@ -1882,9 +1936,13 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
 
       <AddProjectModal
         open={addModalOpen}
+        initialMode={addModalMode}
+        defaultCloneParentDir={defaultCloneParentDir}
+        transport={transport}
         hostBridge={hostBridge}
         onClose={() => setAddModalOpen(false)}
         onAddedSingle={handleAddedSingle}
+        onClonedProject={handleClonedProject}
       />
 
       <PaletteModal

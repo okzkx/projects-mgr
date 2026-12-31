@@ -14,6 +14,7 @@ import {
   IconCheck,
   IconCloudSync,
   IconFilter,
+  IconGitClone,
   IconPin,
   IconPinFilled,
   IconPlus,
@@ -59,6 +60,7 @@ interface ProjectSidebarProps {
   onRefreshOne: (path: string) => void;
   onRemoveProject: (path: string, name: string) => void;
   onOpenAddModal: () => void;
+  onOpenCloneModal?: () => void;
 }
 
 type CardHealth =
@@ -257,6 +259,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
   onRefreshOne,
   onRemoveProject,
   onOpenAddModal,
+  onOpenCloneModal,
 }) => {
   const { openContextMenu } = useContextMenu();
   const [query, setQuery] = useState('');
@@ -436,6 +439,17 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
         icon: <IconPlus size={13} />,
         onSelect: onOpenAddModal,
       },
+      ...(onOpenCloneModal
+        ? [
+            {
+              kind: 'item' as const,
+              id: 'sb-clone-repo',
+              label: '克隆 Git 仓库...',
+              icon: <IconGitClone size={13} />,
+              onSelect: onOpenCloneModal,
+            },
+          ]
+        : []),
       {
         kind: 'item',
         id: 'sb-refresh-all',
@@ -591,7 +605,7 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             type="button"
             className="pm-icon-btn pm-ps-icon-btn"
             onClick={onOpenAddModal}
-            title="添加本地项目"
+            title="添加本地项目或克隆 Git 仓库"
           >
             <IconPlus size={13} />
           </button>
@@ -763,10 +777,18 @@ export const ProjectSidebar: React.FC<ProjectSidebarProps> = ({
             <div className="pm-sb-empty-desc">
               点击上方 + 输入或选择本地工程文件夹路径，即可加入监控。
             </div>
-            <button type="button" className="pm-btn pm-btn-primary" onClick={onOpenAddModal}>
-              <IconPlus size={12} />
-              <span>添加第一个项目</span>
-            </button>
+            <div className="pm-sb-empty-actions">
+              <button type="button" className="pm-btn pm-btn-primary" onClick={onOpenAddModal}>
+                <IconPlus size={12} />
+                <span>添加本地项目</span>
+              </button>
+              {onOpenCloneModal && (
+                <button type="button" className="pm-btn" onClick={onOpenCloneModal}>
+                  <IconGitClone size={12} />
+                  <span>克隆 Git 仓库</span>
+                </button>
+              )}
+            </div>
           </div>
         ) : visibleProjects.length === 0 ? (
           <div className="pm-sb-empty is-compact">

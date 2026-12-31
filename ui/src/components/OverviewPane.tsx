@@ -10,6 +10,7 @@ import {
   IconBranch,
   IconCloudSync,
   IconFiles,
+  IconGitClone,
   IconPin,
   IconPlus,
   IconPull,
@@ -32,6 +33,7 @@ interface OverviewPaneProps {
   onPullAll?: () => void;
   onPushAll?: () => void;
   onOpenAddModal: () => void;
+  onOpenCloneModal?: () => void;
   onOpenProjectTopic: (projectPath: string, topic: ActiveTopic) => void;
   onOpenInExplorer?: (projectPath: string) => void;
   onOpenInTerminal?: (projectPath: string) => void;
@@ -75,6 +77,7 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
   onPullAll,
   onPushAll,
   onOpenAddModal,
+  onOpenCloneModal,
   onOpenProjectTopic,
   onOpenInExplorer,
   onOpenInTerminal,
@@ -238,6 +241,17 @@ export const OverviewPane: React.FC<OverviewPaneProps> = ({
                 <IconRefresh size={12} className={refreshing ? 'pm-spin' : undefined} />
                 <span>刷新全部</span>
               </button>
+              {onOpenCloneModal && (
+                <button
+                  type="button"
+                  className="pm-btn"
+                  onClick={onOpenCloneModal}
+                  title="从远程 Git 地址克隆仓库到本地并自动加入监控"
+                >
+                  <IconGitClone size={12} />
+                  <span>克隆仓库</span>
+                </button>
+              )}
               <button type="button" className="pm-btn pm-btn-primary" onClick={onOpenAddModal}>
                 <IconPlus size={12} />
                 <span>添加项目</span>

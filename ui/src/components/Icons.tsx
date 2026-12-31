@@ -193,6 +193,20 @@ export const IconCloudSync: React.FC<IconProps> = ({ size = 13, className }) => 
   </svg>
 );
 
+export const IconGitClone: React.FC<IconProps> = ({ size = 13, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M8 2.4v6.8" />
+    <path d="M5.2 6.6 8 9.4l2.8-2.8" />
+    <path d="M2.6 10.5v1.6a1.3 1.3 0 0 0 1.3 1.3h8.2a1.3 1.3 0 0 0 1.3-1.3v-1.6" />
+  </svg>
+);
+
+export const IconChevronRight: React.FC<IconProps> = ({ size = 12, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M6 3.5 10.5 8 6 12.5" />
+  </svg>
+);
+
 export const IconPull: React.FC<IconProps> = ({ size = 13, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M8 3.25v8.25" />
