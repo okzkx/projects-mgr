@@ -4,15 +4,15 @@ kind: segment
 id: "18.1"
 step: 18
 title: 纯Rust仓库克隆引擎与双宿工作流
-status: planned
-status_label: 待开工
+status: completed
+status_label: 收官
 summary: 落地纯 Rust 非阻塞 git clone 后台执行器（URL 校验/凭据脱敏/实时进度/取消清理/自动加监控），接通 Tauri、AGY MCP、CLI 与命令面板，并升级 AddProjectModal 为添加本地项目与克隆 Git 仓库双模式弹窗
 plan_doc: ../施工计划：仓库克隆支持与Tauri交互规范全面对齐.md
 ---
 
 # 18.1 纯 Rust 仓库克隆引擎与双宿工作流
 
-> 状态：**⬜ 待开工**（2026-12-31 已立案）｜ 上级：[步骤 18：仓库克隆支持与 Tauri 交互规范全面对齐](../README.md)
+> 状态：**✅ 收官（2026-12-31）** ｜ 上级：[步骤 18：仓库克隆支持与 Tauri 交互规范全面对齐](../README.md)
 
 ## 计划
 
@@ -32,15 +32,19 @@ plan_doc: ../施工计划：仓库克隆支持与Tauri交互规范全面对齐.m
 
 ## 结果
 
-尚未开工（2026-12-31 已立案）。
+已全量落地纯 Rust 仓库克隆引擎、双宿/CLI 接口与前端双模式克隆工作流，并通过全仓回归验证：
+
+1. **纯 Rust 非阻塞克隆引擎与调度器（`18.1.1`，`633285b`）**：新增 `src/git/clone.rs` 与 `src/service/clone.rs` 并接入 `WorkspaceService`，实现 URL 校验防 `-` 参数注入、目录名自动推导、URL 凭据脱敏、`git clone --progress` 实时阶段与百分比解析、Windows `CREATE_NO_WINDOW` 双管道排空、取消杀进程树与失败残余目录清理，以及克隆完成后自动 `add_project` 加入监控。
+2. **双宿、CLI 与命令面板贯通（`18.1.2`，`7e69ef2`）**：接通 Tauri 薄命令 `workspace_clone_start/status/cancel`、AGY MCP app-only 工具 `pm_workspace_clone_start/status/cancel`、CLI `clone` 子命令（支持 `--name`/`--branch`/`--depth`/`--recurse-submodules`/`--no-add`/`--json`）、命令面板 `open_clone_repo` 动作及前端双宿 `Transport`，补齐离线裸仓库 MCP 与 CLI 端到端集成测试。
+3. **双模式克隆弹窗与全入口落地（`18.1.3`，`879816e`）**：将 `AddProjectModal` 升级为「添加本地项目 / 克隆 Git 仓库」双模式弹窗（URL 自动推导目录名与落盘位置预览、智能默认父目录与记忆、可折叠高级选项、非阻塞进度条与实时日志、取消按钮），并在侧栏空态/右键菜单、总览指挥台与命令面板补齐直达入口；`tsc`、`npm run build:all`、`cargo clippy --workspace` 0 警告与全仓测试全绿。
 
 ## 任务与记录
 
 | 编号 | 打算做什么 | 结果 | 记录 |
 |---|---|---|---|
-| 18.1.1 | 落地纯 Rust `src/git/clone.rs` 与非阻塞 `GitCloneRunner`（URL 校验/脱敏/实时进度/取消清理/自动加入监控），更新自举步骤计数测试并补齐本地裸仓库端到端单测 | 尚未开工 | 待施工 |
-| 18.1.2 | 接通 Tauri 薄命令、AGY MCP app-only 工具、CLI `clone` 子命令、命令面板条目与前端双宿 `Transport`，补齐 MCP 与 CLI 集成测试 | 尚未开工 | 待施工 |
-| 18.1.3 | 升级 `AddProjectModal` 为添加本地项目/克隆 Git 仓库双模式弹窗（路径预览、智能父目录、可折叠高级选项、实时进度与取消），补齐侧栏与命令面板直达入口 | 尚未开工 | 待施工 |
+| 18.1.1 | 落地纯 Rust `src/git/clone.rs` 与非阻塞 `GitCloneRunner`（URL 校验/脱敏/实时进度/取消清理/自动加入监控），更新自举步骤计数测试并补齐本地裸仓库端到端单测 | 已完成；纯 Rust 克隆引擎与调度器落地，Clippy 0 警告、134 项核心单测与 4 项步骤自举测试全绿 | `633285b` |
+| 18.1.2 | 接通 Tauri 薄命令、AGY MCP app-only 工具、CLI `clone` 子命令、命令面板条目与前端双宿 `Transport`，补齐 MCP 与 CLI 集成测试 | 已完成；双宿与 CLI `clone` 全链路打通，4 项 MCP/CLI 端到端集成测试与 `tsc` 全绿 | `7e69ef2` |
+| 18.1.3 | 升级 `AddProjectModal` 为添加本地项目/克隆 Git 仓库双模式弹窗（路径预览、智能父目录、可折叠高级选项、实时进度与取消），补齐侧栏与命令面板直达入口 | 已完成；双模式克隆弹窗与全入口落地，双宿构建（`agy-app.html` 1.24 MiB）与全仓测试全绿 | `879816e` |
 
 ## 详细材料
 
