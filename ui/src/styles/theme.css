@@ -4,12 +4,13 @@
 .pm-root[data-theme='light'] {
   --bg-canvas: var(--pm-host-bg-primary, var(--color-background-primary, #f8f4d8));
   --bg-surface: var(--pm-host-bg-secondary, var(--color-background-secondary, #fcfcf3));
-  --bg-rail: var(--pm-host-bg-secondary, var(--color-background-secondary, #f4efd2));
   --bg-elevated: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #efe9ca));
-  --bg-topbar: var(--pm-host-bg-secondary, var(--color-background-secondary, #f2eccd));
-  --bg-statusbar: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #efe9ca));
-  --bg-card: var(--pm-host-bg-secondary, var(--color-background-secondary, #fcfcf3));
-  --bg-input: var(--pm-host-bg-secondary, var(--color-background-secondary, #fcfcf3));
+  /* 遵循 SEP-1865 防漂白红线：顶栏与侧栏由画布/抬升槽 color-mix 派生，严禁裸绑 --color-background-secondary */
+  --bg-topbar: color-mix(in srgb, var(--bg-elevated) 62%, var(--bg-canvas));
+  --bg-rail: color-mix(in srgb, var(--bg-elevated) 44%, var(--bg-canvas));
+  --bg-statusbar: var(--bg-elevated);
+  --bg-card: var(--bg-surface);
+  --bg-input: var(--bg-surface);
   --bg-hover: color-mix(in srgb, var(--fg-primary) 5.5%, transparent);
   --bg-selected: color-mix(in srgb, var(--accent) 13%, transparent);
 
@@ -124,12 +125,12 @@
 .pm-root[data-theme='dark'] {
   --bg-canvas: var(--pm-host-bg-primary, var(--color-background-primary, #121418));
   --bg-surface: var(--pm-host-bg-secondary, var(--color-background-secondary, #181b21));
-  --bg-rail: var(--pm-host-bg-secondary, var(--color-background-secondary, #16191f));
   --bg-elevated: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #20242d));
-  --bg-topbar: var(--pm-host-bg-secondary, var(--color-background-secondary, #16191f));
-  --bg-statusbar: var(--pm-host-bg-tertiary, var(--color-background-tertiary, #15181e));
-  --bg-card: var(--pm-host-bg-secondary, var(--color-background-secondary, #1d2129));
-  --bg-input: var(--pm-host-bg-primary, var(--color-background-primary, #14171d));
+  --bg-topbar: color-mix(in srgb, var(--bg-surface) 72%, var(--bg-canvas));
+  --bg-rail: color-mix(in srgb, var(--bg-surface) 72%, var(--bg-canvas));
+  --bg-statusbar: color-mix(in srgb, var(--bg-surface) 54%, var(--bg-canvas));
+  --bg-card: color-mix(in srgb, var(--bg-elevated) 62%, var(--bg-surface));
+  --bg-input: color-mix(in srgb, var(--bg-canvas) 66%, var(--bg-surface));
   --bg-hover: color-mix(in srgb, var(--fg-primary) 6%, transparent);
   --bg-selected: color-mix(in srgb, var(--accent) 16%, transparent);
 

@@ -226,9 +226,10 @@ export const ProjectsMgrWorkbench: React.FC<ProjectsMgrWorkbenchProps> = ({
     [transport],
   );
 
-  // 同步文档 colorScheme（原生滚动条/表单控件与明暗主题一致）
+  // 同步文档 data-theme 与 colorScheme（确保首帧底色与原生滚动条/表单控件和主题一致）
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = uiState.theme_id;
     document.documentElement.style.colorScheme = uiState.theme_id === 'dark' ? 'dark' : 'light';
   }, [uiState.theme_id]);
 
