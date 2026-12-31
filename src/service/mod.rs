@@ -3,6 +3,7 @@
 pub mod ai;
 pub mod auto_commit;
 pub mod cache_hub;
+pub mod clone;
 pub mod files;
 pub mod folder_picker;
 pub mod git;
@@ -25,6 +26,8 @@ pub use auto_commit::{
     AutoCommitRunner, GitAutoCommitCancelDto, GitAutoCommitJobDto, GitAutoCommitStartReq,
     GitAutoCommitStatusDto,
 };
+
+pub use clone::{GitCloneJobDto, GitCloneRunner, GitCloneStartReq};
 
 pub use folder_picker::{
     DirectoryPickerJobDto, DirectoryPickerPollReq, DirectoryPickerRunner, DirectoryPickerStartReq,

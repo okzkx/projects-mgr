@@ -115,6 +115,7 @@ struct ServiceInner {
     ai_cancels: Mutex<HashMap<String, crate::ai::AiCancelToken>>,
     auto_commit: Arc<crate::service::AutoCommitRunner>,
     directory_picker: Arc<crate::service::DirectoryPickerRunner>,
+    git_clone: Arc<crate::service::GitCloneRunner>,
 }
 
 /// 纯 Rust 工作台服务（线程安全、可跨任意宿主共享，零 Tauri 耦合）
@@ -189,6 +190,7 @@ impl WorkspaceService {
 
         let auto_commit = Arc::new(crate::service::AutoCommitRunner::new(data_dir.clone()));
         let directory_picker = Arc::new(crate::service::DirectoryPickerRunner::new());
+        let git_clone = Arc::new(crate::service::GitCloneRunner::new());
 
         let inner = Arc::new(ServiceInner {
             data_dir,
@@ -207,6 +209,7 @@ impl WorkspaceService {
             ai_cancels: Mutex::new(HashMap::new()),
             auto_commit,
             directory_picker,
+            git_clone,
         });
 
         let service = Self {
@@ -278,6 +281,28 @@ impl WorkspaceService {
     /// 获取共享的系统原生文件夹选择非阻塞调度器（纯 Rust，供嵌入式宿主调用）
     pub fn directory_picker_runner(&self) -> Arc<crate::service::DirectoryPickerRunner> {
         Arc::clone(&self.inner.directory_picker)
+    }
+
+    /// 异步启动 Git 仓库克隆任务，并在成功且启用 `auto_add` 时自动加入监控清单
+    pub fn clone_repo_start(
+        &self,
+        req: &crate::service::GitCloneStartReq,
+    ) -> Result<crate::service::GitCloneJobDto> {
+        let svc_for_add = self.clone();
+        self.inner.git_clone.start(req, move |cloned_path| {
+            let added = svc_for_add.add_project(cloned_path)?;
+            Ok(added.entry)
+        })
+    }
+
+    /// 非阻塞查询仓库克隆任务状态与实时日志
+    pub fn clone_repo_status(&self, job_id: &str) -> Result<crate::service::GitCloneJobDto> {
+        self.inner.git_clone.status(job_id)
+    }
+
+    /// 中止运行中的仓库克隆任务并清理本次新建的半成品目录
+    pub fn clone_repo_cancel(&self, job_id: &str) -> Result<crate::service::GitCloneJobDto> {
+        self.inner.git_clone.cancel(job_id)
     }
 
     pub fn data_dir(&self) -> &Path {
